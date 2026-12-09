@@ -5,6 +5,8 @@ role = "carrier"
 move_speed = 2.6
 carry_capacity = 3
 work_duration = 0.5
+model = "kaykit/decoration/props/wheelbarrow.gltf#Scene0"
+model_scale = 1.5
 color = [0.78, 0.58, 0.34]
 description = "Hauls finished goods along roads from workshops to the Warehouse or Marketplace."
 

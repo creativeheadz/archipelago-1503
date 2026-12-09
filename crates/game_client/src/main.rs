@@ -10,8 +10,10 @@ mod world_render;
 
 use autosave::{AUTOSAVE_INTERVAL_SECS, AUTOSAVE_SLOTS, AutosaveState, autosave_slot_path, spawn_background_save};
 use bevy::app::AppExit;
+use bevy::camera::{CameraOutputMode, visibility::RenderLayers};
 use bevy::prelude::*;
-use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
+use bevy::render::render_resource::BlendState;
+use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 use entity_render::{EntityVisualMap, pump_sim_events, sync_entities_and_fx};
 use hud::draw_hud;
 use input::{handle_world_clicks, update_camera_and_cursor};
@@ -166,10 +168,30 @@ fn main() {
         .run();
 }
 
-fn setup_scene(mut commands: Commands) {
+fn setup_scene(
+    mut commands: Commands,
+    mut egui_global_settings: ResMut<EguiGlobalSettings>,
+) {
+    egui_global_settings.auto_create_primary_context = false;
+
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(35.0, 22.0, 42.0).looking_at(Vec3::new(24.0, 0.0, 28.0), Vec3::Y),
+    ));
+
+    commands.spawn((
+        PrimaryEguiContext,
+        Camera2d,
+        RenderLayers::none(),
+        Camera {
+            order: 1,
+            output_mode: CameraOutputMode::Write {
+                blend_state: Some(BlendState::ALPHA_BLENDING),
+                clear_color: ClearColorConfig::None,
+            },
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            ..default()
+        },
     ));
 
     commands.spawn((

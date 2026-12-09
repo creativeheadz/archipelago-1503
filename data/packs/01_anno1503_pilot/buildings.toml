@@ -44,6 +44,8 @@ service_tags = ["market"]
 spawns_carriers = 2
 carrier_profession = "market_carrier"
 archetype = "marketplace"
+model = "kaykit/buildings/red/building_market_red.gltf#Scene0"
+model_scale = 1.50
 color = [0.80, 0.44, 0.28]
 description = "Heart of a settlement. Claims land, provides Market access, and dispatches Market Carts."
 
@@ -59,6 +61,8 @@ upkeep_per_min = 0.0
 is_housing = true
 starting_tier = "pioneers"
 archetype = "house"
+model = "kaykit/buildings/red/building_home_A_red.gltf#Scene0"
+model_scale = 1.95
 color = [0.76, 0.68, 0.54]
 description = "Starts as a Pioneer hut. Evolves automatically into Settlers and Citizens when needs are met."
 
@@ -78,6 +82,8 @@ profession = "woodcutter"
 cycle_seconds = 5.0
 outputs = { wood = 1 }
 archetype = "cabin"
+model = "kaykit/buildings/red/building_lumbermill_red.gltf#Scene0"
+model_scale = 1.30
 color = [0.55, 0.36, 0.20]
 description = "Chops timber from nearby woods. Essential starting building for expansion."
 
@@ -96,6 +102,8 @@ profession = "stonecutter"
 cycle_seconds = 6.5
 outputs = { stone = 1 }
 archetype = "quarry"
+model = "kaykit/buildings/red/building_mine_red.gltf#Scene0"
+model_scale = 1.15
 color = [0.58, 0.60, 0.64]
 description = "Rock chipper & quarry hut. Must be placed near stone outcrops."
 
@@ -112,6 +120,8 @@ profession = "fisher"
 cycle_seconds = 5.0
 outputs = { fish = 1 }
 archetype = "dock_hut"
+model = "kaykit/buildings/red/building_watermill_red.gltf#Scene0"
+model_scale = 1.45
 color = [0.34, 0.60, 0.78]
 description = "Built on shorelines to haul fresh fish for Pioneers and Settlers."
 
@@ -162,6 +172,8 @@ influence_radius = 14.0
 service_tags = ["chapel"]
 unlock_min_pop = 8
 archetype = "chapel"
+model = "kaykit/buildings/red/building_church_red.gltf#Scene0"
+model_scale = 1.75
 color = [0.84, 0.80, 0.74]
 description = "Mandatory spiritual hub before Pioneer houses can upgrade to Settlers."
 
@@ -179,6 +191,8 @@ cycle_seconds = 5.5
 outputs = { wool = 1 }
 unlock_min_pop = 8
 archetype = "farm"
+model = "kaykit/buildings/red/building_windmill_red.gltf#Scene0"
+model_scale = 1.55
 color = [0.88, 0.85, 0.72]
 description = "Raises sheep on island pastures to supply Wool (2 Sheep Farms feed 1 Weaver)."
 
@@ -231,6 +245,8 @@ cycle_seconds = 5.5
 outputs = { hops = 1 }
 unlock_tier = "settlers"
 archetype = "farm"
+model = "kaykit/buildings/red/building_windmill_red.gltf#Scene0"
+model_scale = 1.55
 color = [0.46, 0.68, 0.32]
 description = "Grows aromatic hops for brewing Ale."
 
@@ -266,6 +282,8 @@ service_tags = ["tavern"]
 sells_resources = ["alcohol"]
 unlock_tier = "settlers"
 archetype = "tavern"
+model = "kaykit/buildings/red/building_tavern_red.gltf#Scene0"
+model_scale = 1.55
 color = [0.68, 0.40, 0.26]
 description = "Serves Ale and lifts Settler morale. Required for Citizen upgrades."
 
@@ -303,6 +321,8 @@ cycle_seconds = 6.5
 outputs = { iron_ore = 1 }
 unlock_tier = "settlers"
 archetype = "mine"
+model = "kaykit/buildings/red/building_mine_red.gltf#Scene0"
+model_scale = 1.15
 color = [0.46, 0.34, 0.32]
 description = "Extracts Iron Ore from mountain ore veins."
 
@@ -321,6 +341,8 @@ inputs = { iron_ore = 1, charcoal = 1 }
 outputs = { iron = 1 }
 unlock_tier = "settlers"
 archetype = "forge"
+model = "kaykit/buildings/red/building_blacksmith_red.gltf#Scene0"
+model_scale = 1.35
 color = [0.72, 0.38, 0.26]
 description = "Smelts Iron Ore and Charcoal into Iron bars."
 
@@ -339,6 +361,8 @@ inputs = { iron = 1, wood = 1 }
 outputs = { tools = 2 }
 unlock_tier = "settlers"
 archetype = "forge"
+model = "kaykit/buildings/red/building_blacksmith_red.gltf#Scene0"
+model_scale = 1.35
 color = [0.44, 0.52, 0.64]
 description = "Crafts Tools from Iron & Wood — critical to keep your expansion sustainable."
 
@@ -376,6 +400,8 @@ cycle_seconds = 6.5
 outputs = { brine = 1 }
 unlock_tier = "settlers"
 archetype = "mine"
+model = "kaykit/buildings/red/building_mine_red.gltf#Scene0"
+model_scale = 1.15
 color = [0.74, 0.84, 0.90]
 description = "High-upkeep Anno 1503 classic: mines salt brine. Only profitable once your town is sizable!"
 
@@ -441,6 +467,8 @@ upkeep_per_min = 8.0
 trainable_units = ["villager", "scout", "militiaman"]
 unlock_min_pop = 12
 archetype = "barracks"
+model = "kaykit/buildings/red/building_barracks_red.gltf#Scene0"
+model_scale = 1.70
 color = [0.64, 0.28, 0.24]
 description = "AoE2-style command center: trains directable Villagers, Scouts, and Militiamen."
 
@@ -456,5 +484,7 @@ upkeep_per_min = 4.0
 unlock_tier = "settlers"
 behavior_id = "watchtower_defense"
 archetype = "tower"
+model = "kaykit/buildings/red/building_tower_A_red.gltf#Scene0"
+model_scale = 0.95
 color = [0.56, 0.56, 0.58]
 description = "Automatically fires arrows at nearby Corsair Raiders within range."

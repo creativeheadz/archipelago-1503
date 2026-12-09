@@ -200,6 +200,7 @@ archipelago-1503/
             └── hud.rs                 # Resource bar, minimap, inspector & pack modal
 ```
 
-## License
+## License & Assets
 
-Released under the [MIT License](LICENSE).
+- Code & framework released under the [MIT License](LICENSE).
+- Bundled 3D medieval buildings, props, trees, and rocks in `assets/kaykit/` are from **KayKit: Medieval Hexagon Pack (1.0)** by Kay Lousberg, licensed under **CC0 1.0 Universal (Public Domain)**.

@@ -110,7 +110,7 @@ pub fn init_asset_bank(
             ..default()
         }),
         mat_fish: materials.add(StandardMaterial {
-            base_color: Color::srgba(0.52, 0.84, 0.96, 0.85),
+            base_color: Color::srgba(0.72, 0.94, 1.0, 0.28),
             alpha_mode: AlphaMode::Blend,
             ..default()
         }),
@@ -168,6 +168,7 @@ pub fn sync_world_visuals(
     mut commands: Commands,
     game: Res<GameSim>,
     bank: Res<AssetBank>,
+    asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut cache: ResMut<WorldVisualCache>,
@@ -256,77 +257,117 @@ pub fn sync_world_visuals(
                     .id()
             }
             2 => {
-                // Multi-tiered lush pine / oak tree cluster!
-                let scale = 0.85 + ((tile.x * 7 + tile.y * 13) % 5) as f32 * 0.09;
-                let is_pine = (tile.x + tile.y) % 2 == 0;
-                commands
-                    .spawn((
-                        Transform::from_xyz(wx, wy - 0.04, wz),
-                        Visibility::default(),
-                        TileProp,
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
-                            Mesh3d(bank.cylinder.clone()),
-                            MeshMaterial3d(bank.mat_trunk.clone()),
-                            Transform::from_xyz(0.0, 0.28 * scale, 0.0)
-                                .with_scale(Vec3::new(0.16, 0.56 * scale, 0.16)),
-                        ));
-                        if is_pine {
+                // KayKit CC0 stylized trees if present, else procedural multi-tier trees
+                let scale = 1.05 + ((tile.x * 7 + tile.y * 13) % 5) as f32 * 0.12;
+                let rot_y = ((tile.x * 19 + tile.y * 31) % 360) as f32 * std::f32::consts::PI / 180.0;
+                let tree_rel = if (tile.x + tile.y) % 3 == 0 {
+                    "kaykit/decoration/nature/trees_A_medium.gltf"
+                } else if (tile.x + tile.y) % 2 == 0 {
+                    "kaykit/decoration/nature/tree_single_A.gltf"
+                } else {
+                    "kaykit/decoration/nature/tree_single_B.gltf"
+                };
+                if game.assets_dir.join(tree_rel).exists() {
+                    commands
+                        .spawn((
+                            Transform::from_xyz(wx, wy - 0.03, wz)
+                                .with_rotation(Quat::from_rotation_y(rot_y))
+                                .with_scale(Vec3::splat(scale)),
+                            Visibility::default(),
+                            WorldAssetRoot(asset_server.load(format!("{}#Scene0", tree_rel))),
+                            TileProp,
+                        ))
+                        .id()
+                } else {
+                    let is_pine = (tile.x + tile.y) % 2 == 0;
+                    commands
+                        .spawn((
+                            Transform::from_xyz(wx, wy - 0.04, wz),
+                            Visibility::default(),
+                            TileProp,
+                        ))
+                        .with_children(|p| {
                             p.spawn((
-                                Mesh3d(bank.cone.clone()),
-                                MeshMaterial3d(bank.mat_foliage_pine_dark.clone()),
-                                Transform::from_xyz(0.0, 0.60 * scale, 0.0)
-                                    .with_scale(Vec3::new(0.72 * scale, 0.65 * scale, 0.72 * scale)),
+                                Mesh3d(bank.cylinder.clone()),
+                                MeshMaterial3d(bank.mat_trunk.clone()),
+                                Transform::from_xyz(0.0, 0.28 * scale, 0.0)
+                                    .with_scale(Vec3::new(0.16, 0.56 * scale, 0.16)),
                             ));
-                            p.spawn((
-                                Mesh3d(bank.cone.clone()),
-                                MeshMaterial3d(bank.mat_foliage_pine.clone()),
-                                Transform::from_xyz(0.0, 0.95 * scale, 0.0)
-                                    .with_scale(Vec3::new(0.52 * scale, 0.62 * scale, 0.52 * scale)),
-                            ));
-                        } else {
-                            p.spawn((
-                                Mesh3d(bank.sphere.clone()),
-                                MeshMaterial3d(bank.mat_foliage_oak.clone()),
-                                Transform::from_xyz(0.0, 0.72 * scale, 0.0)
-                                    .with_scale(Vec3::new(0.68 * scale, 0.56 * scale, 0.68 * scale)),
-                            ));
-                            p.spawn((
-                                Mesh3d(bank.sphere.clone()),
-                                MeshMaterial3d(bank.mat_foliage_pine.clone()),
-                                Transform::from_xyz(0.14, 0.86 * scale, -0.10)
-                                    .with_scale(Vec3::splat(0.42 * scale)),
-                            ));
-                        }
-                    })
-                    .id()
+                            if is_pine {
+                                p.spawn((
+                                    Mesh3d(bank.cone.clone()),
+                                    MeshMaterial3d(bank.mat_foliage_pine_dark.clone()),
+                                    Transform::from_xyz(0.0, 0.60 * scale, 0.0)
+                                        .with_scale(Vec3::new(0.72 * scale, 0.65 * scale, 0.72 * scale)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cone.clone()),
+                                    MeshMaterial3d(bank.mat_foliage_pine.clone()),
+                                    Transform::from_xyz(0.0, 0.95 * scale, 0.0)
+                                        .with_scale(Vec3::new(0.52 * scale, 0.62 * scale, 0.52 * scale)),
+                                ));
+                            } else {
+                                p.spawn((
+                                    Mesh3d(bank.sphere.clone()),
+                                    MeshMaterial3d(bank.mat_foliage_oak.clone()),
+                                    Transform::from_xyz(0.0, 0.72 * scale, 0.0)
+                                        .with_scale(Vec3::new(0.68 * scale, 0.56 * scale, 0.68 * scale)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.sphere.clone()),
+                                    MeshMaterial3d(bank.mat_foliage_pine.clone()),
+                                    Transform::from_xyz(0.14, 0.86 * scale, -0.10)
+                                        .with_scale(Vec3::splat(0.42 * scale)),
+                                ));
+                            }
+                        })
+                        .id()
+                }
             }
             3 => {
-                // Layered granite stone outcrop
-                commands
-                    .spawn((
-                        Transform::from_xyz(wx, wy - 0.03, wz),
-                        Visibility::default(),
-                        TileProp,
-                    ))
-                    .with_children(|p| {
-                        p.spawn((
-                            Mesh3d(bank.cube.clone()),
-                            MeshMaterial3d(bank.mat_stone.clone()),
-                            Transform::from_xyz(-0.08, 0.26, 0.04)
-                                .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.45, 0.12, -0.08))
-                                .with_scale(Vec3::new(0.58, 0.52, 0.52)),
-                        ));
-                        p.spawn((
-                            Mesh3d(bank.cube.clone()),
-                            MeshMaterial3d(bank.mat_stone.clone()),
-                            Transform::from_xyz(0.20, 0.18, -0.12)
-                                .with_rotation(Quat::from_rotation_y(-0.35))
-                                .with_scale(Vec3::new(0.38, 0.34, 0.36)),
-                        ));
-                    })
-                    .id()
+                // KayKit CC0 rock outcrop if present, else procedural granite outcrop
+                let rock_rel = if (tile.x + tile.y) % 2 == 0 {
+                    "kaykit/decoration/nature/rock_single_A.gltf"
+                } else {
+                    "kaykit/decoration/nature/rock_single_C.gltf"
+                };
+                if game.assets_dir.join(rock_rel).exists() {
+                    let rot_y = ((tile.x * 13 + tile.y * 29) % 360) as f32 * std::f32::consts::PI / 180.0;
+                    commands
+                        .spawn((
+                            Transform::from_xyz(wx, wy - 0.03, wz)
+                                .with_rotation(Quat::from_rotation_y(rot_y))
+                                .with_scale(Vec3::splat(1.25)),
+                            Visibility::default(),
+                            WorldAssetRoot(asset_server.load(format!("{}#Scene0", rock_rel))),
+                            TileProp,
+                        ))
+                        .id()
+                } else {
+                    commands
+                        .spawn((
+                            Transform::from_xyz(wx, wy - 0.03, wz),
+                            Visibility::default(),
+                            TileProp,
+                        ))
+                        .with_children(|p| {
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(bank.mat_stone.clone()),
+                                Transform::from_xyz(-0.08, 0.26, 0.04)
+                                    .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.45, 0.12, -0.08))
+                                    .with_scale(Vec3::new(0.58, 0.52, 0.52)),
+                            ));
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(bank.mat_stone.clone()),
+                                Transform::from_xyz(0.20, 0.18, -0.12)
+                                    .with_rotation(Quat::from_rotation_y(-0.35))
+                                    .with_scale(Vec3::new(0.38, 0.34, 0.36)),
+                            ));
+                        })
+                        .id()
+                }
             }
             4 => {
                 // Iron ore vein ridge
@@ -378,12 +419,12 @@ pub fn sync_world_visuals(
                     .id()
             }
             _ => {
-                // Fish shoal ripple
+                // Subtle coastal fish shoal shimmer
                 commands
                     .spawn((
                         Mesh3d(bank.cylinder.clone()),
                         MeshMaterial3d(bank.mat_fish.clone()),
-                        Transform::from_xyz(wx, 0.02, wz).with_scale(Vec3::new(0.52, 0.03, 0.52)),
+                        Transform::from_xyz(wx, 0.01, wz).with_scale(Vec3::new(0.42, 0.015, 0.42)),
                         TileProp,
                     ))
                     .id()

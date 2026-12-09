@@ -395,10 +395,28 @@ pub fn sync_entities_and_fx(
                 continue;
             };
 
-            if let Some(model_path) = &def.model {
+            let tier_model = if b.def_id == "pioneer_house" {
+                match b.house.as_ref().map(|h| h.tier_id.as_str()) {
+                    Some("settlers") => Some("kaykit/buildings/red/building_home_B_red.gltf#Scene0".to_string()),
+                    Some("citizens") => Some("kaykit/buildings/blue/building_home_B_blue.gltf#Scene0".to_string()),
+                    Some("merchants") => Some("kaykit/buildings/blue/building_castle_blue.gltf#Scene0".to_string()),
+                    _ => def.model.clone(),
+                }
+            } else {
+                def.model.clone()
+            };
+
+            if let Some(model_path) = tier_model {
                 let off = def.model_offset;
                 let rot = Quat::from_rotation_y(def.model_yaw_deg.to_radians());
-                let scale = Vec3::splat(def.model_scale.max(0.01));
+                let scale_val = if b.def_id == "pioneer_house"
+                    && b.house.as_ref().map_or(false, |h| h.tier_id == "merchants")
+                {
+                    0.95
+                } else {
+                    def.model_scale.max(0.01)
+                };
+                let scale = Vec3::splat(scale_val);
                 let ent = commands
                     .spawn((Transform::from_xyz(cx, cy, cz), Visibility::default()))
                     .with_children(|p| {
@@ -406,7 +424,7 @@ pub fn sync_entities_and_fx(
                             Transform::from_xyz(off[0], off[1], off[2])
                                 .with_rotation(rot)
                                 .with_scale(scale),
-                            WorldAssetRoot(asset_server.load(model_path.clone())),
+                            WorldAssetRoot(asset_server.load(model_path)),
                         ));
                     })
                     .id();
@@ -1280,6 +1298,12 @@ pub fn sync_entities_and_fx(
         let rx = camp.0 as f32 + 0.5;
         let rz = camp.1 as f32 + 0.5;
         let ruins_glb = game.assets_dir.join("models").join("castle_ruins.glb");
+        let kaykit_ruins = game
+            .assets_dir
+            .join("kaykit")
+            .join("buildings")
+            .join("neutral")
+            .join("building_destroyed.gltf");
 
         let ent = if ruins_glb.exists() {
             commands
@@ -1288,6 +1312,18 @@ pub fn sync_entities_and_fx(
                     p.spawn((
                         Transform::from_scale(Vec3::splat(0.65)),
                         WorldAssetRoot(asset_server.load("models/castle_ruins.glb#Scene0")),
+                    ));
+                })
+                .id()
+        } else if kaykit_ruins.exists() {
+            commands
+                .spawn((Transform::from_xyz(rx, ry, rz), Visibility::default()))
+                .with_children(|p| {
+                    p.spawn((
+                        Transform::from_scale(Vec3::splat(1.45)),
+                        WorldAssetRoot(
+                            asset_server.load("kaykit/buildings/neutral/building_destroyed.gltf#Scene0"),
+                        ),
                     ));
                 })
                 .id()
