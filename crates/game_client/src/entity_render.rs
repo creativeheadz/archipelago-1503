@@ -1,3 +1,4 @@
+use crate::sound::{SoundEffect, SoundSystem};
 use crate::state::{AssetBank, GameSim, ProjectileFx, ToolMode, UiState};
 use crate::textures::ProceduralTextures;
 use crate::world_render::tile_surface_y;
@@ -1396,6 +1397,23 @@ pub fn sync_entities_and_fx(
         }
     }
 
+    // 4b. Subtle hovered tile highlight in Select mode
+    if ui.tool == ToolMode::Select {
+        if let Some((tx, ty)) = ui.hovered_tile {
+            let t = game.sim.map.get(tx, ty);
+            if t.explored {
+                let y = tile_surface_y(t.terrain, t.elevation) + 0.08;
+                let cx = tx as f32 + 0.5;
+                let cz = ty as f32 + 0.5;
+                let col = Color::srgba(0.92, 0.80, 0.45, 0.45);
+                gizmos.line(Vec3::new(cx - 0.48, y, cz - 0.48), Vec3::new(cx + 0.48, y, cz - 0.48), col);
+                gizmos.line(Vec3::new(cx + 0.48, y, cz - 0.48), Vec3::new(cx + 0.48, y, cz + 0.48), col);
+                gizmos.line(Vec3::new(cx + 0.48, y, cz + 0.48), Vec3::new(cx - 0.48, y, cz + 0.48), col);
+                gizmos.line(Vec3::new(cx - 0.48, y, cz + 0.48), Vec3::new(cx - 0.48, y, cz - 0.48), col);
+            }
+        }
+    }
+
     // 5. Build Ghost Preview
     let ghost_data = if let (ToolMode::Build(def_id), Some((tx, ty))) = (&ui.tool, ui.hovered_tile) {
         game.sim.registry.buildings.get(def_id).map(|def| {
@@ -1480,6 +1498,7 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
 pub fn pump_sim_events(
     mut game: ResMut<GameSim>,
     mut ui: ResMut<UiState>,
+    sound: Res<SoundSystem>,
     time: Res<Time>,
 ) {
     let dt = time.delta_secs();
@@ -1488,6 +1507,11 @@ pub fn pump_sim_events(
     for ev in game.sim.drain_events() {
         match ev {
             sim_core::SimEvent::FloatingText { x, y, text, color } => {
+                if text.starts_with("Upgraded") {
+                    sound.play(SoundEffect::TierUpgrade);
+                } else if text.ends_with('g') && text.starts_with('+') {
+                    sound.play(SoundEffect::CoinChime);
+                }
                 if ui.popups.len() < 40 {
                     ui.popups.push(crate::state::FloatingPopup {
                         world_x: x,
@@ -1515,6 +1539,9 @@ pub fn pump_sim_events(
                 });
             }
             sim_core::SimEvent::BannerNotice { text } => {
+                if text.contains("Corsair") {
+                    sound.play(SoundEffect::RaidHorn);
+                }
                 ui.status_banner = Some((text, 6.0));
             }
         }

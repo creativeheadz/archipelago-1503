@@ -43,6 +43,7 @@ You can also build the AppImage locally from source anytime:
 - **Age of Empires II Hybrid Layer:**
   - Box-select and command **Villagers** (directly chop trees or mine deposits), **Island Scouts**, **Militiamen**, **Crossbowmen**, and **Trade Ships** across water.
   - Toggle between **Peaceful** builder mode and **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
+- **Camera & Soundpack:** Smooth damped camera (`WASD`/Middle-drag pan, `Q`/`E` rotate, `R`/`F` pitch tilt, wheel zoom) plus a built-in synthesized maritime soundpack (ocean surf, distant seagulls, acoustic lute phrases, build/coin/fanfare SFX, toggleable via `SFX:On` or the `Esc` Game Menu; or drop custom `.wav`s into `assets/sounds/`).
 - **Plug-and-Play Content Packs & Rust Hooks:**
   - Layer modular packs from `data/packs/` via TOML (`resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, `techs.toml`).
   - Includes an example expansion pack (`02_aoe_expansion_example`) that slots in **Metal Forge**, **Royal Academy**, **Archery Range**, **Steel**, **Manuscripts**, **Crossbowmen**, **Tier 4 Merchants**, and `[[tier_patches]]` that gate progression on new buildings.

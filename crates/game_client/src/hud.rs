@@ -1,5 +1,6 @@
 use crate::autosave::{AutosaveState, latest_save_path, manual_save_path, spawn_background_save};
 use crate::entity_render::EntityVisualMap;
+use crate::sound::SoundSystem;
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
 use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_anno_theme, oak_frame};
 use crate::updater::{
@@ -23,6 +24,7 @@ pub fn draw_hud(
     mut vis_map: ResMut<EntityVisualMap>,
     updater: Res<UpdaterHandle>,
     mut autosave: ResMut<AutosaveState>,
+    mut sound: ResMut<SoundSystem>,
     mut icons: ResMut<UiIconBank>,
     mut app_exit: MessageWriter<AppExit>,
 ) -> Result {
@@ -221,6 +223,14 @@ pub fn draw_hud(
                             ui_state.show_updater_modal = !ui_state.show_updater_modal;
                         }
 
+                        let snd_lbl = if sound.enabled { "SFX:On" } else { "SFX:Off" };
+                        if ui.button(snd_lbl).clicked() {
+                            sound.enabled = !sound.enabled;
+                            if !sound.enabled {
+                                sound.stop_ocean();
+                            }
+                        }
+
                         if ui
                             .button(egui::RichText::new("Menu (Esc)").strong().color(BRASS_BRIGHT))
                             .clicked()
@@ -356,8 +366,8 @@ pub fn draw_hud(
                             .clamp(2.0, game.sim.map.width as f32 - 2.0);
                         let nz = ((pos.y - rect.top()) / 2.2)
                             .clamp(2.0, game.sim.map.height as f32 - 2.0);
-                        rig.focus.x = nx;
-                        rig.focus.z = nz;
+                        rig.target_focus.x = nx;
+                        rig.target_focus.z = nz;
                     }
                 }
 
@@ -819,6 +829,8 @@ pub fn draw_hud(
                     }
 
                     ui.separator();
+                    ui.checkbox(&mut sound.enabled, "Enable Soundpack (Ocean, Gulls, SFX)");
+                    ui.checkbox(&mut sound.music_enabled, "Enable Calm Acoustic Lute Music");
                     ui.checkbox(&mut autosave.enabled, "Autosave every 90s (3 rotating slots)");
                     if let Some(last) = &autosave.last_saved_label {
                         ui.label(

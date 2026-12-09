@@ -143,9 +143,9 @@ impl Simulation {
         // Place free starter Coastal Contor (Warehouse)
         let _ = self.force_place_building("warehouse", hx, hy);
 
-        // Lay a short starter road leading inland from the Contor
-        for dy in 2..=4 {
-            let rx = hx + 1;
+        // Lay starter Dirt Road spine leading inland from the Contor
+        for dy in 1..=6 {
+            let rx = hx + 2;
             let ry = hy.saturating_sub(dy);
             if self.map.in_bounds(rx as i32, ry as i32) {
                 let t = self.map.get(rx, ry);
@@ -154,6 +154,44 @@ impl Simulation {
                 }
             }
         }
+        for dx in 3..=7 {
+            let rx = hx + dx;
+            let ry = hy.saturating_sub(4);
+            if self.map.in_bounds(rx as i32, ry as i32) {
+                let t = self.map.get(rx, ry);
+                if t.terrain.is_buildable_land() && t.building_id.is_none() {
+                    let _ = self.force_place_building("road", rx, ry);
+                }
+            }
+        }
+
+        // Helper to place a starter hamlet building cleanly near a preferred offset
+        let mut try_starter = |def_id: &str, ox: i32, oy: i32| {
+            let mut cands = Vec::new();
+            for dy in -6_i32..=6 {
+                for dx in -6_i32..=6 {
+                    let tx = (hx as i32 + ox + dx).clamp(1, self.map.width as i32 - 4) as u16;
+                    let ty = (hy as i32 + oy + dy).clamp(1, self.map.height as i32 - 4) as u16;
+                    cands.push((dx * dx + dy * dy, tx, ty));
+                }
+            }
+            cands.sort_by_key(|c| c.0);
+            for (_, tx, ty) in cands {
+                if self.check_geometry_for_building(&self.registry.buildings[def_id], tx, ty)
+                    == PlacementResult::Ok
+                {
+                    let _ = self.force_place_building(def_id, tx, ty);
+                    break;
+                }
+            }
+        };
+
+        // Start with a lively Pioneer Hamlet so Wuselfaktor is alive from Frame 1!
+        try_starter("marketplace", 4, -5);
+        try_starter("pioneer_house", 4, -2);
+        try_starter("pioneer_house", 7, -2);
+        try_starter("food_stall", 3, -4);
+        try_starter("woodcutter", 7, -6);
 
         // Starter AoE2-style units: 2 Villagers + 1 Island Scout + 1 Trade Ship
         let vx = (hx + 2) as f32 + 0.5;

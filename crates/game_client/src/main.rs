@@ -2,6 +2,7 @@ mod autosave;
 mod entity_render;
 mod hud;
 mod input;
+mod sound;
 mod state;
 mod textures;
 mod ui_art;
@@ -11,6 +12,7 @@ mod world_render;
 use autosave::{AUTOSAVE_INTERVAL_SECS, AUTOSAVE_SLOTS, AutosaveState, autosave_slot_path, spawn_background_save};
 use bevy::app::AppExit;
 use bevy::camera::{CameraOutputMode, visibility::RenderLayers};
+use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::render_resource::BlendState;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
@@ -18,6 +20,7 @@ use entity_render::{EntityVisualMap, pump_sim_events, sync_entities_and_fx};
 use hud::draw_hud;
 use input::{handle_world_clicks, update_camera_and_cursor};
 use sim_core::Simulation;
+use sound::{SoundSystem, tick_sound_system};
 use state::{CameraRig, GameSim, UiState};
 use std::path::PathBuf;
 use ui_art::UiIconBank;
@@ -115,6 +118,7 @@ fn main() {
     if updater.snapshot().check_on_startup {
         updater.check_updates_async();
     }
+    let sound = SoundSystem::initialize(&assets_dir);
 
     App::new()
         .add_plugins(
@@ -133,10 +137,10 @@ fn main() {
                 }),
         )
         .add_plugins(EguiPlugin::default())
-        .insert_resource(ClearColor(Color::srgb(0.06, 0.14, 0.24)))
+        .insert_resource(ClearColor(Color::srgb(0.46, 0.66, 0.82)))
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.95, 0.92, 0.86),
-            brightness: 420.0,
+            color: Color::srgb(0.76, 0.87, 1.0),
+            brightness: 520.0,
             ..default()
         })
         .insert_resource(GameSim {
@@ -150,6 +154,7 @@ fn main() {
         .insert_resource(EntityVisualMap::default())
         .insert_resource(AutosaveState::default())
         .insert_resource(UiIconBank::default())
+        .insert_resource(sound)
         .insert_resource(updater)
         .add_systems(Startup, (setup_scene, init_asset_bank))
         .add_systems(
@@ -158,6 +163,7 @@ fn main() {
                 update_camera_and_cursor,
                 handle_world_clicks,
                 pump_sim_events,
+                tick_sound_system,
                 autosave_system,
                 sync_world_visuals,
                 sync_entities_and_fx,
@@ -177,6 +183,14 @@ fn setup_scene(
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(35.0, 22.0, 42.0).looking_at(Vec3::new(24.0, 0.0, 28.0), Vec3::Y),
+        DistanceFog {
+            color: Color::srgba(0.56, 0.74, 0.86, 1.0),
+            falloff: FogFalloff::Linear {
+                start: 36.0,
+                end: 90.0,
+            },
+            ..default()
+        },
     ));
 
     commands.spawn((
@@ -196,11 +210,12 @@ fn setup_scene(
 
     commands.spawn((
         DirectionalLight {
-            illuminance: 12000.0,
+            color: Color::srgb(1.0, 0.93, 0.80),
+            illuminance: 16500.0,
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.65, -0.82, 0.0)),
+        Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.72, -0.78, 0.0)),
     ));
 }
 

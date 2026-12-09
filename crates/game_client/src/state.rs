@@ -75,7 +75,7 @@ impl Default for UiState {
             show_tech_panel: false,
             pending_pack_selection: HashSet::new(),
             status_banner: Some((
-                "Welcome to Anno 1503 x AoE2! Build a Marketplace, Houses, Woodcutter & Food Stall to grow.".into(),
+                "Welcome Governor! Your Pioneer Hamlet awaits — add a Fisher's Hut, Toolmaker & upgrade Houses!".into(),
                 8.0,
             )),
             popups: Vec::new(),
@@ -88,18 +88,29 @@ impl Default for UiState {
 #[derive(Resource)]
 pub struct CameraRig {
     pub focus: Vec3,
+    pub target_focus: Vec3,
     pub yaw: f32,
+    pub target_yaw: f32,
     pub pitch: f32,
+    pub target_pitch: f32,
     pub distance: f32,
+    pub target_distance: f32,
+    pub last_cursor: Option<Vec2>,
 }
 
 impl Default for CameraRig {
     fn default() -> Self {
+        let focus = Vec3::new(24.0, 0.0, 29.0);
         Self {
-            focus: Vec3::new(24.0, 0.0, 29.0),
+            focus,
+            target_focus: focus,
             yaw: std::f32::consts::FRAC_PI_4,
-            pitch: 0.78,
-            distance: 26.0,
+            target_yaw: std::f32::consts::FRAC_PI_4,
+            pitch: 0.72,
+            target_pitch: 0.72,
+            distance: 22.0,
+            target_distance: 22.0,
+            last_cursor: None,
         }
     }
 }
@@ -113,7 +124,6 @@ pub struct AssetBank {
     pub plane: Handle<Mesh>,
     pub mat_trunk: Handle<StandardMaterial>,
     pub mat_foliage_pine: Handle<StandardMaterial>,
-    pub mat_foliage_pine_dark: Handle<StandardMaterial>,
     pub mat_foliage_oak: Handle<StandardMaterial>,
     pub mat_stone: Handle<StandardMaterial>,
     pub mat_iron: Handle<StandardMaterial>,

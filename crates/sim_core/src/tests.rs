@@ -222,7 +222,35 @@ fn test_pioneer_to_settler_upgrade_and_forge_aura_plugin() {
 
     // Verify plug-and-play Metal Forge + Toolmaker aura boost
     assert!(place_near(&mut sim, "toolmaker"));
-    assert!(place_near(&mut sim, "metal_forge"));
+    let (tm_x, tm_y) = sim
+        .buildings
+        .iter()
+        .find(|b| b.def_id == "toolmaker")
+        .map(|b| (b.tile_x as i32, b.tile_y as i32))
+        .unwrap();
+    let mut forge_placed = false;
+    let mut fcands = Vec::new();
+    for dy in -6_i32..=6 {
+        for dx in -6_i32..=6 {
+            let tx = (tm_x + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+            let ty = (tm_y + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+            fcands.push((dx * dx + dy * dy, tx, ty));
+        }
+    }
+    fcands.sort_by_key(|c| c.0);
+    for (_, tx, ty) in fcands {
+        if sim.can_place_building("metal_forge", tx, ty) == PlacementResult::Ok {
+            sim.issue_command(SimCommand::PlaceBuilding {
+                def_id: "metal_forge".into(),
+                tile_x: tx,
+                tile_y: ty,
+            })
+            .unwrap();
+            forge_placed = true;
+            break;
+        }
+    }
+    assert!(forge_placed, "Should place Metal Forge near Toolmaker");
     sim.step(0.1);
     let tm = sim.buildings.iter().find(|b| b.def_id == "toolmaker").unwrap();
     assert!(
