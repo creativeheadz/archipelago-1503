@@ -48,6 +48,7 @@ pub struct EntityVisualMap {
     pub buildings: HashMap<u32, (Entity, String)>,
     pub actors: HashMap<u32, (Entity, bool)>,
     pub units: HashMap<u32, Entity>,
+    pub ruins_landmark: Option<(Entity, (u16, u16))>,
     pub ghost: Option<Entity>,
     pub smoke_timer: f32,
     mat_cache: HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
@@ -395,12 +396,19 @@ pub fn sync_entities_and_fx(
             };
 
             if let Some(model_path) = &def.model {
+                let off = def.model_offset;
+                let rot = Quat::from_rotation_y(def.model_yaw_deg.to_radians());
+                let scale = Vec3::splat(def.model_scale.max(0.01));
                 let ent = commands
-                    .spawn((
-                        Transform::from_xyz(cx, cy, cz),
-                        Visibility::default(),
-                        WorldAssetRoot(asset_server.load(model_path.clone())),
-                    ))
+                    .spawn((Transform::from_xyz(cx, cy, cz), Visibility::default()))
+                    .with_children(|p| {
+                        p.spawn((
+                            Transform::from_xyz(off[0], off[1], off[2])
+                                .with_rotation(rot)
+                                .with_scale(scale),
+                            WorldAssetRoot(asset_server.load(model_path.clone())),
+                        ));
+                    })
                     .id();
                 vis_map.buildings.insert(b.id, (ent, tier_tag));
                 continue;
@@ -873,8 +881,40 @@ pub fn sync_entities_and_fx(
             let tile = game.sim.map.get(tx, ty);
             let y = tile_surface_y(tile.terrain, tile.elevation) + 0.04;
 
-            let ent = match a.kind {
-                ActorKind::MarketCart => {
+            let prof_model = game
+                .sim
+                .registry
+                .professions
+                .get(&a.profession_id)
+                .and_then(|p| {
+                    p.model
+                        .as_ref()
+                        .map(|m| (m.clone(), p.model_scale, p.model_yaw_deg))
+                });
+
+            let ent = if let Some((model_path, mscale, myaw)) = prof_model {
+                commands
+                    .spawn((
+                        Transform::from_xyz(a.x, y, a.y),
+                        Visibility::default(),
+                        VehicleRig {
+                            prev_pos: Vec2::new(a.x, a.y),
+                            yaw: 0.0,
+                            is_ship: false,
+                            seed: a.id as f32,
+                        },
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Transform::from_rotation(Quat::from_rotation_y(myaw.to_radians()))
+                                .with_scale(Vec3::splat(mscale.max(0.01))),
+                            WorldAssetRoot(asset_server.load(model_path)),
+                        ));
+                    })
+                    .id()
+            } else {
+                match a.kind {
+                    ActorKind::MarketCart => {
                     let body_mat = get_or_make_pbr_mat(
                         &mut vis_map.mat_cache,
                         &mut materials,
@@ -948,10 +988,11 @@ pub fn sync_entities_and_fx(
                     a.color,
                     0.95,
                     carried_rgb,
-                    a.kind == ActorKind::Harvester,
-                    false,
-                    false,
-                ),
+                        a.kind == ActorKind::Harvester,
+                        false,
+                        false,
+                    ),
+                }
             };
             vis_map.actors.insert(a.id, (ent, carrying));
         }
@@ -996,7 +1037,38 @@ pub fn sync_entities_and_fx(
             } else {
                 tile_surface_y(tile.terrain, tile.elevation) + 0.04
             };
-            let ent = if u.is_ship {
+            let prof_model = game
+                .sim
+                .registry
+                .professions
+                .get(&u.profession_id)
+                .and_then(|p| {
+                    p.model
+                        .as_ref()
+                        .map(|m| (m.clone(), p.model_scale, p.model_yaw_deg))
+                });
+
+            let ent = if let Some((model_path, mscale, myaw)) = prof_model {
+                commands
+                    .spawn((
+                        Transform::from_xyz(u.x, y, u.y),
+                        Visibility::default(),
+                        VehicleRig {
+                            prev_pos: Vec2::new(u.x, u.y),
+                            yaw: 0.0,
+                            is_ship: u.is_ship,
+                            seed: u.id as f32,
+                        },
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Transform::from_rotation(Quat::from_rotation_y(myaw.to_radians()))
+                                .with_scale(Vec3::splat(mscale.max(0.01))),
+                            WorldAssetRoot(asset_server.load(model_path)),
+                        ));
+                    })
+                    .id()
+            } else if u.is_ship {
                 let hull_mat = get_or_make_pbr_mat(
                     &mut vis_map.mat_cache,
                     &mut materials,
@@ -1195,6 +1267,70 @@ pub fn sync_entities_and_fx(
                 tf.rotation = Quat::from_rotation_y(veh.yaw);
             }
         }
+    }
+
+    // 3d. Outlying Raider Camp / Ancient Castle Ruins Landmark
+    let camp = game.sim.map.raider_camp_tile;
+    if vis_map.ruins_landmark.as_ref().map(|(_, p)| *p) != Some(camp) {
+        if let Some((old, _)) = vis_map.ruins_landmark.take() {
+            commands.entity(old).despawn();
+        }
+        let t = game.sim.map.get(camp.0, camp.1);
+        let ry = tile_surface_y(t.terrain, t.elevation);
+        let rx = camp.0 as f32 + 0.5;
+        let rz = camp.1 as f32 + 0.5;
+        let ruins_glb = game.assets_dir.join("models").join("castle_ruins.glb");
+
+        let ent = if ruins_glb.exists() {
+            commands
+                .spawn((Transform::from_xyz(rx, ry, rz), Visibility::default()))
+                .with_children(|p| {
+                    p.spawn((
+                        Transform::from_scale(Vec3::splat(0.65)),
+                        WorldAssetRoot(asset_server.load("models/castle_ruins.glb#Scene0")),
+                    ));
+                })
+                .id()
+        } else {
+            let stone_m = get_or_make_pbr_mat(
+                &mut vis_map.mat_cache,
+                &mut materials,
+                &tex,
+                MatKind::Stone,
+                [0.54, 0.55, 0.52],
+            );
+            let moss_m = get_or_make_pbr_mat(
+                &mut vis_map.mat_cache,
+                &mut materials,
+                &tex,
+                MatKind::Plain,
+                [0.26, 0.42, 0.22],
+            );
+            commands
+                .spawn((Transform::from_xyz(rx, ry, rz), Visibility::default()))
+                .with_children(|p| {
+                    p.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(stone_m.clone()),
+                        Transform::from_xyz(-0.55, 0.72, -0.35)
+                            .with_scale(Vec3::new(0.70, 1.44, 0.70)),
+                    ));
+                    p.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(stone_m.clone()),
+                        Transform::from_xyz(0.45, 0.44, 0.25)
+                            .with_rotation(Quat::from_rotation_y(0.35))
+                            .with_scale(Vec3::new(1.15, 0.88, 0.34)),
+                    ));
+                    p.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(moss_m),
+                        Transform::from_xyz(0.0, 0.14, 0.0).with_scale(Vec3::new(1.9, 0.26, 1.6)),
+                    ));
+                })
+                .id()
+        };
+        vis_map.ruins_landmark = Some((ent, camp));
     }
 
     // 4. Influence radius gizmo for selected building

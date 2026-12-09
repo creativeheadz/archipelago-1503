@@ -7,6 +7,7 @@ use std::path::PathBuf;
 pub struct GameSim {
     pub sim: Simulation,
     pub packs_dir: PathBuf,
+    pub assets_dir: PathBuf,
     pub enabled_pack_ids: Vec<String>,
 }
 

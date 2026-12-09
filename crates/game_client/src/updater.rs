@@ -131,6 +131,16 @@ pub fn synced_packs_override_dir() -> Option<PathBuf> {
     if dir.exists() { Some(dir) } else { None }
 }
 
+pub fn synced_assets_override_dir() -> Option<PathBuf> {
+    let state = load_update_state();
+    let synced_sha = state.synced_commit_sha?;
+    if synced_sha == BUILD_GIT_SHA {
+        return None;
+    }
+    let dir = xdg_app_data_dir().join("content").join("assets");
+    if dir.exists() { Some(dir) } else { None }
+}
+
 pub fn update_state_path() -> PathBuf {
     xdg_app_data_dir().join("update_state.json")
 }

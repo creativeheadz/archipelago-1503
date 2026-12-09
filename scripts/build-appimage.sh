@@ -23,6 +23,9 @@ mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 cp "$ROOT_DIR/target/release/game_client" "$APPDIR/usr/bin/archipelago-1503"
 strip "$APPDIR/usr/bin/archipelago-1503" || true
 cp -r "$ROOT_DIR/data" "$APPDIR/usr/share/archipelago-1503/data"
+if [[ -d "$ROOT_DIR/assets" ]]; then
+  cp -r "$ROOT_DIR/assets" "$APPDIR/usr/share/archipelago-1503/assets"
+fi
 cp "$ROOT_DIR/packaging/archipelago-1503.desktop" "$APPDIR/archipelago-1503.desktop"
 cp "$ROOT_DIR/packaging/archipelago-1503.png" "$APPDIR/archipelago-1503.png"
 cp "$ROOT_DIR/packaging/archipelago-1503.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/archipelago-1503.png"
@@ -41,6 +44,7 @@ cat > "$APPDIR/AppRun" << 'EOF'
 HERE="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export ARCHIPELAGO_PACKS_DIR="${ARCHIPELAGO_PACKS_DIR:-${HERE}/usr/share/archipelago-1503/data/packs}"
+export ARCHIPELAGO_ASSETS_DIR="${ARCHIPELAGO_ASSETS_DIR:-${HERE}/usr/share/archipelago-1503/assets}"
 exec "${HERE}/usr/bin/archipelago-1503" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"

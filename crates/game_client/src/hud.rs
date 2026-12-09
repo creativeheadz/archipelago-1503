@@ -1202,6 +1202,9 @@ fn clear_visual_caches(
     for (_, ent) in vis_map.units.drain() {
         commands.entity(ent).despawn();
     }
+    if let Some((ent, _)) = vis_map.ruins_landmark.take() {
+        commands.entity(ent).despawn();
+    }
     if let Some(ent) = vis_map.ghost.take() {
         commands.entity(ent).despawn();
     }

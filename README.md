@@ -157,7 +157,7 @@ All content is loaded from `data/packs/` in ascending `load_order`:
    enabled_by_default = true
    ```
 2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, and `techs.toml`.
-3. **Automatic 3D Rendering:** Any building defining an `archetype` (`house`, `cabin`, `quarry`, `dock_hut`, `farm`, `workshop`, `forge`, `kiln`, `mine`, `stall`, `chapel`, `tavern`, `academy`, `barracks`, `harbor`, `tower`, `warehouse`, `marketplace`) renders immediately with procedural PBR materials. To use a custom `.glb` mesh instead, place it under `assets/` and set `model = "models/my_building.glb#Scene0"` in `buildings.toml`.
+3. **Automatic 3D Rendering & Custom `.glb` Drop-Ins:** Any building defining an `archetype` (`house`, `cabin`, `quarry`, `dock_hut`, `farm`, `workshop`, `forge`, `kiln`, `mine`, `stall`, `chapel`, `tavern`, `academy`, `barracks`, `harbor`, `tower`, `warehouse`, `marketplace`) renders immediately with procedural PBR materials. To use a custom `.glb` mesh instead, place it under `assets/models/` and set `model`, `model_scale`, `model_yaw_deg`, and `model_offset` in `buildings.toml` or `professions.toml` (see [assets/models/README.md](assets/models/README.md)). Dropping `assets/models/castle_ruins.glb` also automatically upgrades the outlying island ruins landmark.
 4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers:
    ```toml
    [[tier_patches]]

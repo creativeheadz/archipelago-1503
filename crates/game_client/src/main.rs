@@ -63,8 +63,48 @@ fn resolve_packs_dir() -> PathBuf {
         .join("packs")
 }
 
+fn resolve_assets_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("ARCHIPELAGO_ASSETS_DIR") {
+        let candidate = PathBuf::from(env_dir);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    if let Some(synced) = updater::synced_assets_override_dir() {
+        return synced;
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let candidate = cwd.join("assets");
+    if candidate.exists() {
+        return candidate;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let portable = exe_dir.join("assets");
+            if portable.exists() {
+                return portable;
+            }
+            let appimage_share = exe_dir
+                .join("..")
+                .join("share")
+                .join("archipelago-1503")
+                .join("assets");
+            if appimage_share.exists() {
+                return appimage_share;
+            }
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("assets")
+}
+
 fn main() {
     let packs_dir = resolve_packs_dir();
+    let assets_dir = resolve_assets_dir();
     let sim = Simulation::new(packs_dir.clone(), None, 1503, true)
         .expect("Failed to load plug-and-play packs from data/packs");
     let enabled = sim.registry.enabled_pack_ids.clone();
@@ -75,14 +115,21 @@ fn main() {
     }
 
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Archipelago 1503 — Anno 1503 × AoE2 Plug-and-Play Engine".into(),
-                resolution: (1440, 900).into(),
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Archipelago 1503 — Anno 1503 × AoE2 Plug-and-Play Engine".into(),
+                        resolution: (1440, 900).into(),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(AssetPlugin {
+                    file_path: assets_dir.to_string_lossy().into_owned(),
+                    ..default()
+                }),
+        )
         .add_plugins(EguiPlugin::default())
         .insert_resource(ClearColor(Color::srgb(0.06, 0.14, 0.24)))
         .insert_resource(GlobalAmbientLight {
@@ -93,6 +140,7 @@ fn main() {
         .insert_resource(GameSim {
             sim,
             packs_dir,
+            assets_dir,
             enabled_pack_ids: enabled,
         })
         .insert_resource(UiState::default())

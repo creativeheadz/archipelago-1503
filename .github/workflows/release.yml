@@ -39,6 +39,7 @@ jobs:
           mkdir -p dist/archipelago-1503-linux-x86_64
           cp target/release/game_client dist/archipelago-1503-linux-x86_64/archipelago-1503
           cp -r data dist/archipelago-1503-linux-x86_64/data
+          cp -r assets dist/archipelago-1503-linux-x86_64/assets
           tar -C dist -czf dist/archipelago-1503-linux-x86_64.tar.gz archipelago-1503-linux-x86_64
 
       - uses: actions/upload-artifact@v4
@@ -67,6 +68,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/archipelago-1503-windows-x86_64 | Out-Null
           Copy-Item target/release/game_client.exe dist/archipelago-1503-windows-x86_64/archipelago-1503.exe
           Copy-Item -Recurse data dist/archipelago-1503-windows-x86_64/data
+          Copy-Item -Recurse assets dist/archipelago-1503-windows-x86_64/assets
           Compress-Archive -Path dist/archipelago-1503-windows-x86_64/* -DestinationPath dist/archipelago-1503-windows-x86_64.zip
 
       - uses: actions/upload-artifact@v4
