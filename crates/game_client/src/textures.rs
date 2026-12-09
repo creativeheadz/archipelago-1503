@@ -1,0 +1,297 @@
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+#[derive(Resource)]
+pub struct ProceduralTextures {
+    pub terrain_albedo: Handle<Image>,
+    pub terrain_normal: Handle<Image>,
+    pub water_normal: Handle<Image>,
+    pub fachwerk_albedo: Handle<Image>,
+    pub fachwerk_normal: Handle<Image>,
+    pub timber_albedo: Handle<Image>,
+    pub timber_normal: Handle<Image>,
+    pub shingle_albedo: Handle<Image>,
+    pub shingle_normal: Handle<Image>,
+    pub stone_albedo: Handle<Image>,
+    pub stone_normal: Handle<Image>,
+    pub cobble_albedo: Handle<Image>,
+    pub cobble_normal: Handle<Image>,
+}
+
+fn hash2(x: i32, y: i32, seed: u32) -> f32 {
+    let mut n = (x.wrapping_mul(374761393))
+        .wrapping_add(y.wrapping_mul(668265263))
+        .wrapping_add((seed as i32).wrapping_mul(1442695041)) as u32;
+    n = (n ^ (n >> 13)).wrapping_mul(1274126177);
+    ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
+}
+
+/// Seamless tileable value noise over period `period`.
+fn tile_noise(u: f32, v: f32, period: i32, seed: u32) -> f32 {
+    let x = u * period as f32;
+    let y = v * period as f32;
+    let ix = x.floor() as i32;
+    let iy = y.floor() as i32;
+    let fx = x - ix as f32;
+    let fy = y - iy as f32;
+    let sx = fx * fx * (3.0 - 2.0 * fx);
+    let sy = fy * fy * (3.0 - 2.0 * fy);
+
+    let x0 = ix.rem_euclid(period);
+    let x1 = (ix + 1).rem_euclid(period);
+    let y0 = iy.rem_euclid(period);
+    let y1 = (iy + 1).rem_euclid(period);
+
+    let a = hash2(x0, y0, seed);
+    let b = hash2(x1, y0, seed);
+    let c = hash2(x0, y1, seed);
+    let d = hash2(x1, y1, seed);
+
+    let ab = a + (b - a) * sx;
+    let cd = c + (d - c) * sx;
+    ab + (cd - ab) * sy
+}
+
+fn fbm_tile(u: f32, v: f32, base_period: i32, seed: u32) -> f32 {
+    let mut sum = 0.0;
+    let mut amp = 0.55;
+    let mut p = base_period;
+    for o in 0..4 {
+        sum += tile_noise(u, v, p, seed + o * 97) * amp;
+        amp *= 0.5;
+        p *= 2;
+    }
+    sum
+}
+
+fn make_image(size: u32, data: Vec<u8>, srgb: bool) -> Image {
+    let format = if srgb {
+        TextureFormat::Rgba8UnormSrgb
+    } else {
+        TextureFormat::Rgba8Unorm
+    };
+    let mut img = Image::new(
+        Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        format,
+        RenderAssetUsages::default(),
+    );
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        mipmap_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    img
+}
+
+fn height_to_normal_map(size: u32, heights: &[f32], strength: f32) -> Image {
+    let s = size as usize;
+    let mut data = Vec::with_capacity(s * s * 4);
+    for y in 0..s {
+        for x in 0..s {
+            let xl = (x + s - 1) % s;
+            let xr = (x + 1) % s;
+            let yu = (y + s - 1) % s;
+            let yd = (y + 1) % s;
+            let dx = (heights[y * s + xr] - heights[y * s + xl]) * strength;
+            let dy = (heights[yd * s + x] - heights[yu * s + x]) * strength;
+            let n = Vec3::new(-dx, -dy, 1.0).normalize();
+            data.push(((n.x * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8);
+            data.push(((n.y * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8);
+            data.push(((n.z * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0) as u8);
+            data.push(255);
+        }
+    }
+    make_image(size, data, false)
+}
+
+pub fn build_procedural_textures(images: &mut Assets<Image>) -> ProceduralTextures {
+    let size = 128_u32;
+    let s = size as usize;
+
+    // 1. Terrain micro-detail (neutral bright tint so vertex colors shine cleanly)
+    let mut terrain_rgb = Vec::with_capacity(s * s * 4);
+    let mut terrain_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let n = fbm_tile(u, v, 8, 11);
+            let blade = tile_noise(u, v, 32, 31);
+            let h = n * 0.65 + blade * 0.35;
+            terrain_h[y * s + x] = h;
+            let shade = (0.84 + h * 0.24).clamp(0.70, 1.08);
+            let c = (shade * 238.0).clamp(0.0, 255.0) as u8;
+            terrain_rgb.extend_from_slice(&[c, (c as f32 * 1.01).min(255.0) as u8, c, 255]);
+        }
+    }
+
+    // 2. Water wave normal map (tileable ripples)
+    let mut water_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let w1 = ((u * 4.0 + v * 2.0) * std::f32::consts::TAU).sin() * 0.25;
+            let w2 = ((u * 3.0 - v * 5.0) * std::f32::consts::TAU).cos() * 0.20;
+            let n = fbm_tile(u, v, 6, 77) * 0.6;
+            water_h[y * s + x] = w1 + w2 + n;
+        }
+    }
+
+    // 3. Fachwerk (half-timbered Anno plaster + oak beams!)
+    let mut fach_rgb = Vec::with_capacity(s * s * 4);
+    let mut fach_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let plaster_n = fbm_tile(u, v, 10, 404);
+            // Horizontal & vertical timber framing + diagonal brace
+            let border_v = u < 0.08 || u > 0.92 || (u - 0.5).abs() < 0.05;
+            let border_h = v < 0.09 || v > 0.91 || (v - 0.5).abs() < 0.05;
+            let diag = (u - v).abs() < 0.045 && u > 0.08 && u < 0.5;
+            let is_beam = border_v || border_h || diag;
+            if is_beam {
+                let grain = tile_noise(u * 4.0, v * 12.0, 8, 501);
+                fach_h[y * s + x] = 0.78 + grain * 0.14;
+                let r = (74.0 + grain * 26.0) as u8;
+                let g = (48.0 + grain * 18.0) as u8;
+                let b = (28.0 + grain * 12.0) as u8;
+                fach_rgb.extend_from_slice(&[r, g, b, 255]);
+            } else {
+                fach_h[y * s + x] = 0.28 + plaster_n * 0.12;
+                let p = (214.0 + plaster_n * 28.0).min(248.0) as u8;
+                fach_rgb.extend_from_slice(&[p, (p as f32 * 0.97) as u8, (p as f32 * 0.90) as u8, 255]);
+            }
+        }
+    }
+
+    // 4. Timber planks (cabins, docks, ships, carts)
+    let mut timb_rgb = Vec::with_capacity(s * s * 4);
+    let mut timb_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let plank_y = (v * 6.0).fract();
+            let seam = plank_y < 0.07 || plank_y > 0.95;
+            let grain = tile_noise(u, v * 8.0, 12, 202);
+            let plank_var = hash2(0, (v * 6.0).floor() as i32, 88) * 0.16;
+            if seam {
+                timb_h[y * s + x] = 0.15;
+                timb_rgb.extend_from_slice(&[72, 54, 38, 255]);
+            } else {
+                timb_h[y * s + x] = 0.6 + grain * 0.2;
+                let base = (176.0 + grain * 36.0 + plank_var * 80.0).min(245.0);
+                timb_rgb.extend_from_slice(&[
+                    base as u8,
+                    (base * 0.90) as u8,
+                    (base * 0.78) as u8,
+                    255,
+                ]);
+            }
+        }
+    }
+
+    // 5. Roof shingles (neutral light value so roof_color tints it cleanly)
+    let mut shin_rgb = Vec::with_capacity(s * s * 4);
+    let mut shin_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let row = (v * 8.0).floor() as i32;
+            let shift = if row % 2 == 0 { 0.0 } else { 0.5 };
+            let col_f = (u * 8.0 + shift).fract();
+            let row_f = (v * 8.0).fract();
+            let edge = row_f < 0.10 || col_f < 0.06;
+            let n = tile_noise(u, v, 16, 303);
+            if edge {
+                shin_h[y * s + x] = 0.20;
+                shin_rgb.extend_from_slice(&[125, 120, 118, 255]);
+            } else {
+                let tile_tone = hash2((u * 8.0 + shift).floor() as i32, row, 71);
+                shin_h[y * s + x] = 0.45 + row_f * 0.35 + n * 0.15;
+                let c = (198.0 + tile_tone * 35.0 + n * 18.0).min(250.0) as u8;
+                shin_rgb.extend_from_slice(&[c, c, c, 255]);
+            }
+        }
+    }
+
+    // 6. Chiseled stone masonry
+    let mut stn_rgb = Vec::with_capacity(s * s * 4);
+    let mut stn_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let row = (v * 6.0).floor() as i32;
+            let shift = if row % 2 == 0 { 0.0 } else { 0.5 };
+            let col_f = (u * 5.0 + shift).fract();
+            let row_f = (v * 6.0).fract();
+            let mortar = row_f < 0.09 || col_f < 0.08;
+            let grain = fbm_tile(u, v, 12, 606);
+            if mortar {
+                stn_h[y * s + x] = 0.18;
+                stn_rgb.extend_from_slice(&[135, 132, 126, 255]);
+            } else {
+                let block_var = hash2((u * 5.0 + shift).floor() as i32, row, 91);
+                stn_h[y * s + x] = 0.55 + grain * 0.30;
+                let c = (182.0 + block_var * 32.0 + grain * 26.0).min(244.0) as u8;
+                stn_rgb.extend_from_slice(&[c, c, (c as f32 * 0.98) as u8, 255]);
+            }
+        }
+    }
+
+    // 7. Cobblestone & dirt road pavers
+    let mut cob_rgb = Vec::with_capacity(s * s * 4);
+    let mut cob_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let gx = (u * 6.0).fract() - 0.5;
+            let gy = (v * 6.0).fract() - 0.5;
+            let d = (gx * gx + gy * gy).sqrt();
+            let n = fbm_tile(u, v, 12, 808);
+            if d > 0.42 {
+                cob_h[y * s + x] = 0.20 + n * 0.1;
+                cob_rgb.extend_from_slice(&[122, 98, 68, 255]);
+            } else {
+                let stone_var = hash2((u * 6.0).floor() as i32, (v * 6.0).floor() as i32, 19);
+                cob_h[y * s + x] = 0.65 + (0.42 - d) * 0.45 + n * 0.15;
+                let r = (156.0 + stone_var * 35.0) as u8;
+                let g = (138.0 + stone_var * 30.0) as u8;
+                let b = (110.0 + stone_var * 25.0) as u8;
+                cob_rgb.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+
+    ProceduralTextures {
+        terrain_albedo: images.add(make_image(size, terrain_rgb, true)),
+        terrain_normal: images.add(height_to_normal_map(size, &terrain_h, 2.4)),
+        water_normal: images.add(height_to_normal_map(size, &water_h, 2.2)),
+        fachwerk_albedo: images.add(make_image(size, fach_rgb, true)),
+        fachwerk_normal: images.add(height_to_normal_map(size, &fach_h, 4.2)),
+        timber_albedo: images.add(make_image(size, timb_rgb, true)),
+        timber_normal: images.add(height_to_normal_map(size, &timb_h, 3.6)),
+        shingle_albedo: images.add(make_image(size, shin_rgb, true)),
+        shingle_normal: images.add(height_to_normal_map(size, &shin_h, 4.5)),
+        stone_albedo: images.add(make_image(size, stn_rgb, true)),
+        stone_normal: images.add(height_to_normal_map(size, &stn_h, 4.2)),
+        cobble_albedo: images.add(make_image(size, cob_rgb, true)),
+        cobble_normal: images.add(height_to_normal_map(size, &cob_h, 4.5)),
+    }
+}

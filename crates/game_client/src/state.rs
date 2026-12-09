@@ -1,0 +1,121 @@
+use bevy::prelude::*;
+use sim_core::{BuildingCategory, Simulation};
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+#[derive(Resource)]
+pub struct GameSim {
+    pub sim: Simulation,
+    pub packs_dir: PathBuf,
+    pub enabled_pack_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolMode {
+    Select,
+    Build(String),
+    Demolish,
+}
+
+#[derive(Debug, Clone)]
+pub struct FloatingPopup {
+    pub world_x: f32,
+    pub world_y: f32,
+    pub text: String,
+    pub color: [f32; 3],
+    pub age: f32,
+    pub duration: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectileFx {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub color: Color,
+    pub age: f32,
+    pub duration: f32,
+}
+
+#[derive(Resource)]
+pub struct UiState {
+    pub tool: ToolMode,
+    pub build_category: BuildingCategory,
+    pub hovered_tile: Option<(u16, u16)>,
+    pub selected_building_id: Option<u32>,
+    pub selected_unit_ids: HashSet<u32>,
+    pub drag_select_start: Option<Vec2>,
+    pub drag_select_current: Option<Vec2>,
+    pub show_packs_modal: bool,
+    pub show_full_stockpile: bool,
+    pub show_tech_panel: bool,
+    pub pending_pack_selection: HashSet<String>,
+    pub status_banner: Option<(String, f32)>,
+    pub popups: Vec<FloatingPopup>,
+    pub projectiles: Vec<ProjectileFx>,
+    pub pointer_over_ui: bool,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            tool: ToolMode::Select,
+            build_category: BuildingCategory::Infrastructure,
+            hovered_tile: None,
+            selected_building_id: None,
+            selected_unit_ids: HashSet::new(),
+            drag_select_start: None,
+            drag_select_current: None,
+            show_packs_modal: false,
+            show_full_stockpile: false,
+            show_tech_panel: false,
+            pending_pack_selection: HashSet::new(),
+            status_banner: Some((
+                "Welcome to Anno 1503 x AoE2! Build a Marketplace, Houses, Woodcutter & Food Stall to grow.".into(),
+                8.0,
+            )),
+            popups: Vec::new(),
+            projectiles: Vec::new(),
+            pointer_over_ui: false,
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct CameraRig {
+    pub focus: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub distance: f32,
+}
+
+impl Default for CameraRig {
+    fn default() -> Self {
+        Self {
+            focus: Vec3::new(24.0, 0.0, 29.0),
+            yaw: std::f32::consts::FRAC_PI_4,
+            pitch: 0.78,
+            distance: 26.0,
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct AssetBank {
+    pub cube: Handle<Mesh>,
+    pub cylinder: Handle<Mesh>,
+    pub cone: Handle<Mesh>,
+    pub sphere: Handle<Mesh>,
+    pub plane: Handle<Mesh>,
+    pub mat_trunk: Handle<StandardMaterial>,
+    pub mat_foliage_pine: Handle<StandardMaterial>,
+    pub mat_foliage_pine_dark: Handle<StandardMaterial>,
+    pub mat_foliage_oak: Handle<StandardMaterial>,
+    pub mat_stone: Handle<StandardMaterial>,
+    pub mat_iron: Handle<StandardMaterial>,
+    pub mat_salt: Handle<StandardMaterial>,
+    pub mat_road: Handle<StandardMaterial>,
+    pub mat_water: Handle<StandardMaterial>,
+    pub mat_fish: Handle<StandardMaterial>,
+    pub mat_ghost_ok: Handle<StandardMaterial>,
+    pub mat_ghost_bad: Handle<StandardMaterial>,
+}

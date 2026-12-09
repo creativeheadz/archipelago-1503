@@ -1,0 +1,7 @@
+id = "anno1503_pilot"
+name = "Anno 1503: Dawn of the Archipelago"
+version = "0.1.0"
+author = "Core Framework"
+description = "Faithful Anno 1503 early-game economy (Pioneers -> Settlers -> Citizens), physical market stalls, cart logistics (Wuselfaktor), and Age of Empires II unit/naval command."
+load_order = 10
+enabled_by_default = true

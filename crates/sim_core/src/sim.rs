@@ -1,0 +1,2049 @@
+use crate::economy::{ActiveResearch, BuildingEntity, EconomyStats, HouseState};
+use crate::logistics::{ActorKind, ActorTask, WuselActor, find_land_path, find_water_path};
+use crate::plugin::{
+    BehaviorRegistry, BuildingBehaviorView, SimEvent, WorldSnapshotForBehavior,
+};
+use crate::registry::{
+    BuildingDef, ContentRegistry, PlacementRule, ProfessionDef, ProfessionRole, RegistryError,
+    TechEffect,
+};
+use crate::units::{UnitEntity, UnitFaction, UnitOrder};
+use crate::world::{TerrainKind, WorldMap};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SimCommand {
+    PlaceBuilding {
+        def_id: String,
+        tile_x: u16,
+        tile_y: u16,
+    },
+    DemolishBuilding {
+        tile_x: u16,
+        tile_y: u16,
+    },
+    TogglePauseBuilding {
+        building_id: u32,
+    },
+    TrainUnit {
+        building_id: u32,
+        profession_id: String,
+    },
+    StartResearch {
+        tech_id: String,
+    },
+    CommandUnitsMove {
+        unit_ids: Vec<u32>,
+        x: f32,
+        y: f32,
+    },
+    CommandUnitsGather {
+        unit_ids: Vec<u32>,
+        tile_x: u16,
+        tile_y: u16,
+    },
+    CommandUnitsAttack {
+        unit_ids: Vec<u32>,
+        target_unit_id: u32,
+    },
+    SpawnRaiderWave,
+    SetPeacefulMode(bool),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlacementResult {
+    Ok,
+    Locked(String),
+    InsufficientGold(i32),
+    InsufficientResource(String, i32),
+    InvalidTerrain(String),
+    OutOfBounds,
+    OutOfMarketTerritory,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Simulation {
+    pub packs_dir: PathBuf,
+    pub seed: u64,
+    pub sim_time: f32,
+    pub speed_multiplier: f32,
+    pub paused: bool,
+    pub peaceful_mode: bool,
+    pub registry: ContentRegistry,
+    pub map: WorldMap,
+    pub buildings: Vec<BuildingEntity>,
+    pub actors: Vec<WuselActor>,
+    pub units: Vec<UnitEntity>,
+    pub stockpile: BTreeMap<String, i32>,
+    pub economy: EconomyStats,
+    pub consumption_accum: BTreeMap<String, f32>,
+    pub next_entity_id: u32,
+    pub raider_wave_timer: f32,
+    pub pending_events: Vec<SimEvent>,
+    #[serde(skip)]
+    pub behaviors: BehaviorRegistry,
+}
+
+impl Simulation {
+    pub fn new(
+        packs_dir: PathBuf,
+        enabled_packs: Option<&[String]>,
+        seed: u64,
+        peaceful_mode: bool,
+    ) -> Result<Self, RegistryError> {
+        let registry = ContentRegistry::load_from_dir(&packs_dir, enabled_packs)?;
+        let map = WorldMap::generate(72, 56, seed);
+
+        let mut stockpile = BTreeMap::new();
+        for (id, res) in &registry.resources {
+            stockpile.insert(id.clone(), res.starting_amount);
+        }
+
+        let mut sim = Self {
+            packs_dir,
+            seed,
+            sim_time: 0.0,
+            speed_multiplier: 1.0,
+            paused: false,
+            peaceful_mode,
+            registry,
+            map,
+            buildings: Vec::new(),
+            actors: Vec::new(),
+            units: Vec::new(),
+            stockpile,
+            economy: EconomyStats {
+                gold: 680.0,
+                highest_tier_order: 1,
+                highest_tier_id: "pioneers".to_string(),
+                ..Default::default()
+            },
+            consumption_accum: BTreeMap::new(),
+            next_entity_id: 1,
+            raider_wave_timer: 140.0,
+            pending_events: Vec::new(),
+            behaviors: BehaviorRegistry::with_defaults(),
+        };
+
+        sim.setup_starter_settlement();
+        sim.refresh_economy_summary();
+        Ok(sim)
+    }
+
+    fn alloc_id(&mut self) -> u32 {
+        let id = self.next_entity_id;
+        self.next_entity_id += 1;
+        id
+    }
+
+    fn setup_starter_settlement(&mut self) {
+        let (hx, hy) = self.map.starter_hub_tile;
+        // Place free starter Coastal Contor (Warehouse)
+        let _ = self.force_place_building("warehouse", hx, hy);
+
+        // Lay a short starter road leading inland from the Contor
+        for dy in 2..=4 {
+            let rx = hx + 1;
+            let ry = hy.saturating_sub(dy);
+            if self.map.in_bounds(rx as i32, ry as i32) {
+                let t = self.map.get(rx, ry);
+                if t.terrain.is_buildable_land() && t.building_id.is_none() {
+                    let _ = self.force_place_building("road", rx, ry);
+                }
+            }
+        }
+
+        // Starter AoE2-style units: 2 Villagers + 1 Island Scout + 1 Trade Ship
+        let vx = (hx + 2) as f32 + 0.5;
+        let vy = hy.saturating_sub(1) as f32 + 0.5;
+        self.spawn_unit("villager", UnitFaction::Player, vx, vy);
+        self.spawn_unit("villager", UnitFaction::Player, vx + 1.0, vy);
+        self.spawn_unit("scout", UnitFaction::Player, vx + 0.5, vy - 1.2);
+
+        let (sx, sy) = self.map.starter_ship_tile;
+        self.spawn_unit(
+            "trade_ship",
+            UnitFaction::Player,
+            sx as f32 + 0.5,
+            sy as f32 + 0.5,
+        );
+
+        // Outlying Corsair raiders on Island 3
+        let (rx, ry) = self.map.raider_camp_tile;
+        self.spawn_unit("raider", UnitFaction::Raider, rx as f32 + 0.5, ry as f32 + 0.5);
+        self.spawn_unit(
+            "raider",
+            UnitFaction::Raider,
+            rx as f32 + 1.5,
+            ry as f32 + 0.8,
+        );
+    }
+
+    pub fn spawn_unit(
+        &mut self,
+        profession_id: &str,
+        faction: UnitFaction,
+        x: f32,
+        y: f32,
+    ) -> Option<u32> {
+        let prof = self.registry.professions.get(profession_id)?.clone();
+        let id = self.alloc_id();
+        let is_ship = prof.role == ProfessionRole::Ship;
+        self.units.push(UnitEntity {
+            id,
+            profession_id: prof.id,
+            name: prof.name,
+            faction,
+            is_ship,
+            x,
+            y,
+            speed: prof.move_speed,
+            hp: prof.max_hp,
+            max_hp: prof.max_hp,
+            attack_damage: prof.attack_damage,
+            attack_range: prof.attack_range,
+            attack_cooldown: prof.attack_cooldown,
+            cooldown_timer: 0.0,
+            color: prof.color,
+            path: Vec::new(),
+            order: UnitOrder::Idle,
+            ship_cargo: None,
+        });
+        Some(id)
+    }
+
+    pub fn is_building_unlocked(&self, def: &BuildingDef) -> Result<(), String> {
+        if self.economy.total_population < def.unlock_min_pop {
+            return Err(format!("Requires {} population", def.unlock_min_pop));
+        }
+        if let Some(req_tier) = &def.unlock_tier {
+            let req_rank = self.registry.tier_rank(req_tier);
+            if self.economy.highest_tier_order < req_rank {
+                let tier_name = self
+                    .registry
+                    .tiers
+                    .get(req_tier)
+                    .map(|t| t.name.as_str())
+                    .unwrap_or(req_tier);
+                return Err(format!("Requires {} tier", tier_name));
+            }
+        }
+        for req_b in &def.unlock_required_buildings {
+            if !self.buildings.iter().any(|b| &b.def_id == req_b) {
+                let b_name = self
+                    .registry
+                    .buildings
+                    .get(req_b)
+                    .map(|b| b.name.as_str())
+                    .unwrap_or(req_b);
+                return Err(format!("Requires {} built", b_name));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn can_place_building(&self, def_id: &str, tile_x: u16, tile_y: u16) -> PlacementResult {
+        let Some(def) = self.registry.buildings.get(def_id).cloned() else {
+            return PlacementResult::InvalidTerrain("Unknown building".into());
+        };
+        if let Err(reason) = self.is_building_unlocked(&def) {
+            return PlacementResult::Locked(reason);
+        }
+        if self.economy.gold < def.gold_cost as f32 {
+            return PlacementResult::InsufficientGold(def.gold_cost);
+        }
+        for (res_id, &need) in &def.resource_cost {
+            let have = *self.stockpile.get(res_id).unwrap_or(&0);
+            if have < need {
+                return PlacementResult::InsufficientResource(res_id.clone(), need);
+            }
+        }
+        self.check_geometry_for_building(&def, tile_x, tile_y)
+    }
+
+    fn check_geometry_for_building(
+        &self,
+        def: &BuildingDef,
+        tile_x: u16,
+        tile_y: u16,
+    ) -> PlacementResult {
+        let w = def.footprint[0] as u16;
+        let h = def.footprint[1] as u16;
+        if tile_x + w > self.map.width || tile_y + h > self.map.height {
+            return PlacementResult::OutOfBounds;
+        }
+
+        let mut touches_coast = false;
+        let mut island_id = 0u16;
+        for dy in 0..h {
+            for dx in 0..w {
+                let t = self.map.get(tile_x + dx, tile_y + dy);
+                if !t.terrain.is_buildable_land() {
+                    return PlacementResult::InvalidTerrain("Must place on buildable land".into());
+                }
+                if t.building_id.is_some() || t.has_road {
+                    return PlacementResult::InvalidTerrain("Tile is already occupied".into());
+                }
+                if self.map.is_coastal_land(tile_x + dx, tile_y + dy) {
+                    touches_coast = true;
+                }
+                island_id = t.island_id;
+            }
+        }
+
+        if def.placement == PlacementRule::Coast && !touches_coast {
+            return PlacementResult::InvalidTerrain("Must be built along a coastline".into());
+        }
+
+        let cx = tile_x as f32 + w as f32 * 0.5;
+        let cy = tile_y as f32 + h as f32 * 0.5;
+
+        // Nearby terrain/deposit check (forest, stone_deposit, iron_deposit, salt_deposit)
+        if let Some(req_terrain) = &def.required_nearby_terrain {
+            let r = def.nearby_radius;
+            let r2 = r * r;
+            let mut found = false;
+            let min_x = (cx - r).floor().max(0.0) as u16;
+            let max_x = (cx + r).ceil().min((self.map.width - 1) as f32) as u16;
+            let min_y = (cy - r).floor().max(0.0) as u16;
+            let max_y = (cy + r).ceil().min((self.map.height - 1) as f32) as u16;
+            'search: for ty in min_y..=max_y {
+                for tx in min_x..=max_x {
+                    let tile = self.map.get(tx, ty);
+                    if tile.terrain.as_tag() == req_terrain {
+                        let d2 = (tx as f32 + 0.5 - cx).powi(2) + (ty as f32 + 0.5 - cy).powi(2);
+                        if d2 <= r2 {
+                            found = true;
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            if !found {
+                return PlacementResult::InvalidTerrain(format!(
+                    "Needs {} within {:.0} tiles",
+                    req_terrain.replace('_', " "),
+                    r
+                ));
+            }
+        }
+
+        // Territory check: non-hub buildings must lie within a Warehouse/Marketplace catchment
+        let is_hub = matches!(
+            def.id.as_str(),
+            "warehouse" | "marketplace" | "harbor" | "road"
+        );
+        if !is_hub {
+            let in_territory = self.buildings.iter().any(|b| {
+                if b.island_id != island_id {
+                    return false;
+                }
+                if let Some(bdef) = self.registry.buildings.get(&b.def_id) {
+                    if bdef.id == "warehouse" || bdef.id == "marketplace" {
+                        let (bx, by) = b.center();
+                        let d2 = (bx - cx).powi(2) + (by - cy).powi(2);
+                        return d2 <= (bdef.influence_radius + 1.5).powi(2);
+                    }
+                }
+                false
+            });
+            if !in_territory {
+                return PlacementResult::OutOfMarketTerritory;
+            }
+        }
+
+        PlacementResult::Ok
+    }
+
+    fn force_place_building(&mut self, def_id: &str, tile_x: u16, tile_y: u16) -> Option<u32> {
+        let def = self.registry.buildings.get(def_id)?.clone();
+        let w = def.footprint[0] as u16;
+        let h = def.footprint[1] as u16;
+        if tile_x + w > self.map.width || tile_y + h > self.map.height {
+            return None;
+        }
+        let id = self.alloc_id();
+        let island_id = self.map.get(tile_x, tile_y).island_id;
+
+        if def.id == "road" {
+            let t = self.map.get_mut(tile_x, tile_y);
+            t.has_road = true;
+            if t.terrain == TerrainKind::Forest {
+                t.terrain = TerrainKind::Grass;
+                t.resource_remaining = 0;
+            }
+            return Some(id);
+        }
+
+        for dy in 0..h {
+            for dx in 0..w {
+                let t = self.map.get_mut(tile_x + dx, tile_y + dy);
+                t.building_id = Some(id);
+                if t.terrain == TerrainKind::Forest {
+                    t.terrain = TerrainKind::Grass;
+                    t.resource_remaining = 0;
+                }
+            }
+        }
+
+        let house = if def.is_housing {
+            let start_tier = def
+                .starting_tier
+                .clone()
+                .unwrap_or_else(|| "pioneers".to_string());
+            Some(HouseState {
+                tier_id: start_tier,
+                residents: 2.0,
+                need_satisfaction: BTreeMap::new(),
+                services_in_range: Vec::new(),
+                stalls_in_range: Vec::new(),
+                missing_for_upgrade: Vec::new(),
+                market_buy_timer: 1.0,
+            })
+        } else {
+            None
+        };
+
+        let entity = BuildingEntity {
+            id,
+            def_id: def.id.clone(),
+            tile_x,
+            tile_y,
+            width: def.footprint[0],
+            height: def.footprint[1],
+            island_id,
+            hp: 250,
+            max_hp: 250,
+            paused: false,
+            connected_to_market: true,
+            work_progress: 0.0,
+            speed_multiplier: 1.0,
+            output_buffer: BTreeMap::new(),
+            behavior_cooldown: 0.0,
+            house,
+            train_queue: Vec::new(),
+        };
+
+        let (cx, cy) = entity.center();
+        let (ex, ey) = entity.access_tile(&self.map);
+        self.map.reveal_radius(cx, cy, 9.0);
+        self.buildings.push(entity);
+
+        // Spawn Market Carts for hubs
+        if def.spawns_carriers > 0 {
+            let prof_id = def
+                .carrier_profession
+                .clone()
+                .unwrap_or_else(|| "market_carrier".to_string());
+            let (speed, color) = self
+                .registry
+                .professions
+                .get(&prof_id)
+                .map(|p| (p.move_speed, p.color))
+                .unwrap_or((2.6, [0.8, 0.6, 0.35]));
+            for _ in 0..def.spawns_carriers {
+                let aid = self.alloc_id();
+                self.actors.push(WuselActor {
+                    id: aid,
+                    kind: ActorKind::MarketCart,
+                    profession_id: prof_id.clone(),
+                    home_building_id: id,
+                    x: ex as f32 + 0.5,
+                    y: ey as f32 + 0.5,
+                    speed,
+                    color,
+                    carrying_resource: None,
+                    carrying_amount: 0,
+                    path: Vec::new(),
+                    task: ActorTask::Idle,
+                    idle_timer: 0.3,
+                });
+            }
+        }
+
+        // Spawn Harvester actor for gathering huts (Woodcutter, Stonemason, Fisher, Hunter, Miners)
+        if let Some(prof_id) = &def.profession {
+            if let Some(prof) = self.registry.professions.get(prof_id).cloned() {
+                if prof.role == ProfessionRole::Harvester {
+                    let aid = self.alloc_id();
+                    self.actors.push(WuselActor {
+                        id: aid,
+                        kind: ActorKind::Harvester,
+                        profession_id: prof.id,
+                        home_building_id: id,
+                        x: ex as f32 + 0.5,
+                        y: ey as f32 + 0.5,
+                        speed: prof.move_speed,
+                        color: prof.color,
+                        carrying_resource: None,
+                        carrying_amount: 0,
+                        path: Vec::new(),
+                        task: ActorTask::Idle,
+                        idle_timer: 0.2,
+                    });
+                }
+            }
+        }
+
+        // Ensure shoppers exist when houses are placed
+        if def.is_housing {
+            let shopper_count = self
+                .actors
+                .iter()
+                .filter(|a| a.kind == ActorKind::Shopper)
+                .count();
+            let house_count = self.buildings.iter().filter(|b| b.house.is_some()).count();
+            if shopper_count < house_count.min(12) {
+                let aid = self.alloc_id();
+                self.actors.push(WuselActor {
+                    id: aid,
+                    kind: ActorKind::Shopper,
+                    profession_id: "villager".to_string(),
+                    home_building_id: id,
+                    x: ex as f32 + 0.5,
+                    y: ey as f32 + 0.5,
+                    speed: 1.7,
+                    color: [0.85, 0.72, 0.45],
+                    carrying_resource: None,
+                    carrying_amount: 0,
+                    path: Vec::new(),
+                    task: ActorTask::Idle,
+                    idle_timer: 0.6,
+                });
+            }
+        }
+
+        Some(id)
+    }
+
+    pub fn issue_command(&mut self, cmd: SimCommand) -> Result<(), String> {
+        match cmd {
+            SimCommand::PlaceBuilding {
+                def_id,
+                tile_x,
+                tile_y,
+            } => {
+                match self.can_place_building(&def_id, tile_x, tile_y) {
+                    PlacementResult::Ok => {}
+                    PlacementResult::Locked(r) => return Err(r),
+                    PlacementResult::InsufficientGold(g) => {
+                        return Err(format!("Need {} Gold", g));
+                    }
+                    PlacementResult::InsufficientResource(r, amt) => {
+                        return Err(format!("Need {} {}", amt, r));
+                    }
+                    PlacementResult::InvalidTerrain(msg) => return Err(msg),
+                    PlacementResult::OutOfBounds => return Err("Out of map bounds".into()),
+                    PlacementResult::OutOfMarketTerritory => {
+                        return Err("Outside Marketplace/Contor territory!".into());
+                    }
+                }
+                let def = self.registry.buildings.get(&def_id).unwrap().clone();
+                self.economy.gold -= def.gold_cost as f32;
+                for (res, amt) in &def.resource_cost {
+                    *self.stockpile.entry(res.clone()).or_insert(0) -= *amt;
+                }
+                self.force_place_building(&def_id, tile_x, tile_y);
+                self.refresh_economy_summary();
+                Ok(())
+            }
+            SimCommand::DemolishBuilding { tile_x, tile_y } => {
+                if !self.map.in_bounds(tile_x as i32, tile_y as i32) {
+                    return Err("Out of bounds".into());
+                }
+                let t = self.map.get(tile_x, tile_y).clone();
+                if t.has_road && t.building_id.is_none() {
+                    self.map.get_mut(tile_x, tile_y).has_road = false;
+                    return Ok(());
+                }
+                if let Some(bid) = t.building_id {
+                    if let Some(pos) = self.buildings.iter().position(|b| b.id == bid) {
+                        let b = self.buildings[pos].clone();
+                        // Prevent deleting the very last warehouse on the starter island
+                        if b.def_id == "warehouse"
+                            && self
+                                .buildings
+                                .iter()
+                                .filter(|x| x.def_id == "warehouse")
+                                .count()
+                                <= 1
+                        {
+                            return Err("Cannot demolish your last Coastal Contor".into());
+                        }
+                        for dy in 0..b.height as u16 {
+                            for dx in 0..b.width as u16 {
+                                self.map
+                                    .get_mut(b.tile_x + dx, b.tile_y + dy)
+                                    .building_id = None;
+                            }
+                        }
+                        self.buildings.remove(pos);
+                        self.actors.retain(|a| a.home_building_id != bid);
+                        self.refresh_economy_summary();
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::TogglePauseBuilding { building_id } => {
+                if let Some(b) = self.buildings.iter_mut().find(|b| b.id == building_id) {
+                    b.paused = !b.paused;
+                }
+                Ok(())
+            }
+            SimCommand::TrainUnit {
+                building_id,
+                profession_id,
+            } => {
+                let prof = self
+                    .registry
+                    .professions
+                    .get(&profession_id)
+                    .ok_or_else(|| "Unknown unit".to_string())?
+                    .clone();
+                let b_exists = self.buildings.iter().any(|b| b.id == building_id);
+                if !b_exists {
+                    return Err("Building not found".into());
+                }
+                for (k, &cost) in &prof.train_cost {
+                    if k == "gold" {
+                        if self.economy.gold < cost as f32 {
+                            return Err(format!("Need {} Gold", cost));
+                        }
+                    } else if *self.stockpile.get(k).unwrap_or(&0) < cost {
+                        return Err(format!("Need {} {}", cost, k));
+                    }
+                }
+                for (k, &cost) in &prof.train_cost {
+                    if k == "gold" {
+                        self.economy.gold -= cost as f32;
+                    } else {
+                        *self.stockpile.entry(k.clone()).or_insert(0) -= cost;
+                    }
+                }
+                if let Some(b) = self.buildings.iter_mut().find(|b| b.id == building_id) {
+                    b.train_queue.push((profession_id, prof.train_time));
+                }
+                Ok(())
+            }
+            SimCommand::StartResearch { tech_id } => {
+                if self.economy.active_research.is_some() {
+                    return Err("Research already in progress".into());
+                }
+                if self.economy.researched_techs.contains(&tech_id) {
+                    return Err("Already researched".into());
+                }
+                let tech = self
+                    .registry
+                    .techs
+                    .get(&tech_id)
+                    .ok_or_else(|| "Unknown technology".to_string())?
+                    .clone();
+                if !self
+                    .buildings
+                    .iter()
+                    .any(|b| b.def_id == tech.required_building)
+                {
+                    return Err(format!("Requires {} built", tech.required_building));
+                }
+                if self.economy.gold < tech.gold_cost as f32 {
+                    return Err(format!("Need {} Gold", tech.gold_cost));
+                }
+                for (r, &amt) in &tech.resource_cost {
+                    if *self.stockpile.get(r).unwrap_or(&0) < amt {
+                        return Err(format!("Need {} {}", amt, r));
+                    }
+                }
+                self.economy.gold -= tech.gold_cost as f32;
+                for (r, &amt) in &tech.resource_cost {
+                    *self.stockpile.entry(r.clone()).or_insert(0) -= amt;
+                }
+                self.economy.active_research = Some(ActiveResearch {
+                    tech_id,
+                    progress_seconds: 0.0,
+                    total_seconds: tech.research_seconds,
+                });
+                Ok(())
+            }
+            SimCommand::CommandUnitsMove { unit_ids, x, y } => {
+                let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                for (i, uid) in unit_ids.into_iter().enumerate() {
+                    let spread_x = ((i % 3) as f32 - 1.0) * 0.7;
+                    let spread_y = ((i / 3) as f32 - 0.5) * 0.7;
+                    if let Some(u) = self
+                        .units
+                        .iter_mut()
+                        .find(|u| u.id == uid && u.faction == UnitFaction::Player)
+                    {
+                        let sx = u.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                        let sy = u.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                        let path = if u.is_ship {
+                            find_water_path(&self.map, (sx, sy), (tx, ty)).unwrap_or_default()
+                        } else {
+                            find_land_path(&self.map, (sx, sy), (tx, ty), false)
+                                .unwrap_or_else(|| vec![(x + spread_x, y + spread_y)])
+                        };
+                        u.path = path;
+                        u.order = UnitOrder::MoveTo {
+                            x: x + spread_x,
+                            y: y + spread_y,
+                        };
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::CommandUnitsGather {
+                unit_ids,
+                tile_x,
+                tile_y,
+            } => {
+                if !self.map.in_bounds(tile_x as i32, tile_y as i32) {
+                    return Err("Out of bounds".into());
+                }
+                for uid in unit_ids {
+                    if let Some(u) = self.units.iter_mut().find(|u| {
+                        u.id == uid
+                            && u.faction == UnitFaction::Player
+                            && u.profession_id == "villager"
+                    }) {
+                        let sx = u.x as u16;
+                        let sy = u.y as u16;
+                        u.path = find_land_path(&self.map, (sx, sy), (tile_x, tile_y), false)
+                            .unwrap_or_default();
+                        u.order = UnitOrder::GatherTile {
+                            tile_x,
+                            tile_y,
+                            timer: 0.0,
+                            returning: false,
+                            carried_resource: None,
+                            carried_amount: 0,
+                        };
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::CommandUnitsAttack {
+                unit_ids,
+                target_unit_id,
+            } => {
+                for uid in unit_ids {
+                    if let Some(u) = self
+                        .units
+                        .iter_mut()
+                        .find(|u| u.id == uid && u.faction == UnitFaction::Player)
+                    {
+                        u.order = UnitOrder::AttackTarget { target_unit_id };
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::SpawnRaiderWave => {
+                self.spawn_raider_skirmish();
+                Ok(())
+            }
+            SimCommand::SetPeacefulMode(p) => {
+                self.peaceful_mode = p;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn step(&mut self, real_dt: f32) {
+        if self.paused {
+            return;
+        }
+        let scaled_dt = (real_dt * self.speed_multiplier).min(0.25);
+        let sub_dt = 0.05_f32;
+        let mut remaining = scaled_dt;
+        while remaining > 0.0001 {
+            let dt = remaining.min(sub_dt);
+            self.step_fixed(dt);
+            remaining -= dt;
+        }
+    }
+
+    fn step_fixed(&mut self, dt: f32) {
+        self.sim_time += dt;
+
+        // 1. Refresh market connections, services, and behavior plugins
+        let research_bonus = self.evaluate_services_and_behaviors(dt);
+
+        // 2. Step production & harvesters & market carts & shoppers
+        self.step_production(dt);
+        self.step_actors(dt);
+
+        // 3. Step Anno 1503 house market sales, population growth, upgrades & tax/upkeep
+        self.step_houses_and_economy(dt);
+
+        // 4. Step building unit training queues & research
+        self.step_training_and_research(dt, research_bonus);
+
+        // 5. Step AoE2 units, combat, fog reveal & optional raider waves
+        self.step_units_and_combat(dt);
+
+        // 6. Regrow harvested forest tiles slowly
+        for tile in &mut self.map.tiles {
+            if tile.tree_regrow_timer > 0.0 {
+                tile.tree_regrow_timer -= dt;
+                if tile.tree_regrow_timer <= 0.0 && tile.building_id.is_none() && !tile.has_road {
+                    tile.terrain = TerrainKind::Forest;
+                    tile.resource_remaining = 80;
+                }
+            }
+        }
+
+        // 7. Periodic raider skirmish if non-peaceful and population >= 25
+        if !self.peaceful_mode && self.economy.total_population >= 25 {
+            self.raider_wave_timer -= dt;
+            if self.raider_wave_timer <= 0.0 {
+                self.raider_wave_timer = 135.0;
+                self.spawn_raider_skirmish();
+            }
+        }
+
+        self.refresh_economy_summary();
+    }
+
+    fn evaluate_services_and_behaviors(&mut self, dt: f32) -> f32 {
+        // Collect hubs & service providers
+        let hubs: Vec<(u16, f32, f32, f32)> = self
+            .buildings
+            .iter()
+            .filter_map(|b| {
+                let def = self.registry.buildings.get(&b.def_id)?;
+                if b.def_id == "warehouse" || b.def_id == "marketplace" {
+                    let (cx, cy) = b.center();
+                    Some((b.island_id, cx, cy, def.influence_radius))
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        let service_providers: Vec<(u16, f32, f32, f32, Vec<String>, Vec<String>)> = self
+            .buildings
+            .iter()
+            .filter_map(|b| {
+                if b.paused {
+                    return None;
+                }
+                let def = self.registry.buildings.get(&b.def_id)?;
+                if def.service_tags.is_empty() && def.sells_resources.is_empty() {
+                    return None;
+                }
+                let (cx, cy) = b.center();
+                Some((
+                    b.island_id,
+                    cx,
+                    cy,
+                    def.influence_radius,
+                    def.service_tags.clone(),
+                    def.sells_resources.clone(),
+                ))
+            })
+            .collect();
+
+        // Update connection & house services
+        for b in &mut self.buildings {
+            let (cx, cy) = b.center();
+            b.connected_to_market = hubs.iter().any(|&(isl, hx, hy, rad)| {
+                isl == b.island_id && (hx - cx).powi(2) + (hy - cy).powi(2) <= (rad + 1.5).powi(2)
+            });
+            b.speed_multiplier = 1.0;
+
+            if let Some(house) = &mut b.house {
+                let mut services = HashSet::new();
+                let mut sells = HashSet::new();
+                for (isl, sx, sy, rad, tags, goods) in &service_providers {
+                    if *isl == b.island_id
+                        && (sx - cx).powi(2) + (sy - cy).powi(2) <= (rad + 1.0).powi(2)
+                    {
+                        for t in tags {
+                            services.insert(t.clone());
+                        }
+                        for g in goods {
+                            sells.insert(g.clone());
+                        }
+                    }
+                }
+                house.services_in_range = services.into_iter().collect();
+                house.stalls_in_range = sells.into_iter().collect();
+            }
+        }
+
+        // Tech production bonuses
+        for tech_id in &self.economy.researched_techs {
+            if let Some(tech) = self.registry.techs.get(tech_id) {
+                if let TechEffect::ProductionSpeed {
+                    target_building,
+                    multiplier,
+                } = &tech.effect
+                {
+                    for b in &mut self.buildings {
+                        if &b.def_id == target_building {
+                            b.speed_multiplier *= *multiplier;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Plug-and-play BehaviorRegistry evaluation!
+        let unit_snap: Vec<(u32, f32, f32, bool)> = self
+            .units
+            .iter()
+            .filter(|u| u.hp > 0)
+            .map(|u| (u.id, u.x, u.y, u.faction == UnitFaction::Raider))
+            .collect();
+
+        let b_views: Vec<(u32, String, f32, f32, u16, f32, bool, Option<String>)> = self
+            .buildings
+            .iter()
+            .filter_map(|b| {
+                let def = self.registry.buildings.get(&b.def_id)?;
+                let (cx, cy) = b.center();
+                Some((
+                    b.id,
+                    b.def_id.clone(),
+                    cx,
+                    cy,
+                    b.island_id,
+                    def.influence_radius,
+                    !b.paused && b.connected_to_market,
+                    def.behavior_id.clone(),
+                ))
+            })
+            .collect();
+
+        let view_refs: Vec<BuildingBehaviorView<'_>> = b_views
+            .iter()
+            .map(
+                |(id, def_id, cx, cy, isl, rad, active, _)| BuildingBehaviorView {
+                    building_id: *id,
+                    def_id: def_id.as_str(),
+                    center_x: *cx,
+                    center_y: *cy,
+                    island_id: *isl,
+                    influence_radius: *rad,
+                    active: *active,
+                },
+            )
+            .collect();
+
+        let snap = WorldSnapshotForBehavior {
+            dt,
+            buildings: &view_refs,
+            units: &unit_snap,
+        };
+
+        let mut research_bonus = 0.0_f32;
+        let mut speed_bonuses: HashMap<u32, f32> = HashMap::new();
+        let mut tower_shots: Vec<(f32, f32, u32, i32)> = Vec::new();
+
+        for (idx, (_, _, cx, cy, _, _, _, beh_id)) in b_views.iter().enumerate() {
+            let Some(bid_str) = beh_id else {
+                continue;
+            };
+            let Some(beh) = self.behaviors.get(bid_str) else {
+                continue;
+            };
+            let mut cd = self.buildings[idx].behavior_cooldown;
+            let out = beh.evaluate(&view_refs[idx], &snap, &mut cd);
+            self.buildings[idx].behavior_cooldown = cd;
+            research_bonus += out.research_speed_bonus;
+            for (target_b, bonus) in out.building_speed_bonuses {
+                *speed_bonuses.entry(target_b).or_insert(0.0) += bonus;
+            }
+            for (target_u, dmg) in out.tower_shots {
+                tower_shots.push((*cx, *cy, target_u, dmg));
+            }
+        }
+
+        for b in &mut self.buildings {
+            if let Some(bonus) = speed_bonuses.get(&b.id) {
+                b.speed_multiplier += *bonus;
+            }
+        }
+
+        for (fx, fy, target_uid, dmg) in tower_shots {
+            if let Some(target) = self.units.iter_mut().find(|u| u.id == target_uid && u.hp > 0) {
+                target.hp -= dmg;
+                self.pending_events.push(SimEvent::Projectile {
+                    from_x: fx,
+                    from_y: fy,
+                    to_x: target.x,
+                    to_y: target.y,
+                    color: [0.95, 0.85, 0.35],
+                });
+                if target.hp <= 0 {
+                    self.pending_events.push(SimEvent::FloatingText {
+                        x: target.x,
+                        y: target.y,
+                        text: "Raider felled!".into(),
+                        color: [0.95, 0.65, 0.25],
+                    });
+                }
+            }
+        }
+
+        research_bonus
+    }
+
+    fn step_production(&mut self, dt: f32) {
+        let len = self.buildings.len();
+        for i in 0..len {
+            let b = &self.buildings[i];
+            if b.paused || !b.connected_to_market || b.total_buffered_output() >= 8 {
+                continue;
+            }
+            let Some(def) = self.registry.buildings.get(&b.def_id).cloned() else {
+                continue;
+            };
+            if def.outputs.is_empty() || def.cycle_seconds <= 0.0 {
+                continue;
+            }
+            // Harvesters rely on their physical Harvester actor (except if somehow missing)
+            let is_harvester = def
+                .profession
+                .as_ref()
+                .and_then(|p| self.registry.professions.get(p))
+                .map_or(false, |p| p.role == ProfessionRole::Harvester);
+            if is_harvester {
+                continue;
+            }
+
+            // Check inputs in stockpile
+            let has_inputs = def
+                .inputs
+                .iter()
+                .all(|(res, &need)| *self.stockpile.get(res).unwrap_or(&0) >= need);
+            if !has_inputs {
+                continue;
+            }
+
+            let speed = self.buildings[i].speed_multiplier;
+            self.buildings[i].work_progress += dt * speed;
+            if self.buildings[i].work_progress >= def.cycle_seconds {
+                self.buildings[i].work_progress -= def.cycle_seconds;
+                for (res, &need) in &def.inputs {
+                    *self.stockpile.entry(res.clone()).or_insert(0) -= need;
+                }
+                for (res, &amt) in &def.outputs {
+                    *self.buildings[i]
+                        .output_buffer
+                        .entry(res.clone())
+                        .or_insert(0) += amt;
+                }
+            }
+        }
+    }
+
+    fn step_actors(&mut self, dt: f32) {
+        let mut carrier_speed_mult = 1.0_f32;
+        for tech_id in &self.economy.researched_techs {
+            if let Some(TechEffect::CarrierSpeed { multiplier }) =
+                self.registry.techs.get(tech_id).map(|t| &t.effect)
+            {
+                carrier_speed_mult *= *multiplier;
+            }
+        }
+
+        let actor_count = self.actors.len();
+        for i in 0..actor_count {
+            let kind = self.actors[i].kind;
+            let on_road = self
+                .map
+                .in_bounds(self.actors[i].x as i32, self.actors[i].y as i32)
+                && self
+                    .map
+                    .get(self.actors[i].x as u16, self.actors[i].y as u16)
+                    .has_road;
+            let road_bonus = if on_road { 1.65 } else { 1.0 };
+            let mult = if kind == ActorKind::MarketCart {
+                carrier_speed_mult * road_bonus
+            } else {
+                road_bonus
+            };
+            let step_dist = self.actors[i].speed * mult * dt;
+
+            // Follow path if any
+            if let Some(&(nx, ny)) = self.actors[i].path.first() {
+                let dx = nx - self.actors[i].x;
+                let dy = ny - self.actors[i].y;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist <= step_dist || dist < 0.05 {
+                    self.actors[i].x = nx;
+                    self.actors[i].y = ny;
+                    self.actors[i].path.remove(0);
+                } else {
+                    self.actors[i].x += (dx / dist) * step_dist;
+                    self.actors[i].y += (dy / dist) * step_dist;
+                }
+                continue;
+            }
+
+            // Arrived at destination (or idle) -> advance state machine!
+            match kind {
+                ActorKind::MarketCart => self.advance_cart_actor(i, dt),
+                ActorKind::Harvester => self.advance_harvester_actor(i, dt),
+                ActorKind::Shopper => self.advance_shopper_actor(i, dt),
+            }
+        }
+    }
+
+    fn advance_cart_actor(&mut self, i: usize, dt: f32) {
+        let task = self.actors[i].task.clone();
+        match task {
+            ActorTask::Idle => {
+                self.actors[i].idle_timer -= dt;
+                if self.actors[i].idle_timer > 0.0 {
+                    return;
+                }
+                let home_id = self.actors[i].home_building_id;
+                let Some(home) = self.buildings.iter().find(|b| b.id == home_id).cloned() else {
+                    return;
+                };
+                let (hx, hy) = home.center();
+                let rad = self
+                    .registry
+                    .buildings
+                    .get(&home.def_id)
+                    .map(|d| d.influence_radius + 3.0)
+                    .unwrap_or(14.0);
+
+                // Find best producer on same island with buffered output
+                let best_prod = self
+                    .buildings
+                    .iter()
+                    .filter(|b| {
+                        b.island_id == home.island_id
+                            && b.id != home_id
+                            && b.total_buffered_output() > 0
+                    })
+                    .filter_map(|b| {
+                        let (bx, by) = b.center();
+                        let d2 = (bx - hx).powi(2) + (by - hy).powi(2);
+                        if d2 <= rad * rad {
+                            Some((b.id, b.total_buffered_output(), d2, b.access_tile(&self.map)))
+                        } else {
+                            None
+                        }
+                    })
+                    .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.partial_cmp(&a.2).unwrap()));
+
+                if let Some((prod_id, _, _, goal_tile)) = best_prod {
+                    let start_tile = (self.actors[i].x as u16, self.actors[i].y as u16);
+                    if let Some(path) = find_land_path(&self.map, start_tile, goal_tile, true) {
+                        self.actors[i].path = path;
+                        self.actors[i].task = ActorTask::CartToProducer {
+                            producer_id: prod_id,
+                        };
+                    } else {
+                        self.actors[i].idle_timer = 1.0;
+                    }
+                } else {
+                    self.actors[i].idle_timer = 0.7;
+                }
+            }
+            ActorTask::CartToProducer { producer_id } => {
+                let home_id = self.actors[i].home_building_id;
+                let mut picked: Option<(String, i32)> = None;
+                if let Some(prod) = self.buildings.iter_mut().find(|b| b.id == producer_id) {
+                    if let Some((res, amt)) = prod
+                        .output_buffer
+                        .iter()
+                        .find(|&(_, &v)| v > 0)
+                        .map(|(k, v)| (k.clone(), *v))
+                    {
+                        let take = amt.min(3);
+                        *prod.output_buffer.get_mut(&res).unwrap() -= take;
+                        picked = Some((res, take));
+                    }
+                }
+                if let Some((res, take)) = picked {
+                    self.actors[i].carrying_resource = Some(res.clone());
+                    self.actors[i].carrying_amount = take;
+                    if let Some(home) = self.buildings.iter().find(|b| b.id == home_id) {
+                        let goal = home.access_tile(&self.map);
+                        let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                        if let Some(path) = find_land_path(&self.map, start, goal, true) {
+                            self.actors[i].path = path;
+                        }
+                    }
+                    self.actors[i].task = ActorTask::CartReturnHome {
+                        home_id,
+                        resource: res,
+                        amount: take,
+                    };
+                } else {
+                    self.actors[i].task = ActorTask::Idle;
+                    self.actors[i].idle_timer = 0.4;
+                }
+            }
+            ActorTask::CartReturnHome {
+                resource, amount, ..
+            } => {
+                *self.stockpile.entry(resource.clone()).or_insert(0) += amount;
+                let color = self
+                    .registry
+                    .resources
+                    .get(&resource)
+                    .map(|r| r.color)
+                    .unwrap_or([0.9, 0.9, 0.9]);
+                let name = self
+                    .registry
+                    .resources
+                    .get(&resource)
+                    .map(|r| r.name.as_str())
+                    .unwrap_or(&resource);
+                self.pending_events.push(SimEvent::FloatingText {
+                    x: self.actors[i].x,
+                    y: self.actors[i].y,
+                    text: format!("+{} {}", amount, name),
+                    color,
+                });
+                self.actors[i].carrying_resource = None;
+                self.actors[i].carrying_amount = 0;
+                self.actors[i].task = ActorTask::Idle;
+                self.actors[i].idle_timer = 0.4;
+            }
+            _ => {}
+        }
+    }
+
+    fn advance_harvester_actor(&mut self, i: usize, dt: f32) {
+        let task = self.actors[i].task.clone();
+        let home_id = self.actors[i].home_building_id;
+        let Some(home) = self.buildings.iter().find(|b| b.id == home_id).cloned() else {
+            return;
+        };
+        if home.paused || !home.connected_to_market || home.total_buffered_output() >= 8 {
+            return;
+        }
+
+        match task {
+            ActorTask::Idle => {
+                self.actors[i].idle_timer -= dt;
+                if self.actors[i].idle_timer > 0.0 {
+                    return;
+                }
+                let Some(def) = self.registry.buildings.get(&home.def_id).cloned() else {
+                    return;
+                };
+                let Some(prof) = self
+                    .registry
+                    .professions
+                    .get(&self.actors[i].profession_id)
+                    .cloned()
+                else {
+                    return;
+                };
+                let target_tag = prof
+                    .target_terrain
+                    .unwrap_or_else(|| "forest".to_string());
+                let res_id = def
+                    .outputs
+                    .keys()
+                    .next()
+                    .cloned()
+                    .unwrap_or_else(|| "wood".to_string());
+                let (hx, hy) = home.center();
+                let rad = def.nearby_radius.max(5.5);
+
+                // Find nearest matching resource tile (or adjacent shore tile for water)
+                let mut best: Option<(f32, u16, u16)> = None;
+                for y in 0..self.map.height {
+                    for x in 0..self.map.width {
+                        let t = self.map.get(x, y);
+                        let matches = if target_tag == "water" {
+                            self.map.is_coastal_land(x, y)
+                        } else {
+                            t.terrain.as_tag() == target_tag
+                        };
+                        if matches {
+                            let d2 = (x as f32 + 0.5 - hx).powi(2) + (y as f32 + 0.5 - hy).powi(2);
+                            if d2 <= rad * rad && best.map_or(true, |(bd, _, _)| d2 < bd) {
+                                best = Some((d2, x, y));
+                            }
+                        }
+                    }
+                }
+
+                if let Some((_, nx, ny)) = best {
+                    let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                    let path = find_land_path(&self.map, start, (nx, ny), false)
+                        .unwrap_or_else(|| vec![(nx as f32 + 0.5, ny as f32 + 0.5)]);
+                    self.actors[i].path = path;
+                    self.actors[i].task = ActorTask::HarvesterGoToNode {
+                        node_x: nx,
+                        node_y: ny,
+                        resource: res_id,
+                    };
+                } else {
+                    self.actors[i].idle_timer = 1.5;
+                }
+            }
+            ActorTask::HarvesterGoToNode {
+                node_x,
+                node_y,
+                resource,
+            } => {
+                let dur = self
+                    .registry
+                    .professions
+                    .get(&self.actors[i].profession_id)
+                    .map(|p| p.work_duration)
+                    .unwrap_or(3.0)
+                    / home.speed_multiplier.max(0.2);
+                self.actors[i].task = ActorTask::HarvesterWorking {
+                    node_x,
+                    node_y,
+                    resource,
+                    timer: dur,
+                };
+            }
+            ActorTask::HarvesterWorking {
+                node_x,
+                node_y,
+                resource,
+                mut timer,
+            } => {
+                timer -= dt;
+                if timer > 0.0 {
+                    self.actors[i].task = ActorTask::HarvesterWorking {
+                        node_x,
+                        node_y,
+                        resource,
+                        timer,
+                    };
+                    return;
+                }
+                // Harvest! (If woodcutter depletes a tree tile, start regrow timer!)
+                if self.actors[i].profession_id == "woodcutter" {
+                    let tile = self.map.get_mut(node_x, node_y);
+                    if tile.terrain == TerrainKind::Forest && tile.resource_remaining > 0 {
+                        tile.resource_remaining -= 10;
+                        if tile.resource_remaining <= 0 {
+                            tile.terrain = TerrainKind::Grass;
+                            tile.tree_regrow_timer = 45.0;
+                        }
+                    }
+                }
+
+                self.actors[i].carrying_resource = Some(resource.clone());
+                self.actors[i].carrying_amount = 1;
+                let goal = home.access_tile(&self.map);
+                let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                self.actors[i].path = find_land_path(&self.map, start, goal, true)
+                    .unwrap_or_else(|| vec![(goal.0 as f32 + 0.5, goal.1 as f32 + 0.5)]);
+                self.actors[i].task = ActorTask::HarvesterReturnHome {
+                    home_id,
+                    resource,
+                    amount: 1,
+                };
+            }
+            ActorTask::HarvesterReturnHome {
+                home_id,
+                resource,
+                amount,
+            } => {
+                if let Some(b) = self.buildings.iter_mut().find(|b| b.id == home_id) {
+                    *b.output_buffer.entry(resource).or_insert(0) += amount;
+                }
+                self.actors[i].carrying_resource = None;
+                self.actors[i].carrying_amount = 0;
+                self.actors[i].task = ActorTask::Idle;
+                self.actors[i].idle_timer = 0.25;
+            }
+            _ => {}
+        }
+    }
+
+    fn advance_shopper_actor(&mut self, i: usize, dt: f32) {
+        let task = self.actors[i].task.clone();
+        match task {
+            ActorTask::Idle => {
+                self.actors[i].idle_timer -= dt;
+                if self.actors[i].idle_timer > 0.0 {
+                    return;
+                }
+                let houses: Vec<&BuildingEntity> =
+                    self.buildings.iter().filter(|b| b.house.is_some()).collect();
+                let stalls: Vec<&BuildingEntity> = self
+                    .buildings
+                    .iter()
+                    .filter(|b| {
+                        self.registry
+                            .buildings
+                            .get(&b.def_id)
+                            .map_or(false, |d| !d.sells_resources.is_empty() || !d.service_tags.is_empty())
+                    })
+                    .collect();
+                if let (Some(h), Some(s)) = (
+                    houses.get((i * 3 + (self.sim_time as usize)) % houses.len().max(1)),
+                    stalls.get((i * 5 + (self.sim_time as usize)) % stalls.len().max(1)),
+                ) {
+                    if h.island_id == s.island_id {
+                        let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                        let goal = s.access_tile(&self.map);
+                        if let Some(path) = find_land_path(&self.map, start, goal, true) {
+                            self.actors[i].path = path;
+                            self.actors[i].task = ActorTask::ShopperToStall {
+                                stall_id: s.id,
+                                house_id: h.id,
+                            };
+                            return;
+                        }
+                    }
+                }
+                self.actors[i].idle_timer = 1.5;
+            }
+            ActorTask::ShopperToStall { house_id, .. } => {
+                if let Some(h) = self.buildings.iter().find(|b| b.id == house_id) {
+                    let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                    let goal = h.access_tile(&self.map);
+                    if let Some(path) = find_land_path(&self.map, start, goal, true) {
+                        self.actors[i].path = path;
+                    }
+                }
+                self.actors[i].task = ActorTask::ShopperReturnHome { house_id };
+            }
+            ActorTask::ShopperReturnHome { .. } => {
+                self.actors[i].task = ActorTask::Idle;
+                self.actors[i].idle_timer = 1.0;
+            }
+            _ => {}
+        }
+    }
+
+    fn step_houses_and_economy(&mut self, dt: f32) {
+        let mut tax_bonus = 1.0_f32;
+        for tech_id in &self.economy.researched_techs {
+            if let Some(TechEffect::TaxBonus { multiplier }) =
+                self.registry.techs.get(tech_id).map(|t| &t.effect)
+            {
+                tax_bonus *= *multiplier;
+            }
+        }
+
+        // Upkeep drain across all active buildings
+        let mut total_upkeep_per_min = 0.0_f32;
+        for b in &self.buildings {
+            if !b.paused {
+                if let Some(def) = self.registry.buildings.get(&b.def_id) {
+                    total_upkeep_per_min += def.upkeep_per_min;
+                }
+            }
+        }
+
+        let mut total_tax_per_min = 0.0_f32;
+        let built_def_ids: HashSet<String> =
+            self.buildings.iter().map(|b| b.def_id.clone()).collect();
+        let total_pop = self.economy.total_population;
+
+        for idx in 0..self.buildings.len() {
+            if self.buildings[idx].house.is_none() {
+                continue;
+            }
+            let tier_id = self.buildings[idx]
+                .house
+                .as_ref()
+                .unwrap()
+                .tier_id
+                .clone();
+            let Some(tier) = self.registry.tiers.get(&tier_id).cloned() else {
+                continue;
+            };
+            let res_count = self.buildings[idx].house.as_ref().unwrap().residents;
+            total_tax_per_min += tier.base_tax_per_pop_per_min * tax_bonus * res_count;
+
+            // Consumption & Anno 1503 market-stall purchasing
+            let stalls_in_range = self.buildings[idx]
+                .house
+                .as_ref()
+                .unwrap()
+                .stalls_in_range
+                .clone();
+            let services_in_range = self.buildings[idx]
+                .house
+                .as_ref()
+                .unwrap()
+                .services_in_range
+                .clone();
+            let (bx, by) = self.buildings[idx].center();
+
+            let mut avg_sat = 0.0_f32;
+            let mut need_count = 0_usize;
+
+            for need in &tier.needs {
+                need_count += 1;
+                let matches = self.registry.matching_resources(&need.resource_or_tag);
+                // Check if house is in range of a stall selling a matching resource AND stockpile has it
+                let available_res = matches
+                    .iter()
+                    .find(|r| {
+                        stalls_in_range.contains(&r.id)
+                            && *self.stockpile.get(&r.id).unwrap_or(&0) > 0
+                    })
+                    .map(|r| r.id.clone());
+
+                if let Some(res_id) = available_res {
+                    let rate = (need.rate_per_10_pop_per_min / 10.0) * res_count * (dt / 60.0);
+                    let acc = self
+                        .consumption_accum
+                        .entry(res_id.clone())
+                        .or_insert(0.0);
+                    *acc += rate;
+                    if *acc >= 1.0 {
+                        let units = acc.floor() as i32;
+                        *acc -= units as f32;
+                        let have = *self.stockpile.get(&res_id).unwrap_or(&0);
+                        let bought = units.min(have);
+                        if bought > 0 {
+                            *self.stockpile.entry(res_id).or_insert(0) -= bought;
+                            let gold_earned = (bought * need.stall_price_gold) as f32;
+                            self.economy.gold += gold_earned;
+                            self.economy.recent_stall_gold += gold_earned;
+                            self.pending_events.push(SimEvent::FloatingText {
+                                x: bx,
+                                y: by,
+                                text: format!("+{}g", gold_earned as i32),
+                                color: [0.98, 0.84, 0.25],
+                            });
+                        }
+                    }
+                    let cur = self.buildings[idx]
+                        .house
+                        .as_mut()
+                        .unwrap()
+                        .need_satisfaction
+                        .entry(need.resource_or_tag.clone())
+                        .or_insert(0.5);
+                    *cur = (*cur + dt * 0.25).min(1.0);
+                    avg_sat += *cur;
+                } else {
+                    let cur = self.buildings[idx]
+                        .house
+                        .as_mut()
+                        .unwrap()
+                        .need_satisfaction
+                        .entry(need.resource_or_tag.clone())
+                        .or_insert(0.0);
+                    *cur = (*cur - dt * 0.12).max(0.0);
+                    avg_sat += *cur;
+                }
+            }
+
+            let sat_ratio = if need_count > 0 {
+                avg_sat / need_count as f32
+            } else {
+                1.0
+            };
+
+            // Grow or shrink residents smoothly
+            let target_res = (tier.max_residents_per_house as f32) * (0.35 + 0.65 * sat_ratio);
+            let house_mut = self.buildings[idx].house.as_mut().unwrap();
+            if house_mut.residents < target_res {
+                house_mut.residents = (house_mut.residents + dt * 0.45).min(target_res);
+            } else if house_mut.residents > target_res + 0.5 {
+                house_mut.residents = (house_mut.residents - dt * 0.2).max(2.0);
+            }
+
+            // Check upgrade readiness!
+            let mut missing = Vec::new();
+            if let Some(next_id) = &tier.next_tier_id {
+                if total_pop < tier.min_island_pop_for_upgrade {
+                    missing.push(format!("Pop {}/{}", total_pop, tier.min_island_pop_for_upgrade));
+                }
+                for req_b in &tier.required_buildings {
+                    if !built_def_ids.contains(req_b) {
+                        let name = self
+                            .registry
+                            .buildings
+                            .get(req_b)
+                            .map(|b| b.name.as_str())
+                            .unwrap_or(req_b);
+                        missing.push(format!("Build {}", name));
+                    }
+                }
+                for s in &tier.service_needs {
+                    if s.required_for_upgrade && !services_in_range.contains(&s.service_tag) {
+                        missing.push(format!("Need {} access", s.service_tag));
+                    }
+                }
+                for n in &tier.needs {
+                    if n.required_for_upgrade {
+                        let sat = *house_mut
+                            .need_satisfaction
+                            .get(&n.resource_or_tag)
+                            .unwrap_or(&0.0);
+                        if sat < 0.70 {
+                            missing.push(format!("Need {}", n.resource_or_tag));
+                        }
+                    }
+                }
+                for (res, &amt) in &tier.upgrade_cost {
+                    if *self.stockpile.get(res).unwrap_or(&0) < amt {
+                        missing.push(format!("{}x {}", amt, res));
+                    }
+                }
+
+                if missing.is_empty() && house_mut.residents >= (tier.max_residents_per_house as f32 * 0.75) {
+                    for (res, &amt) in &tier.upgrade_cost {
+                        *self.stockpile.entry(res.clone()).or_insert(0) -= amt;
+                    }
+                    house_mut.tier_id = next_id.clone();
+                    let next_name = self
+                        .registry
+                        .tiers
+                        .get(next_id)
+                        .map(|t| t.name.clone())
+                        .unwrap_or_else(|| next_id.clone());
+                    self.pending_events.push(SimEvent::FloatingText {
+                        x: bx,
+                        y: by,
+                        text: format!("Upgraded to {}!", next_name),
+                        color: [0.40, 0.95, 0.55],
+                    });
+                }
+            }
+            house_mut.missing_for_upgrade = missing;
+        }
+
+        // Apply tax & upkeep
+        self.economy.tax_gold_per_min = total_tax_per_min;
+        self.economy.upkeep_gold_per_min = total_upkeep_per_min;
+        self.economy.gold += (total_tax_per_min - total_upkeep_per_min) * (dt / 60.0);
+
+        self.economy.stall_window_timer += dt;
+        if self.economy.stall_window_timer >= 10.0 {
+            self.economy.stall_gold_per_min =
+                self.economy.recent_stall_gold * (60.0 / self.economy.stall_window_timer);
+            self.economy.recent_stall_gold = 0.0;
+            self.economy.stall_window_timer = 0.0;
+        }
+        self.economy.net_gold_per_min =
+            self.economy.tax_gold_per_min + self.economy.stall_gold_per_min
+                - self.economy.upkeep_gold_per_min;
+    }
+
+    fn step_training_and_research(&mut self, dt: f32, research_bonus: f32) {
+        let mut spawns: Vec<(String, f32, f32)> = Vec::new();
+        for b in &mut self.buildings {
+            if let Some((prof_id, rem)) = b.train_queue.first_mut() {
+                *rem -= dt;
+                if *rem <= 0.0 {
+                    let pid = prof_id.clone();
+                    let is_ship = self
+                        .registry
+                        .professions
+                        .get(&pid)
+                        .map_or(false, |p| p.role == ProfessionRole::Ship);
+                    if is_ship {
+                        let (wx, wy) = self.map.find_water_near(b.tile_x, b.tile_y);
+                        spawns.push((pid, wx as f32 + 0.5, wy as f32 + 0.5));
+                    } else {
+                        let (ex, ey) = b.access_tile(&self.map);
+                        spawns.push((pid, ex as f32 + 0.5, ey as f32 + 0.5));
+                    }
+                    b.train_queue.remove(0);
+                }
+            }
+        }
+        for (pid, x, y) in spawns {
+            self.spawn_unit(&pid, UnitFaction::Player, x, y);
+            self.pending_events.push(SimEvent::FloatingText {
+                x,
+                y,
+                text: format!("{} ready!", pid),
+                color: [0.45, 0.78, 0.98],
+            });
+        }
+
+        if let Some(mut res) = self.economy.active_research.take() {
+            res.progress_seconds += dt * (1.0 + research_bonus);
+            if res.progress_seconds >= res.total_seconds {
+                self.economy.researched_techs.insert(res.tech_id.clone());
+                let name = self
+                    .registry
+                    .techs
+                    .get(&res.tech_id)
+                    .map(|t| t.name.clone())
+                    .unwrap_or(res.tech_id);
+                self.pending_events.push(SimEvent::BannerNotice {
+                    text: format!("Research complete: {}!", name),
+                });
+            } else {
+                self.economy.active_research = Some(res);
+            }
+        }
+    }
+
+    fn step_units_and_combat(&mut self, dt: f32) {
+        // Snapshot positions for targeting
+        let snapshot: Vec<(u32, UnitFaction, f32, f32, i32)> = self
+            .units
+            .iter()
+            .filter(|u| u.hp > 0)
+            .map(|u| (u.id, u.faction, u.x, u.y, u.hp))
+            .collect();
+
+        let len = self.units.len();
+        for i in 0..len {
+            if self.units[i].hp <= 0 {
+                continue;
+            }
+            self.units[i].cooldown_timer = (self.units[i].cooldown_timer - dt).max(0.0);
+
+            if self.units[i].faction == UnitFaction::Player {
+                self.map
+                    .reveal_radius(self.units[i].x, self.units[i].y, 7.5);
+            }
+
+            let order = self.units[i].order.clone();
+            match order {
+                UnitOrder::Idle => {
+                    // Auto-acquire nearby enemies for soldiers / raiders
+                    let is_combat = self.units[i].attack_damage >= 8
+                        || self.units[i].faction == UnitFaction::Raider;
+                    if is_combat {
+                        let ux = self.units[i].x;
+                        let uy = self.units[i].y;
+                        let my_fac = self.units[i].faction;
+                        let aggro_r2 = 7.0_f32.powi(2);
+                        if let Some((tid, _, _, _, _)) = snapshot
+                            .iter()
+                            .filter(|(_, fac, tx, ty, hp)| {
+                                *hp > 0
+                                    && *fac != my_fac
+                                    && (*tx - ux).powi(2) + (*ty - uy).powi(2) <= aggro_r2
+                            })
+                            .min_by(|a, b| {
+                                let da = (a.2 - ux).powi(2) + (a.3 - uy).powi(2);
+                                let db = (b.2 - ux).powi(2) + (b.3 - uy).powi(2);
+                                da.partial_cmp(&db).unwrap()
+                            })
+                        {
+                            self.units[i].order = UnitOrder::AttackTarget {
+                                target_unit_id: *tid,
+                            };
+                        }
+                    }
+                }
+                UnitOrder::MoveTo { x, y } => {
+                    if self.move_unit_along_path(i, dt, x, y) {
+                        self.units[i].order = UnitOrder::Idle;
+                    }
+                }
+                UnitOrder::GatherTile {
+                    tile_x,
+                    tile_y,
+                    mut timer,
+                    returning,
+                    carried_resource,
+                    carried_amount,
+                } => {
+                    if !returning {
+                        let gx = tile_x as f32 + 0.5;
+                        let gy = tile_y as f32 + 0.5;
+                        if self.move_unit_along_path(i, dt, gx, gy) {
+                            timer += dt;
+                            if timer >= 2.2 {
+                                let is_coastal = self.map.is_coastal_land(tile_x, tile_y);
+                                let tile = self.map.get_mut(tile_x, tile_y);
+                                let res = match tile.terrain {
+                                    TerrainKind::Forest => Some("wood"),
+                                    TerrainKind::StoneDeposit => Some("stone"),
+                                    TerrainKind::IronDeposit => Some("iron_ore"),
+                                    TerrainKind::SaltDeposit => Some("brine"),
+                                    _ if is_coastal => Some("fish"),
+                                    _ => None,
+                                };
+                                if let Some(r) = res {
+                                    if tile.terrain == TerrainKind::Forest
+                                        && tile.resource_remaining > 0
+                                    {
+                                        tile.resource_remaining -= 15;
+                                        if tile.resource_remaining <= 0 {
+                                            tile.terrain = TerrainKind::Grass;
+                                            tile.tree_regrow_timer = 45.0;
+                                        }
+                                    }
+                                    // Return to nearest Warehouse/Marketplace
+                                    let ux = self.units[i].x;
+                                    let uy = self.units[i].y;
+                                    if let Some(hub) = self
+                                        .buildings
+                                        .iter()
+                                        .filter(|b| {
+                                            b.def_id == "warehouse" || b.def_id == "marketplace"
+                                        })
+                                        .min_by(|a, b| {
+                                            let (ax, ay) = a.center();
+                                            let (bx, by) = b.center();
+                                            ((ax - ux).powi(2) + (ay - uy).powi(2))
+                                                .partial_cmp(
+                                                    &((bx - ux).powi(2) + (by - uy).powi(2)),
+                                                )
+                                                .unwrap()
+                                        })
+                                    {
+                                        let goal = hub.access_tile(&self.map);
+                                        self.units[i].path = find_land_path(
+                                            &self.map,
+                                            (ux as u16, uy as u16),
+                                            goal,
+                                            true,
+                                        )
+                                        .unwrap_or_default();
+                                    }
+                                    self.units[i].order = UnitOrder::GatherTile {
+                                        tile_x,
+                                        tile_y,
+                                        timer: 0.0,
+                                        returning: true,
+                                        carried_resource: Some(r.to_string()),
+                                        carried_amount: 3,
+                                    };
+                                } else {
+                                    self.units[i].order = UnitOrder::Idle;
+                                }
+                            } else {
+                                self.units[i].order = UnitOrder::GatherTile {
+                                    tile_x,
+                                    tile_y,
+                                    timer,
+                                    returning: false,
+                                    carried_resource,
+                                    carried_amount,
+                                };
+                            }
+                        }
+                    } else {
+                        let ux = self.units[i].x;
+                        let uy = self.units[i].y;
+                        let (hx, hy) = self
+                            .buildings
+                            .iter()
+                            .find(|b| b.def_id == "warehouse" || b.def_id == "marketplace")
+                            .map(|b| b.center())
+                            .unwrap_or((ux, uy));
+                        if self.move_unit_along_path(i, dt, hx, hy) {
+                            if let Some(res) = carried_resource {
+                                *self.stockpile.entry(res.clone()).or_insert(0) += carried_amount;
+                                self.pending_events.push(SimEvent::FloatingText {
+                                    x: ux,
+                                    y: uy,
+                                    text: format!("+{} {}", carried_amount, res),
+                                    color: [0.45, 0.90, 0.65],
+                                });
+                            }
+                            let sx = self.units[i].x as u16;
+                            let sy = self.units[i].y as u16;
+                            self.units[i].path =
+                                find_land_path(&self.map, (sx, sy), (tile_x, tile_y), false)
+                                    .unwrap_or_default();
+                            self.units[i].order = UnitOrder::GatherTile {
+                                tile_x,
+                                tile_y,
+                                timer: 0.0,
+                                returning: false,
+                                carried_resource: None,
+                                carried_amount: 0,
+                            };
+                        }
+                    }
+                }
+                UnitOrder::AttackTarget { target_unit_id } => {
+                    let target_pos = snapshot
+                        .iter()
+                        .find(|(id, _, _, _, hp)| *id == target_unit_id && *hp > 0)
+                        .map(|(_, _, tx, ty, _)| (*tx, *ty));
+                    if let Some((tx, ty)) = target_pos {
+                        let dx = tx - self.units[i].x;
+                        let dy = ty - self.units[i].y;
+                        let dist = (dx * dx + dy * dy).sqrt();
+                        if dist <= self.units[i].attack_range {
+                            if self.units[i].cooldown_timer <= 0.0 {
+                                self.units[i].cooldown_timer = self.units[i].attack_cooldown;
+                                let dmg = self.units[i].attack_damage;
+                                let fx = self.units[i].x;
+                                let fy = self.units[i].y;
+                                if let Some(t) =
+                                    self.units.iter_mut().find(|u| u.id == target_unit_id)
+                                {
+                                    t.hp -= dmg;
+                                    self.pending_events.push(SimEvent::Projectile {
+                                        from_x: fx,
+                                        from_y: fy,
+                                        to_x: t.x,
+                                        to_y: t.y,
+                                        color: [0.95, 0.35, 0.25],
+                                    });
+                                }
+                            }
+                        } else {
+                            let step = self.units[i].speed * dt;
+                            self.units[i].x += (dx / dist) * step;
+                            self.units[i].y += (dy / dist) * step;
+                        }
+                    } else {
+                        self.units[i].order = UnitOrder::Idle;
+                    }
+                }
+                UnitOrder::Patrol {
+                    ax,
+                    ay,
+                    bx,
+                    by,
+                    to_b,
+                } => {
+                    let (gx, gy) = if to_b { (bx, by) } else { (ax, ay) };
+                    if self.move_unit_along_path(i, dt, gx, gy) {
+                        self.units[i].order = UnitOrder::Patrol {
+                            ax,
+                            ay,
+                            bx,
+                            by,
+                            to_b: !to_b,
+                        };
+                    }
+                }
+            }
+        }
+
+        self.units.retain(|u| u.hp > 0);
+    }
+
+    fn move_unit_along_path(&mut self, i: usize, dt: f32, fallback_x: f32, fallback_y: f32) -> bool {
+        let step_dist = self.units[i].speed * dt;
+        if let Some(&(nx, ny)) = self.units[i].path.first() {
+            let dx = nx - self.units[i].x;
+            let dy = ny - self.units[i].y;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist <= step_dist || dist < 0.08 {
+                self.units[i].x = nx;
+                self.units[i].y = ny;
+                self.units[i].path.remove(0);
+            } else {
+                self.units[i].x += (dx / dist) * step_dist;
+                self.units[i].y += (dy / dist) * step_dist;
+            }
+            false
+        } else {
+            let dx = fallback_x - self.units[i].x;
+            let dy = fallback_y - self.units[i].y;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist <= step_dist || dist < 0.2 {
+                self.units[i].x = fallback_x;
+                self.units[i].y = fallback_y;
+                true
+            } else {
+                let nx = self.units[i].x + (dx / dist) * step_dist;
+                let ny = self.units[i].y + (dy / dist) * step_dist;
+                // Keep ships on water and land units on land when directly steering
+                let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                let tile = self.map.get(tx, ty);
+                let ok = if self.units[i].is_ship {
+                    tile.terrain.is_water()
+                } else {
+                    tile.terrain.is_walkable_land()
+                };
+                if ok {
+                    self.units[i].x = nx;
+                    self.units[i].y = ny;
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+    }
+
+    fn spawn_raider_skirmish(&mut self) {
+        // Spawn 2 raiders on the far side of Island 1 to test defenses!
+        let (hx, hy) = self.map.starter_hub_tile;
+        let mut best: Option<(f32, u16, u16)> = None;
+        for y in 2..(self.map.height - 2) {
+            for x in 2..(self.map.width - 2) {
+                let t = self.map.get(x, y);
+                if t.island_id == 1 && t.terrain == TerrainKind::Grass && t.building_id.is_none() {
+                    let d2 = (x as f32 - hx as f32).powi(2) + (y as f32 - hy as f32).powi(2);
+                    if d2 > 14.0_f32.powi(2) && best.map_or(true, |(bd, _, _)| d2 > bd) {
+                        best = Some((d2, x, y));
+                    }
+                }
+            }
+        }
+        if let Some((_, sx, sy)) = best {
+            for k in 0..2 {
+                if let Some(uid) = self.spawn_unit(
+                    "raider",
+                    UnitFaction::Raider,
+                    sx as f32 + 0.3 * k as f32,
+                    sy as f32 + 0.5,
+                ) {
+                    if let Some(u) = self.units.iter_mut().find(|u| u.id == uid) {
+                        u.order = UnitOrder::MoveTo {
+                            x: hx as f32 + 2.0,
+                            y: hy as f32 - 2.0,
+                        };
+                    }
+                }
+            }
+            self.pending_events.push(SimEvent::BannerNotice {
+                text: "Corsair Raiders sighted on your island shore!".into(),
+            });
+        }
+    }
+
+    pub fn refresh_economy_summary(&mut self) {
+        let mut total_pop = 0_i32;
+        let mut by_tier: BTreeMap<String, i32> = BTreeMap::new();
+        let mut max_order = 1_u32;
+        let mut max_tier = "pioneers".to_string();
+
+        for b in &self.buildings {
+            if let Some(house) = &b.house {
+                let pop = house.residents.floor() as i32;
+                total_pop += pop;
+                *by_tier.entry(house.tier_id.clone()).or_insert(0) += pop;
+                let rank = self.registry.tier_rank(&house.tier_id);
+                if rank > max_order {
+                    max_order = rank;
+                    max_tier = house.tier_id.clone();
+                }
+            }
+        }
+
+        self.economy.total_population = total_pop;
+        self.economy.pop_by_tier = by_tier;
+        self.economy.highest_tier_order = max_order;
+        self.economy.highest_tier_id = max_tier;
+    }
+
+    pub fn drain_events(&mut self) -> Vec<SimEvent> {
+        std::mem::take(&mut self.pending_events)
+    }
+
+    pub fn save_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
+    pub fn load_json(json: &str) -> Result<Self, serde_json::Error> {
+        let mut sim: Self = serde_json::from_str(json)?;
+        sim.behaviors = BehaviorRegistry::with_defaults();
+        Ok(sim)
+    }
+
+    pub fn building_def(&self, def_id: &str) -> Option<&BuildingDef> {
+        self.registry.buildings.get(def_id)
+    }
+
+    pub fn profession_def(&self, prof_id: &str) -> Option<&ProfessionDef> {
+        self.registry.professions.get(prof_id)
+    }
+}

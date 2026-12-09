@@ -1,0 +1,7 @@
+/target/
+/data/savegame.json
+savegame.json
+.DS_Store
+*.swp
+*.swo
+*~

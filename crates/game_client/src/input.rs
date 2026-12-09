@@ -1,0 +1,289 @@
+use crate::state::{CameraRig, GameSim, ToolMode, UiState};
+use bevy::input::mouse::MouseWheel;
+use bevy::prelude::*;
+use sim_core::{SimCommand, TerrainKind, UnitFaction};
+
+pub fn update_camera_and_cursor(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut wheel: MessageReader<MouseWheel>,
+    time: Res<Time>,
+    windows: Query<&Window>,
+    mut rig: ResMut<CameraRig>,
+    mut cam_q: Query<(&mut Transform, &Camera, &GlobalTransform), With<Camera3d>>,
+    mut ui: ResMut<UiState>,
+    game: Res<GameSim>,
+) {
+    let dt = time.delta_secs();
+    let Ok((mut cam_tf, camera, cam_gt)) = cam_q.single_mut() else {
+        return;
+    };
+
+    // Camera WASD / Arrow panning relative to yaw
+    let forward = Vec3::new(-rig.yaw.sin(), 0.0, -rig.yaw.cos()).normalize();
+    let right = Vec3::new(rig.yaw.cos(), 0.0, -rig.yaw.sin()).normalize();
+    let pan_speed = rig.distance * 0.85 * dt;
+
+    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+        rig.focus += forward * pan_speed;
+    }
+    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+        rig.focus -= forward * pan_speed;
+    }
+    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+        rig.focus -= right * pan_speed;
+    }
+    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+        rig.focus += right * pan_speed;
+    }
+    if keys.pressed(KeyCode::KeyQ) {
+        rig.yaw -= 1.3 * dt;
+    }
+    if keys.pressed(KeyCode::KeyE) {
+        rig.yaw += 1.3 * dt;
+    }
+
+    if !ui.pointer_over_ui {
+        for ev in wheel.read() {
+            rig.distance = (rig.distance - ev.y * 2.2).clamp(9.0, 56.0);
+        }
+    } else {
+        wheel.clear();
+    }
+
+    // Clamp focus within map bounds
+    rig.focus.x = rig.focus.x.clamp(2.0, game.sim.map.width as f32 - 2.0);
+    rig.focus.z = rig.focus.z.clamp(2.0, game.sim.map.height as f32 - 2.0);
+
+    let offset = Vec3::new(
+        rig.yaw.sin() * rig.pitch.cos(),
+        rig.pitch.sin(),
+        rig.yaw.cos() * rig.pitch.cos(),
+    ) * rig.distance;
+    cam_tf.translation = rig.focus + offset;
+    cam_tf.look_at(rig.focus, Vec3::Y);
+
+    // Raycast cursor onto ground plane (y = 0.25)
+    ui.hovered_tile = None;
+    let Ok(win) = windows.single() else {
+        return;
+    };
+    let Some(cursor) = win.cursor_position() else {
+        return;
+    };
+    if let Ok(ray) = camera.viewport_to_world(cam_gt, cursor) {
+        if ray.direction.y.abs() > 0.001 {
+            let t = (0.22 - ray.origin.y) / ray.direction.y;
+            if t > 0.0 {
+                let hit = ray.origin + ray.direction * t;
+                let tx = hit.x.floor() as i32;
+                let ty = hit.z.floor() as i32;
+                if game.sim.map.in_bounds(tx, ty) {
+                    ui.hovered_tile = Some((tx as u16, ty as u16));
+                }
+            }
+        }
+    }
+
+    // Hotkeys
+    if keys.just_pressed(KeyCode::Escape) {
+        ui.tool = ToolMode::Select;
+        ui.drag_select_start = None;
+        ui.drag_select_current = None;
+    }
+    if keys.just_pressed(KeyCode::KeyX) {
+        ui.tool = ToolMode::Demolish;
+    }
+
+    let _ = mouse;
+}
+
+pub fn handle_world_clicks(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    windows: Query<&Window>,
+    cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    mut game: ResMut<GameSim>,
+    mut ui: ResMut<UiState>,
+) {
+    if ui.pointer_over_ui {
+        return;
+    }
+
+    let Ok(win) = windows.single() else {
+        return;
+    };
+    let cursor = win.cursor_position();
+
+    // Right click: cancel Build/Demolish OR command AoE2 selected units!
+    if mouse.just_pressed(MouseButton::Right) {
+        if ui.tool != ToolMode::Select {
+            ui.tool = ToolMode::Select;
+            return;
+        }
+        if !ui.selected_unit_ids.is_empty() {
+            if let Some((tx, ty)) = ui.hovered_tile {
+                let wx = tx as f32 + 0.5;
+                let wy = ty as f32 + 0.5;
+                let unit_ids: Vec<u32> = ui.selected_unit_ids.iter().copied().collect();
+
+                // 1. Check if clicking a hostile Raider
+                let target_raider = game
+                    .sim
+                    .units
+                    .iter()
+                    .find(|u| {
+                        u.faction == UnitFaction::Raider
+                            && ((u.x - wx).powi(2) + (u.y - wy).powi(2)) < 1.3
+                    })
+                    .map(|u| u.id);
+
+                if let Some(tid) = target_raider {
+                    let _ = game.sim.issue_command(SimCommand::CommandUnitsAttack {
+                        unit_ids,
+                        target_unit_id: tid,
+                    });
+                    return;
+                }
+
+                // 2. Check if clicking a resource tile with villagers selected
+                let tile = game.sim.map.get(tx, ty);
+                let is_gatherable = matches!(
+                    tile.terrain,
+                    TerrainKind::Forest
+                        | TerrainKind::StoneDeposit
+                        | TerrainKind::IronDeposit
+                        | TerrainKind::SaltDeposit
+                );
+                let has_villager = unit_ids.iter().any(|id| {
+                    game.sim
+                        .units
+                        .iter()
+                        .any(|u| u.id == *id && u.profession_id == "villager")
+                });
+                if is_gatherable && has_villager {
+                    let _ = game.sim.issue_command(SimCommand::CommandUnitsGather {
+                        unit_ids,
+                        tile_x: tx,
+                        tile_y: ty,
+                    });
+                    return;
+                }
+
+                // 3. Otherwise MoveTo!
+                let _ = game.sim.issue_command(SimCommand::CommandUnitsMove {
+                    unit_ids,
+                    x: wx,
+                    y: wy,
+                });
+            }
+        }
+        return;
+    }
+
+    // Left click / drag handling
+    match ui.tool.clone() {
+        ToolMode::Build(def_id) => {
+            let paint_road = def_id == "road" && mouse.pressed(MouseButton::Left);
+            if mouse.just_pressed(MouseButton::Left) || paint_road {
+                if let Some((tx, ty)) = ui.hovered_tile {
+                    match game.sim.issue_command(SimCommand::PlaceBuilding {
+                        def_id: def_id.clone(),
+                        tile_x: tx,
+                        tile_y: ty,
+                    }) {
+                        Ok(()) => {
+                            if !keys.pressed(KeyCode::ShiftLeft) && def_id != "road" && def_id != "pioneer_house" {
+                                ui.tool = ToolMode::Select;
+                            }
+                        }
+                        Err(msg) => {
+                            if mouse.just_pressed(MouseButton::Left) {
+                                ui.status_banner = Some((msg, 3.0));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ToolMode::Demolish => {
+            if mouse.just_pressed(MouseButton::Left) {
+                if let Some((tx, ty)) = ui.hovered_tile {
+                    if let Err(msg) = game.sim.issue_command(SimCommand::DemolishBuilding {
+                        tile_x: tx,
+                        tile_y: ty,
+                    }) {
+                        ui.status_banner = Some((msg, 3.0));
+                    }
+                }
+            }
+        }
+        ToolMode::Select => {
+            if mouse.just_pressed(MouseButton::Left) {
+                ui.drag_select_start = cursor;
+                ui.drag_select_current = cursor;
+            }
+            if mouse.pressed(MouseButton::Left) {
+                ui.drag_select_current = cursor;
+            }
+            if mouse.just_released(MouseButton::Left) {
+                let start = ui.drag_select_start.take();
+                let end = ui.drag_select_current.take();
+                let is_box = match (start, end) {
+                    (Some(a), Some(b)) => a.distance(b) > 12.0,
+                    _ => false,
+                };
+
+                if is_box {
+                    // AoE2 box select units!
+                    if let (Some(a), Some(b), Ok((camera, cam_gt))) = (start, end, cam_q.single()) {
+                        let min_x = a.x.min(b.x);
+                        let max_x = a.x.max(b.x);
+                        let min_y = a.y.min(b.y);
+                        let max_y = a.y.max(b.y);
+
+                        ui.selected_unit_ids.clear();
+                        ui.selected_building_id = None;
+                        for u in &game.sim.units {
+                            if u.faction != UnitFaction::Player {
+                                continue;
+                            }
+                            if let Ok(vp) = camera.world_to_viewport(cam_gt, Vec3::new(u.x, 0.35, u.y)) {
+                                if vp.x >= min_x && vp.x <= max_x && vp.y >= min_y && vp.y <= max_y {
+                                    ui.selected_unit_ids.insert(u.id);
+                                }
+                            }
+                        }
+                    }
+                } else if let Some((tx, ty)) = ui.hovered_tile {
+                    // Single click: check unit first, then building!
+                    let wx = tx as f32 + 0.5;
+                    let wy = ty as f32 + 0.5;
+                    let clicked_unit = game
+                        .sim
+                        .units
+                        .iter()
+                        .find(|u| {
+                            u.faction == UnitFaction::Player
+                                && ((u.x - wx).powi(2) + (u.y - wy).powi(2)) < 0.9
+                        })
+                        .map(|u| u.id);
+
+                    if let Some(uid) = clicked_unit {
+                        if !keys.pressed(KeyCode::ShiftLeft) {
+                            ui.selected_unit_ids.clear();
+                        }
+                        ui.selected_unit_ids.insert(uid);
+                        ui.selected_building_id = None;
+                    } else if let Some(bid) = game.sim.map.get(tx, ty).building_id {
+                        ui.selected_unit_ids.clear();
+                        ui.selected_building_id = Some(bid);
+                    } else {
+                        ui.selected_unit_ids.clear();
+                        ui.selected_building_id = None;
+                    }
+                }
+            }
+        }
+    }
+}
