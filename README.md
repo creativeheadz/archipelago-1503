@@ -6,6 +6,25 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
+## Quick Play on Linux (Prebuilt AppImage — No Compiling)
+
+Download `Archipelago-1503-x86_64.AppImage` from the [GitHub Releases](https://github.com/creativeheadz/archipelago-1503/releases) page, then run:
+
+```bash
+chmod +x Archipelago-1503-x86_64.AppImage
+./Archipelago-1503-x86_64.AppImage
+```
+
+*(Built on Ubuntu 22.04 for broad Linux compatibility; savegames are stored in `~/.local/share/archipelago-1503/savegame.json`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
+
+You can also build the AppImage locally from source anytime:
+```bash
+./scripts/build-appimage.sh
+# Outputs dist/Archipelago-1503-x86_64.AppImage
+```
+
+---
+
 ## Highlights
 
 - **Faithful Anno 1503 Early Economy:**

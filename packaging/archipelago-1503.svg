@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#195c8a"/>
+      <stop offset="100%" stop-color="#0d3556"/>
+    </linearGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#65a844"/>
+      <stop offset="100%" stop-color="#3c7328"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="42" fill="url(#sea)"/>
+  <ellipse cx="128" cy="158" rx="92" ry="52" fill="#d9c28a"/>
+  <ellipse cx="128" cy="150" rx="80" ry="43" fill="url(#land)"/>
+  <rect x="92" y="102" width="72" height="52" fill="#e8dec6" stroke="#4a311e" stroke-width="5"/>
+  <line x1="128" y1="102" x2="128" y2="154" stroke="#4a311e" stroke-width="5"/>
+  <line x1="92" y1="128" x2="164" y2="128" stroke="#4a311e" stroke-width="5"/>
+  <polygon points="82,104 128,62 174,104" fill="#b3422b" stroke="#4a311e" stroke-width="4"/>
+  <polygon points="184,184 222,184 214,198 192,198" fill="#6b4426"/>
+  <polygon points="203,146 203,182 224,180" fill="#f7f2e4"/>
+</svg>

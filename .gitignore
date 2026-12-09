@@ -1,4 +1,5 @@
 /target/
+/dist/
 /data/savegame.json
 savegame.json
 .DS_Store

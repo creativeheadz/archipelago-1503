@@ -187,18 +187,24 @@ pub fn draw_hud(
                     ui_state.show_tech_panel = !ui_state.show_tech_panel;
                 }
                 if ui.button("Save").clicked() {
-                    let save_path = game.packs_dir.parent().unwrap().join("savegame.json");
+                    let save_path = resolve_save_path();
+                    if let Some(parent) = save_path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
                     if let Ok(json) = game.sim.save_json() {
                         if std::fs::write(&save_path, json).is_ok() {
                             ui_state.status_banner = Some((
                                 format!("Saved game to {}", save_path.display()),
                                 4.0,
                             ));
+                        } else {
+                            ui_state.status_banner =
+                                Some(("Failed to write savegame.json".into(), 4.0));
                         }
                     }
                 }
                 if ui.button("Load").clicked() {
-                    let save_path = game.packs_dir.parent().unwrap().join("savegame.json");
+                    let save_path = resolve_save_path();
                     if let Ok(json) = std::fs::read_to_string(&save_path) {
                         if let Ok(loaded) = Simulation::load_json(&json) {
                             game.sim = loaded;
@@ -803,6 +809,26 @@ pub fn draw_hud(
 
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
     Ok(())
+}
+
+fn resolve_save_path() -> std::path::PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+        if !xdg.is_empty() {
+            return std::path::PathBuf::from(xdg)
+                .join("archipelago-1503")
+                .join("savegame.json");
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            return std::path::PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("archipelago-1503")
+                .join("savegame.json");
+        }
+    }
+    std::path::PathBuf::from("savegame.json")
 }
 
 fn clear_visual_caches(

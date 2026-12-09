@@ -16,10 +16,33 @@ use std::path::PathBuf;
 use world_render::{init_asset_bank, sync_world_visuals};
 
 fn resolve_packs_dir() -> PathBuf {
+    if let Ok(env_dir) = std::env::var("ARCHIPELAGO_PACKS_DIR") {
+        let candidate = PathBuf::from(env_dir);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let candidate = cwd.join("data").join("packs");
     if candidate.exists() {
         return candidate;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let portable = exe_dir.join("data").join("packs");
+            if portable.exists() {
+                return portable;
+            }
+            let appimage_share = exe_dir
+                .join("..")
+                .join("share")
+                .join("archipelago-1503")
+                .join("data")
+                .join("packs");
+            if appimage_share.exists() {
+                return appimage_share;
+            }
+        }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
