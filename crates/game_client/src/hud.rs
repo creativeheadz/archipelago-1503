@@ -226,9 +226,7 @@ pub fn draw_hud(
                         let snd_lbl = if sound.enabled { "SFX:On" } else { "SFX:Off" };
                         if ui.button(snd_lbl).clicked() {
                             sound.enabled = !sound.enabled;
-                            if !sound.enabled {
-                                sound.stop_ocean();
-                            }
+                            sound.sync_toggles();
                         }
 
                         if ui
@@ -829,8 +827,18 @@ pub fn draw_hud(
                     }
 
                     ui.separator();
-                    ui.checkbox(&mut sound.enabled, "Enable Soundpack (Ocean, Gulls, SFX)");
-                    ui.checkbox(&mut sound.music_enabled, "Enable Calm Acoustic Lute Music");
+                    if ui
+                        .checkbox(&mut sound.enabled, "Enable Coastal Soundscape & SFX")
+                        .changed()
+                    {
+                        sound.sync_toggles();
+                    }
+                    if ui
+                        .checkbox(&mut sound.music_enabled, "Enable Medieval Lute & Folk Music")
+                        .changed()
+                    {
+                        sound.sync_toggles();
+                    }
                     ui.checkbox(&mut autosave.enabled, "Autosave every 90s (3 rotating slots)");
                     if let Some(last) = &autosave.last_saved_label {
                         ui.label(
