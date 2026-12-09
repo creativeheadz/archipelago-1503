@@ -87,11 +87,15 @@ pub fn update_camera_and_cursor(
 
     // Hotkeys
     if keys.just_pressed(KeyCode::Escape) {
-        ui.tool = ToolMode::Select;
-        ui.drag_select_start = None;
-        ui.drag_select_current = None;
+        if ui.tool != ToolMode::Select {
+            ui.tool = ToolMode::Select;
+            ui.drag_select_start = None;
+            ui.drag_select_current = None;
+        } else {
+            ui.show_game_menu = !ui.show_game_menu;
+        }
     }
-    if keys.just_pressed(KeyCode::KeyX) {
+    if keys.just_pressed(KeyCode::KeyX) && !ui.show_game_menu {
         ui.tool = ToolMode::Demolish;
     }
 

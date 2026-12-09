@@ -1,11 +1,15 @@
+mod autosave;
 mod entity_render;
 mod hud;
 mod input;
 mod state;
 mod textures;
+mod ui_art;
 mod updater;
 mod world_render;
 
+use autosave::{AUTOSAVE_INTERVAL_SECS, AUTOSAVE_SLOTS, AutosaveState, autosave_slot_path, spawn_background_save};
+use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
 use entity_render::{EntityVisualMap, pump_sim_events, sync_entities_and_fx};
@@ -14,6 +18,7 @@ use input::{handle_world_clicks, update_camera_and_cursor};
 use sim_core::Simulation;
 use state::{CameraRig, GameSim, UiState};
 use std::path::PathBuf;
+use ui_art::UiIconBank;
 use updater::UpdaterHandle;
 use world_render::{init_asset_bank, sync_world_visuals};
 
@@ -93,6 +98,8 @@ fn main() {
         .insert_resource(UiState::default())
         .insert_resource(CameraRig::default())
         .insert_resource(EntityVisualMap::default())
+        .insert_resource(AutosaveState::default())
+        .insert_resource(UiIconBank::default())
         .insert_resource(updater)
         .add_systems(Startup, (setup_scene, init_asset_bank))
         .add_systems(
@@ -101,6 +108,7 @@ fn main() {
                 update_camera_and_cursor,
                 handle_world_clicks,
                 pump_sim_events,
+                autosave_system,
                 sync_world_visuals,
                 sync_entities_and_fx,
             )
@@ -124,4 +132,31 @@ fn setup_scene(mut commands: Commands) {
         },
         Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.65, -0.82, 0.0)),
     ));
+}
+
+fn autosave_system(
+    time: Res<Time>,
+    game: Res<GameSim>,
+    mut auto: ResMut<AutosaveState>,
+    mut ui: ResMut<UiState>,
+    mut exit_ev: MessageReader<AppExit>,
+) {
+    if !auto.enabled {
+        return;
+    }
+    let exiting = exit_ev.read().next().is_some();
+    if !game.sim.paused {
+        auto.timer -= time.delta_secs();
+    }
+    if exiting || auto.timer <= 0.0 {
+        auto.timer = AUTOSAVE_INTERVAL_SECS;
+        let slot = auto.next_slot;
+        auto.next_slot = (auto.next_slot % AUTOSAVE_SLOTS) + 1;
+        let path = autosave_slot_path(slot);
+        spawn_background_save(&game.sim, path);
+        auto.last_saved_label = Some(format!("Autosave #{}", slot));
+        if !exiting {
+            ui.status_banner = Some((format!("Autosaved to slot #{}", slot), 2.5));
+        }
+    }
 }

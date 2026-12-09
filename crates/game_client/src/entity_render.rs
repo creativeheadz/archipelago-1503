@@ -2,7 +2,7 @@ use crate::state::{AssetBank, GameSim, ProjectileFx, ToolMode, UiState};
 use crate::textures::ProceduralTextures;
 use crate::world_render::tile_surface_y;
 use bevy::prelude::*;
-use sim_core::{ActorKind, PlacementResult, UnitFaction};
+use sim_core::{ActorKind, ActorTask, PlacementResult, UnitFaction, UnitOrder};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -14,12 +14,42 @@ enum MatKind {
     Plain,
 }
 
+#[derive(Component)]
+pub struct CharacterRig {
+    pub body_root: Entity,
+    pub head: Entity,
+    pub left_arm: Entity,
+    pub right_arm: Entity,
+    pub left_leg: Entity,
+    pub right_leg: Entity,
+    pub prev_pos: Vec2,
+    pub yaw: f32,
+    pub phase: f32,
+    pub is_working: bool,
+}
+
+#[derive(Component)]
+pub struct VehicleRig {
+    pub prev_pos: Vec2,
+    pub yaw: f32,
+    pub is_ship: bool,
+    pub seed: f32,
+}
+
+#[derive(Component)]
+pub struct SmokePuff {
+    pub vel: Vec3,
+    pub age: f32,
+    pub lifetime: f32,
+}
+
 #[derive(Resource, Default)]
 pub struct EntityVisualMap {
     pub buildings: HashMap<u32, (Entity, String)>,
     pub actors: HashMap<u32, (Entity, bool)>,
     pub units: HashMap<u32, Entity>,
     pub ghost: Option<Entity>,
+    pub smoke_timer: f32,
     mat_cache: HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
 }
 
@@ -119,6 +149,194 @@ fn spawn_gabled_roof(
     ));
 }
 
+#[allow(clippy::too_many_arguments)]
+fn spawn_articulated_person(
+    commands: &mut Commands,
+    bank: &AssetBank,
+    vis_map: &mut EntityVisualMap,
+    materials: &mut Assets<StandardMaterial>,
+    tex: &ProceduralTextures,
+    pos: Vec3,
+    tunic_rgb: [f32; 3],
+    scale: f32,
+    carried_color: Option<[f32; 3]>,
+    has_hat_or_helm: bool,
+    has_shield: bool,
+    is_combat: bool,
+) -> Entity {
+    let tunic_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        tunic_rgb,
+    );
+    let pants_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.24, 0.20, 0.16],
+    );
+    let skin_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.92, 0.78, 0.64],
+    );
+    let wood_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.44, 0.28, 0.14],
+    );
+    let steel_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.72, 0.76, 0.82],
+    );
+
+    let root = commands
+        .spawn((
+            Transform::from_translation(pos).with_scale(Vec3::splat(scale)),
+            Visibility::default(),
+        ))
+        .id();
+
+    let body_root = commands
+        .spawn((Transform::IDENTITY, Visibility::default()))
+        .id();
+
+    // Torso
+    let torso = commands
+        .spawn((
+            Mesh3d(bank.cube.clone()),
+            MeshMaterial3d(tunic_mat.clone()),
+            Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(0.20, 0.24, 0.13)),
+        ))
+        .id();
+
+    // Head (+ optional hat / helm)
+    let head = commands
+        .spawn((
+            Mesh3d(bank.sphere.clone()),
+            MeshMaterial3d(skin_mat.clone()),
+            Transform::from_xyz(0.0, 0.54, 0.0).with_scale(Vec3::splat(0.15)),
+        ))
+        .with_children(|h| {
+            if has_hat_or_helm {
+                h.spawn((
+                    Mesh3d(bank.cone.clone()),
+                    MeshMaterial3d(if is_combat {
+                        steel_mat.clone()
+                    } else {
+                        wood_mat.clone()
+                    }),
+                    Transform::from_xyz(0.0, 0.48, 0.0).with_scale(Vec3::new(1.35, 0.85, 1.35)),
+                ));
+            }
+        })
+        .id();
+
+    // Left & Right Leg joints at hip (y = 0.22)
+    let left_leg = commands
+        .spawn((Transform::from_xyz(-0.055, 0.22, 0.0), Visibility::default()))
+        .with_children(|j| {
+            j.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(pants_mat.clone()),
+                Transform::from_xyz(0.0, -0.11, 0.0).with_scale(Vec3::new(0.075, 0.22, 0.085)),
+            ));
+        })
+        .id();
+
+    let right_leg = commands
+        .spawn((Transform::from_xyz(0.055, 0.22, 0.0), Visibility::default()))
+        .with_children(|j| {
+            j.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(pants_mat),
+                Transform::from_xyz(0.0, -0.11, 0.0).with_scale(Vec3::new(0.075, 0.22, 0.085)),
+            ));
+        })
+        .id();
+
+    // Left & Right Arm joints at shoulder (y = 0.43)
+    let left_arm = commands
+        .spawn((Transform::from_xyz(-0.135, 0.43, 0.0), Visibility::default()))
+        .with_children(|j| {
+            j.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(tunic_mat.clone()),
+                Transform::from_xyz(0.0, -0.10, 0.0).with_scale(Vec3::new(0.065, 0.20, 0.07)),
+            ));
+            if has_shield {
+                j.spawn((
+                    Mesh3d(bank.cylinder.clone()),
+                    MeshMaterial3d(wood_mat.clone()),
+                    Transform::from_xyz(-0.04, -0.14, 0.04)
+                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                        .with_scale(Vec3::new(0.18, 0.04, 0.18)),
+                ));
+            }
+        })
+        .id();
+
+    let crate_mat = carried_color.map(|c| {
+        get_or_make_pbr_mat(&mut vis_map.mat_cache, materials, tex, MatKind::Plain, c)
+    });
+
+    let right_arm = commands
+        .spawn((Transform::from_xyz(0.135, 0.43, 0.0), Visibility::default()))
+        .with_children(|j| {
+            j.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(tunic_mat),
+                Transform::from_xyz(0.0, -0.10, 0.0).with_scale(Vec3::new(0.065, 0.20, 0.07)),
+            ));
+            if is_combat {
+                // Sword / crossbow barrel
+                j.spawn((
+                    Mesh3d(bank.cube.clone()),
+                    MeshMaterial3d(steel_mat),
+                    Transform::from_xyz(0.0, -0.18, 0.11)
+                        .with_rotation(Quat::from_rotation_x(0.3))
+                        .with_scale(Vec3::new(0.03, 0.03, 0.26)),
+                ));
+            }
+            if let Some(cm) = crate_mat {
+                j.spawn((
+                    Mesh3d(bank.cube.clone()),
+                    MeshMaterial3d(cm),
+                    Transform::from_xyz(-0.12, -0.14, 0.14).with_scale(Vec3::splat(0.16)),
+                ));
+            }
+        })
+        .id();
+
+    commands.entity(body_root).add_children(&[
+        torso, head, left_leg, right_leg, left_arm, right_arm,
+    ]);
+    commands.entity(root).add_child(body_root);
+    commands.entity(root).insert(CharacterRig {
+        body_root,
+        head,
+        left_arm,
+        right_arm,
+        left_leg,
+        right_leg,
+        prev_pos: Vec2::new(pos.x, pos.z),
+        yaw: 0.0,
+        phase: (pos.x * 3.1 + pos.z * 5.7).fract() * std::f32::consts::TAU,
+        is_working: false,
+    });
+    root
+}
+
 pub fn sync_entities_and_fx(
     mut commands: Commands,
     game: Res<GameSim>,
@@ -128,10 +346,16 @@ pub fn sync_entities_and_fx(
     asset_server: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut vis_map: ResMut<EntityVisualMap>,
-    mut transforms: Query<&mut Transform>,
+    mut transforms: Query<&mut Transform, Without<SmokePuff>>,
+    mut char_rigs: Query<(Entity, &mut CharacterRig)>,
+    mut veh_rigs: Query<(Entity, &mut VehicleRig)>,
+    mut smoke_q: Query<(Entity, &mut Transform, &mut SmokePuff)>,
     mut gizmos: Gizmos,
     time: Res<Time>,
 ) {
+    let dt = time.delta_secs();
+    let elapsed = time.elapsed_secs();
+
     // 1. Sync Buildings
     let live_building_ids: HashSet<u32> = game.sim.buildings.iter().map(|b| b.id).collect();
     let dead_buildings: Vec<u32> = vis_map
@@ -170,7 +394,6 @@ pub fn sync_entities_and_fx(
                 continue;
             };
 
-            // Optional .glb drop-in model support!
             if let Some(model_path) = &def.model {
                 let ent = commands
                     .spawn((
@@ -250,7 +473,6 @@ pub fn sync_entities_and_fx(
             let ent = commands
                 .spawn((Transform::from_xyz(cx, cy, cz), Visibility::default()))
                 .with_children(|p| {
-                    // Stone masonry foundation plinth
                     p.spawn((
                         Mesh3d(bank.cube.clone()),
                         MeshMaterial3d(stone_mat.clone()),
@@ -260,7 +482,6 @@ pub fn sync_entities_and_fx(
 
                     match def.archetype.as_str() {
                         "warehouse" | "harbor" => {
-                            // Timber dock deck + Contor storehouse + crane
                             p.spawn((
                                 Mesh3d(bank.cube.clone()),
                                 MeshMaterial3d(timber_mat.clone()),
@@ -285,7 +506,6 @@ pub fn sync_entities_and_fx(
                                 d * 0.80,
                                 0.55,
                             );
-                            // Wooden cargo crane
                             p.spawn((
                                 Mesh3d(bank.cylinder.clone()),
                                 MeshMaterial3d(trim_mat.clone()),
@@ -301,7 +521,6 @@ pub fn sync_entities_and_fx(
                             ));
                         }
                         "marketplace" => {
-                            // Paved plaza + Guildhall + colorful striped market stalls
                             p.spawn((
                                 Mesh3d(bank.cube.clone()),
                                 MeshMaterial3d(fach_mat.clone()),
@@ -374,7 +593,6 @@ pub fn sync_entities_and_fx(
                                 d * 0.78,
                                 0.62,
                             );
-                            // Stone chimney
                             p.spawn((
                                 Mesh3d(bank.cube.clone()),
                                 MeshMaterial3d(stone_mat.clone()),
@@ -403,7 +621,6 @@ pub fn sync_entities_and_fx(
                                 0.58,
                             );
                             if is_acad {
-                                // Royal Academy dome & observatory cupola
                                 p.spawn((
                                     Mesh3d(bank.cylinder.clone()),
                                     MeshMaterial3d(stone_mat.clone()),
@@ -417,7 +634,6 @@ pub fn sync_entities_and_fx(
                                         .with_scale(Vec3::new(0.92, 0.75, 0.92)),
                                 ));
                             } else {
-                                // Chapel spire
                                 p.spawn((
                                     Mesh3d(bank.cube.clone()),
                                     MeshMaterial3d(stone_mat.clone()),
@@ -471,7 +687,6 @@ pub fn sync_entities_and_fx(
                                 d * 0.76,
                                 0.52,
                             );
-                            // Tall brick/stone smokestack + glowing hearth!
                             p.spawn((
                                 Mesh3d(bank.cylinder.clone()),
                                 MeshMaterial3d(stone_mat.clone()),
@@ -506,7 +721,6 @@ pub fn sync_entities_and_fx(
                             );
                         }
                         "farm" => {
-                            // Farmhouse + fenced pasture/crop rows
                             p.spawn((
                                 Mesh3d(bank.cube.clone()),
                                 MeshMaterial3d(fach_mat.clone()),
@@ -543,7 +757,6 @@ pub fn sync_entities_and_fx(
                             }
                         }
                         _ => {
-                            // Cabin / Workshop / Tavern / Barracks
                             let wall_m = if matches!(def.archetype.as_str(), "cabin" | "dock_hut") {
                                 timber_mat.clone()
                             } else {
@@ -576,7 +789,56 @@ pub fn sync_entities_and_fx(
         }
     }
 
-    // 2. Sync Wuselfaktor Actors
+    // 1b. Chimney smoke puffs on active forges, kilns & houses
+    vis_map.smoke_timer += dt;
+    if vis_map.smoke_timer >= 0.45 && !game.sim.paused {
+        vis_map.smoke_timer = 0.0;
+        let smoke_mat = get_or_make_pbr_mat(
+            &mut vis_map.mat_cache,
+            &mut materials,
+            &tex,
+            MatKind::Plain,
+            [0.86, 0.86, 0.88],
+        );
+        for b in &game.sim.buildings {
+            if b.paused {
+                continue;
+            }
+            let Some(def) = game.sim.registry.buildings.get(&b.def_id) else {
+                continue;
+            };
+            if matches!(
+                def.archetype.as_str(),
+                "forge" | "kiln" | "house" | "tavern"
+            ) {
+                let (cx, cz) = b.center();
+                let t = game.sim.map.get(b.tile_x, b.tile_y);
+                let base_y = tile_surface_y(t.terrain, t.elevation) + 1.65;
+                commands.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(smoke_mat.clone()),
+                    Transform::from_xyz(cx + 0.25, base_y, cz - 0.15).with_scale(Vec3::splat(0.16)),
+                    SmokePuff {
+                        vel: Vec3::new(0.14, 0.65, -0.06),
+                        age: 0.0,
+                        lifetime: 1.8,
+                    },
+                ));
+            }
+        }
+    }
+    for (ent, mut tf, mut puff) in &mut smoke_q {
+        puff.age += dt;
+        if puff.age >= puff.lifetime {
+            commands.entity(ent).despawn();
+        } else {
+            tf.translation += puff.vel * dt;
+            let k = 0.16 + (puff.age / puff.lifetime) * 0.28;
+            tf.scale = Vec3::splat(k);
+        }
+    }
+
+    // 2. Sync Wuselfaktor Actors (Articulated Harvesters/Shoppers + Turning Carts!)
     let live_actor_ids: HashSet<u32> = game.sim.actors.iter().map(|a| a.id).collect();
     let dead_actors: Vec<u32> = vis_map
         .actors
@@ -600,106 +862,110 @@ pub fn sync_entities_and_fx(
             if let Some((old, _)) = vis_map.actors.remove(&a.id) {
                 commands.entity(old).despawn();
             }
-            let body_mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Timber,
-                a.color,
-            );
-            let crate_mat = a
+            let carried_rgb = a
                 .carrying_resource
                 .as_ref()
                 .and_then(|r| game.sim.registry.resources.get(r))
-                .map(|r| {
-                    get_or_make_pbr_mat(
+                .map(|r| r.color);
+
+            let tx = a.x.clamp(0.0, (game.sim.map.width - 1) as f32) as u16;
+            let ty = a.y.clamp(0.0, (game.sim.map.height - 1) as f32) as u16;
+            let tile = game.sim.map.get(tx, ty);
+            let y = tile_surface_y(tile.terrain, tile.elevation) + 0.04;
+
+            let ent = match a.kind {
+                ActorKind::MarketCart => {
+                    let body_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        &mut materials,
+                        &tex,
+                        MatKind::Timber,
+                        a.color,
+                    );
+                    let wheel_m = get_or_make_pbr_mat(
                         &mut vis_map.mat_cache,
                         &mut materials,
                         &tex,
                         MatKind::Plain,
-                        r.color,
-                    )
-                });
-
-            let ent = commands
-                .spawn((
-                    Transform::from_xyz(a.x, 0.25, a.y),
-                    Visibility::default(),
-                ))
-                .with_children(|p| match a.kind {
-                    ActorKind::MarketCart => {
-                        p.spawn((
-                            Mesh3d(bank.cube.clone()),
-                            MeshMaterial3d(body_mat.clone()),
-                            Transform::from_xyz(0.0, 0.16, 0.0)
-                                .with_scale(Vec3::new(0.44, 0.18, 0.28)),
-                        ));
-                        // Wheels
-                        let wheel_m = get_or_make_pbr_mat(
+                        [0.24, 0.18, 0.12],
+                    );
+                    let crate_mat = carried_rgb.map(|c| {
+                        get_or_make_pbr_mat(
                             &mut vis_map.mat_cache,
                             &mut materials,
                             &tex,
                             MatKind::Plain,
-                            [0.24, 0.18, 0.12],
-                        );
-                        for wz in [-0.15_f32, 0.15] {
-                            p.spawn((
-                                Mesh3d(bank.cylinder.clone()),
-                                MeshMaterial3d(wheel_m.clone()),
-                                Transform::from_xyz(0.0, 0.08, wz)
-                                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-                                    .with_scale(Vec3::new(0.16, 0.05, 0.16)),
-                            ));
-                        }
-                        if let Some(cm) = crate_mat {
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(cm),
-                                Transform::from_xyz(0.0, 0.34, 0.0)
-                                    .with_scale(Vec3::new(0.24, 0.20, 0.20)),
-                            ));
-                        }
-                    }
-                    ActorKind::Harvester | ActorKind::Shopper => {
-                        p.spawn((
-                            Mesh3d(bank.cylinder.clone()),
-                            MeshMaterial3d(body_mat),
-                            Transform::from_xyz(0.0, 0.18, 0.0)
-                                .with_scale(Vec3::new(0.18, 0.34, 0.18)),
-                        ));
-                        p.spawn((
-                            Mesh3d(bank.sphere.clone()),
-                            MeshMaterial3d(get_or_make_pbr_mat(
-                                &mut vis_map.mat_cache,
-                                &mut materials,
-                                &tex,
-                                MatKind::Plain,
-                                [0.92, 0.78, 0.64],
-                            )),
-                            Transform::from_xyz(0.0, 0.42, 0.0)
-                                .with_scale(Vec3::splat(0.16)),
-                        ));
-                        if let Some(cm) = crate_mat {
+                            c,
+                        )
+                    });
+                    commands
+                        .spawn((
+                            Transform::from_xyz(a.x, y, a.y),
+                            Visibility::default(),
+                            VehicleRig {
+                                prev_pos: Vec2::new(a.x, a.y),
+                                yaw: 0.0,
+                                is_ship: false,
+                                seed: a.id as f32,
+                            },
+                        ))
+                        .with_children(|p| {
                             p.spawn((
                                 Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(cm),
-                                Transform::from_xyz(0.14, 0.25, 0.0)
-                                    .with_scale(Vec3::splat(0.15)),
+                                MeshMaterial3d(body_mat),
+                                Transform::from_xyz(0.0, 0.16, -0.04)
+                                    .with_scale(Vec3::new(0.28, 0.16, 0.44)),
                             ));
-                        }
-                    }
-                })
-                .id();
+                            for wx in [-0.15_f32, 0.15] {
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(wheel_m.clone()),
+                                    Transform::from_xyz(wx, 0.08, -0.04)
+                                        .with_rotation(Quat::from_rotation_z(
+                                            std::f32::consts::FRAC_PI_2,
+                                        ))
+                                        .with_scale(Vec3::new(0.16, 0.05, 0.16)),
+                                ));
+                            }
+                            if let Some(cm) = crate_mat {
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(cm),
+                                    Transform::from_xyz(0.0, 0.32, -0.04)
+                                        .with_scale(Vec3::new(0.20, 0.18, 0.24)),
+                                ));
+                            }
+                        })
+                        .id()
+                }
+                ActorKind::Harvester | ActorKind::Shopper => spawn_articulated_person(
+                    &mut commands,
+                    &bank,
+                    &mut vis_map,
+                    &mut materials,
+                    &tex,
+                    Vec3::new(a.x, y, a.y),
+                    a.color,
+                    0.95,
+                    carried_rgb,
+                    a.kind == ActorKind::Harvester,
+                    false,
+                    false,
+                ),
+            };
             vis_map.actors.insert(a.id, (ent, carrying));
         }
 
         if let Some((ent, _)) = vis_map.actors.get(&a.id) {
+            let tx = a.x.clamp(0.0, (game.sim.map.width - 1) as f32) as u16;
+            let ty = a.y.clamp(0.0, (game.sim.map.height - 1) as f32) as u16;
+            let tile = game.sim.map.get(tx, ty);
+            let y = tile_surface_y(tile.terrain, tile.elevation) + 0.04;
             if let Ok(mut tf) = transforms.get_mut(*ent) {
-                let tx = a.x.clamp(0.0, (game.sim.map.width - 1) as f32) as u16;
-                let ty = a.y.clamp(0.0, (game.sim.map.height - 1) as f32) as u16;
-                let tile = game.sim.map.get(tx, ty);
-                let y = tile_surface_y(tile.terrain, tile.elevation) + 0.05;
                 tf.translation = Vec3::new(a.x, y, a.y);
+            }
+            if let Ok((_, mut rig)) = char_rigs.get_mut(*ent) {
+                rig.is_working = matches!(a.task, ActorTask::HarvesterWorking { .. });
             }
         }
     }
@@ -725,33 +991,47 @@ pub fn sync_entities_and_fx(
         let visible = tile.explored || u.faction == UnitFaction::Player;
 
         if !vis_map.units.contains_key(&u.id) {
-            let mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Timber,
-                u.color,
-            );
-            let ent = commands
-                .spawn((Transform::from_xyz(u.x, 0.25, u.y), Visibility::default()))
-                .with_children(|p| {
-                    if u.is_ship {
-                        let sail_mat = get_or_make_pbr_mat(
-                            &mut vis_map.mat_cache,
-                            &mut materials,
-                            &tex,
-                            MatKind::Plain,
-                            [0.96, 0.94, 0.86],
-                        );
+            let y = if u.is_ship {
+                0.02
+            } else {
+                tile_surface_y(tile.terrain, tile.elevation) + 0.04
+            };
+            let ent = if u.is_ship {
+                let hull_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Timber,
+                    u.color,
+                );
+                let sail_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Plain,
+                    [0.96, 0.94, 0.86],
+                );
+                commands
+                    .spawn((
+                        Transform::from_xyz(u.x, y, u.y),
+                        Visibility::default(),
+                        VehicleRig {
+                            prev_pos: Vec2::new(u.x, u.y),
+                            yaw: 0.0,
+                            is_ship: true,
+                            seed: u.id as f32,
+                        },
+                    ))
+                    .with_children(|p| {
                         p.spawn((
                             Mesh3d(bank.cube.clone()),
-                            MeshMaterial3d(mat.clone()),
+                            MeshMaterial3d(hull_mat.clone()),
                             Transform::from_xyz(0.0, 0.14, 0.0)
-                                .with_scale(Vec3::new(0.56, 0.24, 1.05)),
+                                .with_scale(Vec3::new(0.56, 0.24, 1.08)),
                         ));
                         p.spawn((
                             Mesh3d(bank.cylinder.clone()),
-                            MeshMaterial3d(mat),
+                            MeshMaterial3d(hull_mat),
                             Transform::from_xyz(0.0, 0.65, 0.0)
                                 .with_scale(Vec3::new(0.08, 1.05, 0.08)),
                         ));
@@ -761,40 +1041,48 @@ pub fn sync_entities_and_fx(
                             Transform::from_xyz(0.0, 0.70, 0.05)
                                 .with_scale(Vec3::new(0.70, 0.58, 0.06)),
                         ));
-                    } else {
-                        let scale = if u.profession_id == "scout" { 1.15 } else { 1.0 };
-                        p.spawn((
-                            Mesh3d(bank.cylinder.clone()),
-                            MeshMaterial3d(mat),
-                            Transform::from_xyz(0.0, 0.26 * scale, 0.0)
-                                .with_scale(Vec3::new(0.26, 0.48 * scale, 0.26)),
-                        ));
-                        p.spawn((
-                            Mesh3d(bank.sphere.clone()),
-                            MeshMaterial3d(get_or_make_pbr_mat(
-                                &mut vis_map.mat_cache,
-                                &mut materials,
-                                &tex,
-                                MatKind::Plain,
-                                [0.94, 0.82, 0.70],
-                            )),
-                            Transform::from_xyz(0.0, 0.58 * scale, 0.0)
-                                .with_scale(Vec3::splat(0.21)),
-                        ));
-                    }
-                })
-                .id();
+                    })
+                    .id()
+            } else {
+                let is_combat = u.attack_damage >= 8 || u.faction == UnitFaction::Raider;
+                let has_shield = u.profession_id == "militiaman" || u.faction == UnitFaction::Raider;
+                let scale = if u.profession_id == "scout" { 1.12 } else { 1.02 };
+                spawn_articulated_person(
+                    &mut commands,
+                    &bank,
+                    &mut vis_map,
+                    &mut materials,
+                    &tex,
+                    Vec3::new(u.x, y, u.y),
+                    u.color,
+                    scale,
+                    None,
+                    is_combat,
+                    has_shield,
+                    is_combat,
+                )
+            };
             vis_map.units.insert(u.id, ent);
         }
 
         if let Some(ent) = vis_map.units.get(&u.id) {
+            let y = if u.is_ship {
+                0.02 + (elapsed * 2.0 + u.id as f32).sin() * 0.03
+            } else {
+                tile_surface_y(tile.terrain, tile.elevation) + 0.04
+            };
             if let Ok(mut tf) = transforms.get_mut(*ent) {
-                let y = if u.is_ship {
-                    0.02 + (time.elapsed_secs() * 2.0 + u.id as f32).sin() * 0.03
-                } else {
-                    tile_surface_y(tile.terrain, tile.elevation) + 0.05
-                };
                 tf.translation = Vec3::new(u.x, y, u.y);
+            }
+            if let Ok((_, mut rig)) = char_rigs.get_mut(*ent) {
+                rig.is_working = matches!(
+                    u.order,
+                    UnitOrder::GatherTile {
+                        returning: false,
+                        timer,
+                        ..
+                    } if timer > 0.05
+                ) || matches!(u.order, UnitOrder::AttackTarget { .. });
             }
         }
 
@@ -827,6 +1115,85 @@ pub fn sync_entities_and_fx(
                 Vec3::new(u.x - 0.3 + 0.6 * frac, y, u.y),
                 col,
             );
+        }
+    }
+
+    // 3b. Animate all articulated people (walking vs working vs standing idle!)
+    for (ent, mut rig) in &mut char_rigs {
+        let cur_pos = transforms
+            .get(ent)
+            .map(|t| Vec2::new(t.translation.x, t.translation.z))
+            .unwrap_or(rig.prev_pos);
+        let delta = cur_pos - rig.prev_pos;
+        let dist = delta.length();
+        let speed = if dt > 0.0001 { dist / dt } else { 0.0 };
+        rig.prev_pos = cur_pos;
+
+        let walking = speed > 0.08;
+        if walking {
+            let target_yaw = delta.x.atan2(delta.y);
+            rig.yaw = lerp_angle(rig.yaw, target_yaw, (dt * 10.0).min(1.0));
+            rig.phase += dt * (speed * 4.2).clamp(4.0, 14.0);
+        } else if rig.is_working {
+            rig.phase += dt * 7.5;
+        } else {
+            rig.phase += dt * 1.8;
+        }
+
+        let (leg_ang, l_arm_ang, r_arm_ang, bob) = if walking {
+            let s = rig.phase.sin();
+            (s * 0.68, -s * 0.58, s * 0.58, (rig.phase * 2.0).sin().abs() * 0.035)
+        } else if rig.is_working {
+            // Chopping / hammering swing!
+            let swing = (rig.phase.sin() * 0.5 + 0.5) * -1.15;
+            (0.08, -0.25, swing, (rig.phase.sin().abs()) * 0.02)
+        } else {
+            // Standing idle: relaxed legs & subtle breathing sway
+            (0.0, rig.phase.sin() * 0.04, -rig.phase.sin() * 0.04, 0.0)
+        };
+
+        if let Ok(mut b_tf) = transforms.get_mut(rig.body_root) {
+            b_tf.rotation = Quat::from_rotation_y(rig.yaw);
+            b_tf.translation.y = bob;
+        }
+        if let Ok(mut tf) = transforms.get_mut(rig.left_leg) {
+            tf.rotation = Quat::from_rotation_x(leg_ang);
+        }
+        if let Ok(mut tf) = transforms.get_mut(rig.right_leg) {
+            tf.rotation = Quat::from_rotation_x(-leg_ang);
+        }
+        if let Ok(mut tf) = transforms.get_mut(rig.left_arm) {
+            tf.rotation = Quat::from_rotation_x(l_arm_ang);
+        }
+        if let Ok(mut tf) = transforms.get_mut(rig.right_arm) {
+            tf.rotation = Quat::from_rotation_x(r_arm_ang);
+        }
+        if let Ok(mut tf) = transforms.get_mut(rig.head) {
+            let head_idle = if !walking && !rig.is_working {
+                (rig.phase * 0.6).sin() * 0.14
+            } else {
+                0.0
+            };
+            tf.rotation = Quat::from_rotation_y(head_idle);
+        }
+    }
+
+    // 3c. Turn carts & ships smoothly along heading
+    for (ent, mut veh) in &mut veh_rigs {
+        if let Ok(mut tf) = transforms.get_mut(ent) {
+            let cur = Vec2::new(tf.translation.x, tf.translation.z);
+            let delta = cur - veh.prev_pos;
+            veh.prev_pos = cur;
+            if delta.length_squared() > 0.00005 {
+                let target_yaw = delta.x.atan2(delta.y);
+                veh.yaw = lerp_angle(veh.yaw, target_yaw, (dt * 8.0).min(1.0));
+            }
+            if veh.is_ship {
+                let roll = (elapsed * 1.8 + veh.seed).sin() * 0.045;
+                tf.rotation = Quat::from_euler(EulerRot::YXZ, veh.yaw, 0.0, roll);
+            } else {
+                tf.rotation = Quat::from_rotation_y(veh.yaw);
+            }
         }
     }
 
@@ -926,6 +1293,16 @@ pub fn sync_entities_and_fx(
         let pos = p.from.lerp(p.to, t) + Vec3::Y * ((1.0 - (2.0 * t - 1.0).powi(2)) * 0.65);
         gizmos.sphere(Isometry3d::from_translation(pos), 0.12, p.color);
     }
+}
+
+fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
+    let mut diff = (b - a) % std::f32::consts::TAU;
+    if diff > std::f32::consts::PI {
+        diff -= std::f32::consts::TAU;
+    } else if diff < -std::f32::consts::PI {
+        diff += std::f32::consts::TAU;
+    }
+    a + diff * t
 }
 
 pub fn pump_sim_events(

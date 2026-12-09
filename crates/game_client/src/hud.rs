@@ -1,12 +1,17 @@
+use crate::autosave::{AutosaveState, latest_save_path, manual_save_path, spawn_background_save};
 use crate::entity_render::EntityVisualMap;
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
-use crate::updater::{APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir};
+use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_anno_theme, oak_frame};
+use crate::updater::{
+    APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir,
+};
 use crate::world_render::WorldVisualCache;
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{BuildingCategory, PlacementResult, SimCommand, Simulation, TerrainKind, UnitFaction};
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_hud(
     mut contexts: EguiContexts,
     mut commands: Commands,
@@ -17,11 +22,15 @@ pub fn draw_hud(
     mut world_cache: ResMut<WorldVisualCache>,
     mut vis_map: ResMut<EntityVisualMap>,
     updater: Res<UpdaterHandle>,
+    mut autosave: ResMut<AutosaveState>,
+    mut icons: ResMut<UiIconBank>,
     mut app_exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
+    apply_anno_theme(ctx);
+    icons.ensure_loaded(ctx);
 
-    // Project floating popups & draw AoE2 drag-select rectangle on background layer
+    // Background world-projected popups + AoE2 drag-select marquee
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
         egui::Id::new("world_fx"),
@@ -66,213 +75,176 @@ pub fn draw_hud(
         }
     }
 
-    // 1. TOP RESOURCE & CONTROL BAR
+    // 1. TOP RESOURCE & CONTROL BAR (Weathered Oak + Brass + Illustrated Icons)
     let full_width = ctx.content_rect().width();
     egui::Area::new(egui::Id::new("top_bar"))
         .fixed_pos(egui::pos2(0.0, 0.0))
         .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(egui::Color32::from_rgba_unmultiplied(24, 22, 18, 236))
-                .inner_margin(egui::Margin::symmetric(10, 6))
+            oak_frame()
+                .corner_radius(egui::CornerRadius::ZERO)
+                .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
-                    ui.set_min_width((full_width - 20.0).max(200.0));
+                    ui.set_min_width((full_width - 26.0).max(240.0));
                     ui.horizontal_wrapped(|ui| {
-                // Treasury + Net/min
-                let gold = game.sim.economy.gold as i32;
-                let net = game.sim.economy.net_gold_per_min;
-                let net_col = if net >= 0.0 {
-                    egui::Color32::from_rgb(110, 225, 130)
-                } else {
-                    egui::Color32::from_rgb(240, 105, 95)
-                };
-                ui.label(
-                    egui::RichText::new(format!("Gold: {}", gold))
-                        .strong()
-                        .color(egui::Color32::from_rgb(245, 210, 95)),
-                )
-                .on_hover_text(format!(
-                    "Tax: +{:.1}/m | Market Stalls: +{:.1}/m | Upkeep: -{:.1}/m",
-                    game.sim.economy.tax_gold_per_min,
-                    game.sim.economy.stall_gold_per_min,
-                    game.sim.economy.upkeep_gold_per_min
-                ));
-                ui.label(
-                    egui::RichText::new(format!("({:+.1}/m)", net)).color(net_col),
-                );
-                ui.separator();
-
-                // Population
-                let mut tier_parts = Vec::new();
-                for tid in &game.sim.registry.tier_order {
-                    let count = *game.sim.economy.pop_by_tier.get(tid).unwrap_or(&0);
-                    if count > 0 {
-                        let tname = game.sim.registry.tiers[tid].name.as_str();
-                        tier_parts.push(format!("{}: {}", tname, count));
-                    }
-                }
-                let pop_tip = if tier_parts.is_empty() {
-                    "Build Citizen Houses to attract Pioneers!".into()
-                } else {
-                    tier_parts.join(" | ")
-                };
-                ui.label(
-                    egui::RichText::new(format!("Pop: {}", game.sim.economy.total_population))
-                        .strong()
-                        .color(egui::Color32::from_rgb(220, 230, 240)),
-                )
-                .on_hover_text(pop_tip);
-                ui.separator();
-
-                // Key stockpiles + dynamic pack resources
-                let quick_res = [
-                    ("wood", "Wood"),
-                    ("stone", "Stone"),
-                    ("tools", "Tools"),
-                    ("bricks", "Bricks"),
-                    ("fish", "Fish"),
-                    ("meat", "Meat"),
-                    ("cloth", "Cloth"),
-                    ("alcohol", "Ale"),
-                    ("salt", "Salt"),
-                    ("steel", "Steel"),
-                    ("manuscripts", "Books"),
-                ];
-                for (id, label) in quick_res {
-                    if let Some(res_def) = game.sim.registry.resources.get(id) {
-                        let amt = *game.sim.stockpile.get(id).unwrap_or(&0);
-                        let col = egui::Color32::from_rgb(
-                            (res_def.color[0] * 200.0 + 55.0) as u8,
-                            (res_def.color[1] * 200.0 + 55.0) as u8,
-                            (res_def.color[2] * 200.0 + 55.0) as u8,
-                        );
-                        ui.label(egui::RichText::new(format!("{}:{}", label, amt)).color(col))
-                            .on_hover_text(&res_def.name);
-                    }
-                }
-                if ui.small_button("All Goods").clicked() {
-                    ui_state.show_full_stockpile = !ui_state.show_full_stockpile;
-                }
-                ui.separator();
-
-                // Speed controls
-                if ui
-                    .selectable_label(game.sim.paused, "||")
-                    .clicked()
-                {
-                    game.sim.paused = !game.sim.paused;
-                }
-                for spd in [1.0_f32, 2.0, 4.0] {
-                    if ui
-                        .selectable_label(
-                            !game.sim.paused && (game.sim.speed_multiplier - spd).abs() < 0.1,
-                            format!("{}x", spd as i32),
-                        )
-                        .clicked()
-                    {
-                        game.sim.paused = false;
-                        game.sim.speed_multiplier = spd;
-                    }
-                }
-                ui.separator();
-
-                let mode_lbl = if game.sim.peaceful_mode {
-                    "Peaceful"
-                } else {
-                    "Skirmish"
-                };
-                if ui.button(mode_lbl).clicked() {
-                    let next = !game.sim.peaceful_mode;
-                    let _ = game.sim.issue_command(SimCommand::SetPeacefulMode(next));
-                }
-                if ui.small_button("Spawn Raid").clicked() {
-                    let _ = game.sim.issue_command(SimCommand::SpawnRaiderWave);
-                }
-                if ui.button("Techs").clicked() {
-                    ui_state.show_tech_panel = !ui_state.show_tech_panel;
-                }
-                if ui.button("Save").clicked() {
-                    let save_path = resolve_save_path();
-                    if let Some(parent) = save_path.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    if let Ok(json) = game.sim.save_json() {
-                        if std::fs::write(&save_path, json).is_ok() {
-                            ui_state.status_banner = Some((
-                                format!("Saved game to {}", save_path.display()),
-                                4.0,
-                            ));
+                        // Gold icon + Treasury + Net/min
+                        if let Some(tex) = icons.resources.get("gold") {
+                            ui.image((tex.id(), egui::vec2(22.0, 22.0)));
+                        }
+                        let gold = game.sim.economy.gold as i32;
+                        let net = game.sim.economy.net_gold_per_min;
+                        let net_col = if net >= 0.0 {
+                            egui::Color32::from_rgb(125, 228, 138)
                         } else {
-                            ui_state.status_banner =
-                                Some(("Failed to write savegame.json".into(), 4.0));
-                        }
-                    }
-                }
-                if ui.button("Load").clicked() {
-                    let save_path = resolve_save_path();
-                    if let Ok(json) = std::fs::read_to_string(&save_path) {
-                        if let Ok(loaded) = Simulation::load_json(&json) {
-                            game.sim = loaded;
-                            clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
-                            ui_state.selected_building_id = None;
-                            ui_state.selected_unit_ids.clear();
-                            ui_state.status_banner = Some(("Loaded savegame.json!".into(), 4.0));
-                        }
-                    } else {
-                        ui_state.status_banner = Some(("No savegame.json found yet.".into(), 3.0));
-                    }
-                }
-                if ui
-                    .button(
-                        egui::RichText::new("Plug-and-Play Packs")
-                            .strong()
-                            .color(egui::Color32::from_rgb(130, 215, 255)),
-                    )
-                    .clicked()
-                {
-                    ui_state.pending_pack_selection =
-                        game.sim.registry.enabled_pack_ids.iter().cloned().collect();
-                    ui_state.show_packs_modal = !ui_state.show_packs_modal;
-                }
+                            egui::Color32::from_rgb(245, 112, 98)
+                        };
+                        ui.label(
+                            egui::RichText::new(format!("{}", gold))
+                                .size(16.0)
+                                .strong()
+                                .color(BRASS_BRIGHT),
+                        )
+                        .on_hover_text(format!(
+                            "Tax: +{:.1}/m | Market Stalls: +{:.1}/m | Upkeep: -{:.1}/m",
+                            game.sim.economy.tax_gold_per_min,
+                            game.sim.economy.stall_gold_per_min,
+                            game.sim.economy.upkeep_gold_per_min
+                        ));
+                        ui.label(egui::RichText::new(format!("({:+.1}/m)", net)).color(net_col));
+                        ui.separator();
 
-                let up_snap = updater.snapshot();
-                let (up_lbl, up_col) = if up_snap.appimage_restart_ready {
-                    ("Restart to Update!", egui::Color32::from_rgb(110, 240, 140))
-                } else if up_snap.has_newer_release() || up_snap.has_newer_packs() {
-                    ("Update Available!", egui::Color32::from_rgb(250, 205, 85))
-                } else if up_snap.checking || up_snap.busy_message.is_some() {
-                    ("Checking...", egui::Color32::LIGHT_GRAY)
-                } else {
-                    ("Updates", egui::Color32::from_rgb(185, 205, 220))
-                };
-                if ui
-                    .button(egui::RichText::new(up_lbl).strong().color(up_col))
-                    .clicked()
-                {
-                    ui_state.show_updater_modal = !ui_state.show_updater_modal;
-                }
+                        // Population summary
+                        let mut tier_parts = Vec::new();
+                        for tid in &game.sim.registry.tier_order {
+                            let count = *game.sim.economy.pop_by_tier.get(tid).unwrap_or(&0);
+                            if count > 0 {
+                                let tname = game.sim.registry.tiers[tid].name.as_str();
+                                tier_parts.push(format!("{}: {}", tname, count));
+                            }
+                        }
+                        let pop_tip = if tier_parts.is_empty() {
+                            "Build Citizen Houses to attract Pioneers!".into()
+                        } else {
+                            tier_parts.join(" | ")
+                        };
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Pop {}",
+                                game.sim.economy.total_population
+                            ))
+                            .size(15.0)
+                            .strong()
+                            .color(PARCHMENT),
+                        )
+                        .on_hover_text(pop_tip);
+                        ui.separator();
+
+                        // Illustrated Stockpile Badges
+                        let quick_res = [
+                            ("wood", "Wood"),
+                            ("stone", "Stone"),
+                            ("tools", "Tools"),
+                            ("bricks", "Bricks"),
+                            ("fish", "Fish"),
+                            ("cloth", "Cloth"),
+                            ("alcohol", "Ale"),
+                            ("salt", "Salt"),
+                            ("steel", "Steel"),
+                            ("manuscripts", "Books"),
+                        ];
+                        for (id, label) in quick_res {
+                            if let Some(res_def) = game.sim.registry.resources.get(id) {
+                                let amt = *game.sim.stockpile.get(id).unwrap_or(&0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    if let Some(tex) = icons.resources.get(id) {
+                                        ui.image((tex.id(), egui::vec2(20.0, 20.0)));
+                                    }
+                                    ui.label(
+                                        egui::RichText::new(format!("{}", amt))
+                                            .size(14.0)
+                                            .strong()
+                                            .color(PARCHMENT),
+                                    );
+                                })
+                                .response
+                                .on_hover_text(format!("{}: {} ({})", res_def.name, amt, label));
+                            }
+                        }
+                        if ui.button("All Goods").clicked() {
+                            ui_state.show_full_stockpile = !ui_state.show_full_stockpile;
+                        }
+                        ui.separator();
+
+                        // Speed controls
+                        if ui.selectable_label(game.sim.paused, "||").clicked() {
+                            game.sim.paused = !game.sim.paused;
+                        }
+                        for spd in [1.0_f32, 2.0, 4.0] {
+                            if ui
+                                .selectable_label(
+                                    !game.sim.paused
+                                        && (game.sim.speed_multiplier - spd).abs() < 0.1,
+                                    format!("{}x", spd as i32),
+                                )
+                                .clicked()
+                            {
+                                game.sim.paused = false;
+                                game.sim.speed_multiplier = spd;
+                            }
+                        }
+                        ui.separator();
+
+                        if ui.button("Techs").clicked() {
+                            ui_state.show_tech_panel = !ui_state.show_tech_panel;
+                        }
+                        if ui
+                            .button(egui::RichText::new("Packs").color(egui::Color32::from_rgb(138, 214, 248)))
+                            .clicked()
+                        {
+                            ui_state.pending_pack_selection =
+                                game.sim.registry.enabled_pack_ids.iter().cloned().collect();
+                            ui_state.show_packs_modal = !ui_state.show_packs_modal;
+                        }
+
+                        let up_snap = updater.snapshot();
+                        let (up_lbl, up_col) = if up_snap.appimage_restart_ready {
+                            ("Restart!", egui::Color32::from_rgb(110, 240, 140))
+                        } else if up_snap.has_newer_release() || up_snap.has_newer_packs() {
+                            ("Update!", BRASS_BRIGHT)
+                        } else {
+                            ("Updates", PARCHMENT_DIM)
+                        };
+                        if ui
+                            .button(egui::RichText::new(up_lbl).strong().color(up_col))
+                            .clicked()
+                        {
+                            ui_state.show_updater_modal = !ui_state.show_updater_modal;
+                        }
+
+                        if ui
+                            .button(egui::RichText::new("Menu (Esc)").strong().color(BRASS_BRIGHT))
+                            .clicked()
+                        {
+                            ui_state.show_game_menu = !ui_state.show_game_menu;
+                        }
                     });
                 });
         });
 
-    // Status Banner / Placement Feedback
+    // Status Banner
     if let Some((msg, _)) = &ui_state.status_banner {
         egui::Area::new(egui::Id::new("status_banner"))
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 44.0])
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 50.0])
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(egui::Color32::from_rgba_unmultiplied(30, 28, 22, 220))
-                    .corner_radius(6.0)
-                    .inner_margin(egui::Margin::symmetric(14, 6))
+                oak_frame()
+                    .inner_margin(egui::Margin::symmetric(16, 7))
                     .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(msg)
-                                .color(egui::Color32::from_rgb(245, 225, 165)),
-                        );
+                        ui.label(egui::RichText::new(msg).size(14.0).color(BRASS_BRIGHT));
                     });
             });
     }
 
-    // Placement validation tooltip near bottom center
+    // Placement validation tooltip
     if let (ToolMode::Build(def_id), Some((tx, ty))) = (&ui_state.tool, ui_state.hovered_tile) {
         let res = game.sim.can_place_building(def_id, tx, ty);
         let msg = match res {
@@ -288,40 +260,36 @@ pub fn draw_hud(
         };
         if let Some(err) = msg {
             egui::Area::new(egui::Id::new("place_hint"))
-                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -210.0])
+                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -310.0])
                 .show(ctx, |ui| {
                     egui::Frame::new()
-                        .fill(egui::Color32::from_rgba_unmultiplied(110, 28, 24, 220))
+                        .fill(egui::Color32::from_rgba_unmultiplied(115, 28, 22, 232))
+                        .stroke(egui::Stroke::new(1.2, egui::Color32::from_rgb(230, 120, 100)))
                         .corner_radius(4.0)
-                        .inner_margin(egui::Margin::symmetric(10, 4))
+                        .inner_margin(egui::Margin::symmetric(12, 5))
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new(err).color(egui::Color32::WHITE));
+                            ui.label(egui::RichText::new(err).strong().color(egui::Color32::WHITE));
                         });
                 });
         }
     }
 
-    // 2. BOTTOM-LEFT: MINIMAP + INSPECTOR / UNIT COMMAND CARD
+    // 2. BOTTOM-LEFT: FRAMED MINIMAP + INSPECTOR / UNIT COMMAND CARD
     egui::Window::new("Settlement & Command")
-        .anchor(egui::Align2::LEFT_BOTTOM, [8.0, -8.0])
+        .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
         .resizable(false)
         .collapsible(false)
         .title_bar(false)
-        .frame(
-            egui::Frame::new()
-                .fill(egui::Color32::from_rgba_unmultiplied(24, 22, 18, 232))
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::same(8)),
-        )
+        .frame(oak_frame())
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // Clickable Minimap
-                let mw = game.sim.map.width as f32 * 2.0;
-                let mh = game.sim.map.height as f32 * 2.0;
+                // Clickable Minimap with brass frame
+                let mw = game.sim.map.width as f32 * 2.2;
+                let mh = game.sim.map.height as f32 * 2.2;
                 let (rect, resp) =
                     ui.allocate_exact_size(egui::vec2(mw, mh), egui::Sense::click_and_drag());
                 let mp = ui.painter_at(rect);
-                mp.rect_filled(rect, 2.0, egui::Color32::from_rgb(12, 24, 42));
+                mp.rect_filled(rect, 3.0, egui::Color32::from_rgb(12, 28, 46));
 
                 for t in &game.sim.map.tiles {
                     if t.terrain.is_water() && t.explored {
@@ -345,16 +313,15 @@ pub fn draw_hud(
                             _ => egui::Color32::from_rgb(20, 56, 92),
                         }
                     };
-                    let px = rect.left() + t.x as f32 * 2.0;
-                    let py = rect.top() + t.y as f32 * 2.0;
+                    let px = rect.left() + t.x as f32 * 2.2;
+                    let py = rect.top() + t.y as f32 * 2.2;
                     mp.rect_filled(
-                        egui::Rect::from_min_size(egui::pos2(px, py), egui::vec2(2.0, 2.0)),
+                        egui::Rect::from_min_size(egui::pos2(px, py), egui::vec2(2.4, 2.4)),
                         0.0,
                         col,
                     );
                 }
 
-                // Unit dots on minimap
                 for u in &game.sim.units {
                     let col = if u.faction == UnitFaction::Player {
                         egui::Color32::from_rgb(70, 210, 255)
@@ -362,27 +329,32 @@ pub fn draw_hud(
                         egui::Color32::from_rgb(245, 65, 65)
                     };
                     mp.circle_filled(
-                        egui::pos2(rect.left() + u.x * 2.0, rect.top() + u.y * 2.0),
-                        2.3,
+                        egui::pos2(rect.left() + u.x * 2.2, rect.top() + u.y * 2.2),
+                        2.5,
                         col,
                     );
                 }
 
-                // Camera viewport dot
                 mp.circle_stroke(
                     egui::pos2(
-                        rect.left() + rig.focus.x * 2.0,
-                        rect.top() + rig.focus.z * 2.0,
+                        rect.left() + rig.focus.x * 2.2,
+                        rect.top() + rig.focus.z * 2.2,
                     ),
-                    5.0,
-                    egui::Stroke::new(1.2, egui::Color32::WHITE),
+                    5.5,
+                    egui::Stroke::new(1.4, egui::Color32::WHITE),
+                );
+                mp.rect_stroke(
+                    rect,
+                    3.0,
+                    egui::Stroke::new(1.5, BRASS),
+                    egui::StrokeKind::Middle,
                 );
 
                 if resp.clicked() || resp.dragged() {
                     if let Some(pos) = resp.interact_pointer_pos() {
-                        let nx = ((pos.x - rect.left()) / 2.0)
+                        let nx = ((pos.x - rect.left()) / 2.2)
                             .clamp(2.0, game.sim.map.width as f32 - 2.0);
-                        let nz = ((pos.y - rect.top()) / 2.0)
+                        let nz = ((pos.y - rect.top()) / 2.2)
                             .clamp(2.0, game.sim.map.height as f32 - 2.0);
                         rig.focus.x = nx;
                         rig.focus.z = nz;
@@ -391,17 +363,18 @@ pub fn draw_hud(
 
                 ui.separator();
 
-                // Inspector Pane (right side of bottom-left box)
+                // Inspector Card
                 ui.vertical(|ui| {
-                    ui.set_min_width(250.0);
-                    ui.set_max_width(275.0);
+                    ui.set_min_width(275.0);
+                    ui.set_max_width(305.0);
 
                     if !ui_state.selected_unit_ids.is_empty() {
                         let count = ui_state.selected_unit_ids.len();
                         ui.label(
                             egui::RichText::new(format!("{} Unit(s) Selected", count))
+                                .size(15.0)
                                 .strong()
-                                .color(egui::Color32::from_rgb(120, 235, 160)),
+                                .color(egui::Color32::from_rgb(130, 238, 165)),
                         );
                         for uid in ui_state.selected_unit_ids.iter().take(4) {
                             if let Some(u) = game.sim.units.iter().find(|u| u.id == *uid) {
@@ -414,28 +387,33 @@ pub fn draw_hud(
                                 "Right-click land/water to Move.\nVillagers: Right-click trees/stone/iron to Gather.\nRight-click Raiders to Attack!",
                             )
                             .small()
-                            .color(egui::Color32::LIGHT_GRAY),
+                            .color(PARCHMENT_DIM),
                         );
                     } else if let Some(bid) = ui_state.selected_building_id {
                         if let Some(b) = game.sim.buildings.iter().find(|b| b.id == bid).cloned() {
-                            let def = game.sim.registry.buildings.get(&b.def_id).cloned();
-                            if let Some(def) = def {
+                            if let Some(def) = game.sim.registry.buildings.get(&b.def_id).cloned() {
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(&def.name)
-                                            .strong()
-                                            .color(egui::Color32::from_rgb(245, 215, 130)),
-                                    );
-                                    if !def.is_housing && !def.outputs.is_empty() {
-                                        let lbl = if b.paused { "Resume" } else { "Pause" };
-                                        if ui.small_button(lbl).clicked() {
-                                            let _ = game.sim.issue_command(
-                                                SimCommand::TogglePauseBuilding {
-                                                    building_id: b.id,
-                                                },
-                                            );
-                                        }
+                                    if let Some(tex) = icons.buildings.get(&def.archetype) {
+                                        ui.image((tex.id(), egui::vec2(34.0, 34.0)));
                                     }
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(&def.name)
+                                                .size(15.0)
+                                                .strong()
+                                                .color(BRASS_BRIGHT),
+                                        );
+                                        if !def.is_housing && !def.outputs.is_empty() {
+                                            let lbl = if b.paused { "Resume" } else { "Pause" };
+                                            if ui.small_button(lbl).clicked() {
+                                                let _ = game.sim.issue_command(
+                                                    SimCommand::TogglePauseBuilding {
+                                                        building_id: b.id,
+                                                    },
+                                                );
+                                            }
+                                        }
+                                    });
                                 });
 
                                 if !b.connected_to_market {
@@ -445,7 +423,6 @@ pub fn draw_hud(
                                     );
                                 }
 
-                                // House needs & progression
                                 if let Some(house) = &b.house {
                                     let tier_name = game
                                         .sim
@@ -471,7 +448,7 @@ pub fn draw_hud(
                                                 house.missing_for_upgrade.join(", ")
                                             ))
                                             .small()
-                                            .color(egui::Color32::from_rgb(235, 185, 110)),
+                                            .color(BRASS_BRIGHT),
                                         );
                                     }
                                 } else {
@@ -482,7 +459,8 @@ pub fn draw_hud(
                                                 b.speed_multiplier * 100.0,
                                                 def.upkeep_per_min
                                             ))
-                                            .small(),
+                                            .small()
+                                            .color(PARCHMENT_DIM),
                                         );
                                     }
                                     if !b.output_buffer.is_empty() {
@@ -503,42 +481,45 @@ pub fn draw_hud(
                                                 def.sells_resources.join(", ")
                                             ))
                                             .small()
-                                            .color(egui::Color32::from_rgb(245, 215, 120)),
+                                            .color(BRASS_BRIGHT),
                                         );
                                     }
                                 }
 
-                                // Trainable units (Barracks, Harbor, Archery Range)
                                 if !def.trainable_units.is_empty() {
                                     ui.separator();
                                     ui.label(egui::RichText::new("Train Units:").strong());
-                                    for uid in &def.trainable_units {
-                                        if let Some(prof) = game.sim.registry.professions.get(uid) {
-                                            let cost_txt: Vec<String> = prof
-                                                .train_cost
-                                                .iter()
-                                                .map(|(k, v)| format!("{} {}", v, k))
-                                                .collect();
-                                            if ui
-                                                .button(format!("+ {}", prof.name))
-                                                .on_hover_text(format!(
-                                                    "{}\nCost: {}",
-                                                    prof.description,
-                                                    cost_txt.join(", ")
-                                                ))
-                                                .clicked()
+                                    ui.horizontal_wrapped(|ui| {
+                                        for uid in &def.trainable_units {
+                                            if let Some(prof) =
+                                                game.sim.registry.professions.get(uid)
                                             {
-                                                if let Err(err) = game.sim.issue_command(
-                                                    SimCommand::TrainUnit {
-                                                        building_id: b.id,
-                                                        profession_id: uid.clone(),
-                                                    },
-                                                ) {
-                                                    ui_state.status_banner = Some((err, 3.0));
+                                                let cost_txt: Vec<String> = prof
+                                                    .train_cost
+                                                    .iter()
+                                                    .map(|(k, v)| format!("{} {}", v, k))
+                                                    .collect();
+                                                if ui
+                                                    .button(format!("+ {}", prof.name))
+                                                    .on_hover_text(format!(
+                                                        "{}\nCost: {}",
+                                                        prof.description,
+                                                        cost_txt.join(", ")
+                                                    ))
+                                                    .clicked()
+                                                {
+                                                    if let Err(err) = game.sim.issue_command(
+                                                        SimCommand::TrainUnit {
+                                                            building_id: b.id,
+                                                            profession_id: uid.clone(),
+                                                        },
+                                                    ) {
+                                                        ui_state.status_banner = Some((err, 3.0));
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
+                                    });
                                     if !b.train_queue.is_empty() {
                                         ui.label(format!(
                                             "Training: {} ({:.1}s)",
@@ -549,34 +530,34 @@ pub fn draw_hud(
                             }
                         }
                     } else {
-                        ui.label(egui::RichText::new("Anno 1503 x AoE2 Pilot").strong());
+                        ui.label(
+                            egui::RichText::new("Archipelago 1503")
+                                .size(15.0)
+                                .strong()
+                                .color(BRASS_BRIGHT),
+                        );
                         ui.label(
                             egui::RichText::new(
-                                "WASD: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units\nClick Marketplace & Houses first!",
+                                "WASD: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units | Esc: Menu\nStart with Marketplace, Houses & Woodcutter!",
                             )
                             .small()
-                            .color(egui::Color32::LIGHT_GRAY),
+                            .color(PARCHMENT_DIM),
                         );
                     }
                 });
             });
         });
 
-    // 3. BOTTOM-RIGHT: CATEGORIZED PLUG-AND-PLAY BUILD PALETTE
+    // 3. LARGE, READABLE BOTTOM-RIGHT BUILD PALETTE (Illustrated Cards!)
     egui::Window::new("Build Palette")
-        .anchor(egui::Align2::RIGHT_BOTTOM, [-8.0, -8.0])
+        .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
         .resizable(false)
         .collapsible(false)
         .title_bar(false)
-        .frame(
-            egui::Frame::new()
-                .fill(egui::Color32::from_rgba_unmultiplied(24, 22, 18, 232))
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::same(8)),
-        )
+        .frame(oak_frame())
         .show(ctx, |ui| {
-            ui.set_min_width(400.0);
-            ui.set_max_width(450.0);
+            ui.set_min_width(600.0);
+            ui.set_max_width(635.0);
             ui.horizontal_wrapped(|ui| {
                 let cats = [
                     (BuildingCategory::Infrastructure, "Infra"),
@@ -588,83 +569,281 @@ pub fn draw_hud(
                     (BuildingCategory::Military, "Military"),
                 ];
                 for (cat, label) in cats {
-                    if ui
-                        .selectable_label(ui_state.build_category == cat, label)
-                        .clicked()
-                    {
+                    let active = ui_state.build_category == cat;
+                    let text = egui::RichText::new(label)
+                        .size(14.0)
+                        .strong()
+                        .color(if active { BRASS_BRIGHT } else { PARCHMENT });
+                    if ui.selectable_label(active, text).clicked() {
                         ui_state.build_category = cat;
                     }
                 }
-                if ui
-                    .selectable_label(ui_state.tool == ToolMode::Demolish, "Demolish (X)")
-                    .clicked()
-                {
-                    ui_state.tool = if ui_state.tool == ToolMode::Demolish {
-                        ToolMode::Select
-                    } else {
-                        ToolMode::Demolish
-                    };
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .selectable_label(
+                            ui_state.tool == ToolMode::Demolish,
+                            egui::RichText::new("Demolish (X)")
+                                .size(13.0)
+                                .color(egui::Color32::from_rgb(245, 130, 120)),
+                        )
+                        .clicked()
+                    {
+                        ui_state.tool = if ui_state.tool == ToolMode::Demolish {
+                            ToolMode::Select
+                        } else {
+                            ToolMode::Demolish
+                        };
+                    }
+                });
             });
             ui.separator();
 
-            egui::Grid::new("build_grid")
-                .num_columns(3)
-                .spacing([6.0, 6.0])
+            egui::ScrollArea::vertical()
+                .max_height(215.0)
                 .show(ui, |ui| {
-                    let mut col_i = 0;
-                    let order = game.sim.registry.building_order.clone();
-                    for def_id in order {
-                        let def = game.sim.registry.buildings[&def_id].clone();
-                        if def.category != ui_state.build_category {
-                            continue;
-                        }
-                        let unlocked = game.sim.is_building_unlocked(&def);
-                        let selected = ui_state.tool == ToolMode::Build(def_id.clone());
-                        let pack_src = game
-                            .sim
-                            .registry
-                            .source_pack_of_building
-                            .get(&def_id)
-                            .map(|s| s.as_str())
-                            .unwrap_or("core");
+                    egui::Grid::new("build_cards_grid")
+                        .num_columns(3)
+                        .spacing([8.0, 8.0])
+                        .show(ui, |ui| {
+                            let mut col_i = 0;
+                            let order = game.sim.registry.building_order.clone();
+                            for def_id in order {
+                                let def = game.sim.registry.buildings[&def_id].clone();
+                                if def.category != ui_state.build_category {
+                                    continue;
+                                }
+                                let unlocked = game.sim.is_building_unlocked(&def);
+                                let selected = ui_state.tool == ToolMode::Build(def_id.clone());
+                                let pack_src = game
+                                    .sim
+                                    .registry
+                                    .source_pack_of_building
+                                    .get(&def_id)
+                                    .map(|s| s.as_str())
+                                    .unwrap_or("core");
 
-                        let mut costs = vec![format!("{}g", def.gold_cost)];
-                        for (r, a) in &def.resource_cost {
-                            costs.push(format!("{}{}", a, &r[..r.len().min(2)].to_uppercase()));
-                        }
-                        let btn_text = if unlocked.is_ok() {
-                            format!("{}\n{}", def.name, costs.join(" "))
-                        } else {
-                            format!("{} [Locked]", def.name)
-                        };
+                                let mut costs = vec![format!("{}g", def.gold_cost)];
+                                for (r, a) in &def.resource_cost {
+                                    costs.push(format!(
+                                        "{} {}",
+                                        a,
+                                        &r[..r.len().min(3)].to_uppercase()
+                                    ));
+                                }
 
-                        let btn = ui.add_enabled(
-                            unlocked.is_ok(),
-                            egui::Button::new(egui::RichText::new(btn_text).small())
-                                .selected(selected)
-                                .min_size(egui::vec2(126.0, 40.0)),
-                        );
-                        let tip = match unlocked {
-                            Ok(()) => format!("{} [Pack: {}]\n{}", def.name, pack_src, def.description),
-                            Err(reason) => format!("{}\nLocked: {}", def.description, reason),
-                        };
-                        if btn.on_hover_text(tip).clicked() {
-                            ui_state.tool = if selected {
-                                ToolMode::Select
-                            } else {
-                                ToolMode::Build(def_id)
-                            };
-                        }
-                        col_i += 1;
-                        if col_i % 3 == 0 {
-                            ui.end_row();
-                        }
-                    }
+                                let card_bg = if selected {
+                                    egui::Color32::from_rgb(98, 72, 36)
+                                } else if unlocked.is_ok() {
+                                    OAK_CARD
+                                } else {
+                                    OAK_PANEL
+                                };
+                                let border = if selected {
+                                    egui::Stroke::new(2.0, BRASS_BRIGHT)
+                                } else if unlocked.is_ok() {
+                                    egui::Stroke::new(1.0, BRASS)
+                                } else {
+                                    egui::Stroke::new(1.0, egui::Color32::from_rgb(76, 62, 48))
+                                };
+
+                                let frame_resp = egui::Frame::new()
+                                    .fill(card_bg)
+                                    .stroke(border)
+                                    .corner_radius(5.0)
+                                    .inner_margin(egui::Margin::same(6))
+                                    .show(ui, |ui| {
+                                        ui.set_min_size(egui::vec2(176.0, 56.0));
+                                        ui.set_max_size(egui::vec2(182.0, 56.0));
+                                        ui.horizontal(|ui| {
+                                            if let Some(tex) = icons.buildings.get(&def.archetype) {
+                                                ui.image((tex.id(), egui::vec2(42.0, 42.0)));
+                                            }
+                                            ui.vertical(|ui| {
+                                                ui.spacing_mut().item_spacing.y = 2.0;
+                                                let title_col = if unlocked.is_ok() {
+                                                    PARCHMENT
+                                                } else {
+                                                    PARCHMENT_DIM
+                                                };
+                                                ui.label(
+                                                    egui::RichText::new(&def.name)
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(title_col),
+                                                );
+                                                if unlocked.is_ok() {
+                                                    ui.label(
+                                                        egui::RichText::new(costs.join(" · "))
+                                                            .size(11.5)
+                                                            .color(BRASS_BRIGHT),
+                                                    );
+                                                } else if let Err(ref reason) = unlocked {
+                                                    ui.label(
+                                                        egui::RichText::new(reason)
+                                                            .size(11.0)
+                                                            .color(egui::Color32::from_rgb(
+                                                                225, 130, 115,
+                                                            )),
+                                                    );
+                                                }
+                                            });
+                                        });
+                                    });
+
+                                let interact = ui.interact(
+                                    frame_resp.response.rect,
+                                    egui::Id::new(("bld_card", &def_id)),
+                                    egui::Sense::click(),
+                                );
+                                let tip = match unlocked {
+                                    Ok(()) => format!(
+                                        "{} [Pack: {}]\n{}",
+                                        def.name, pack_src, def.description
+                                    ),
+                                    Err(ref reason) => {
+                                        format!("{}\nLocked: {}", def.description, reason)
+                                    }
+                                };
+                                if interact.on_hover_text(tip).clicked() && unlocked.is_ok() {
+                                    ui_state.tool = if selected {
+                                        ToolMode::Select
+                                    } else {
+                                        ToolMode::Build(def_id)
+                                    };
+                                }
+
+                                col_i += 1;
+                                if col_i % 3 == 0 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
                 });
         });
 
-    // 4. OPTIONAL FULL STOCKPILE POPOVER
+    // 4. GAME / PAUSE MENU MODAL (Esc or Menu button)
+    if ui_state.show_game_menu {
+        let mut open = ui_state.show_game_menu;
+        egui::Window::new("Archipelago 1503 — Game Menu")
+            .open(&mut open)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .collapsible(false)
+            .resizable(false)
+            .default_width(340.0)
+            .show(ctx, |ui| {
+                ui.vertical_centered_justified(|ui| {
+                    if ui
+                        .button(
+                            egui::RichText::new("Resume Game")
+                                .size(15.0)
+                                .strong()
+                                .color(BRASS_BRIGHT),
+                        )
+                        .clicked()
+                    {
+                        ui_state.show_game_menu = false;
+                    }
+
+                    if let Some((latest_path, label)) = latest_save_path() {
+                        if ui
+                            .button(format!("Continue Latest ({})", label))
+                            .clicked()
+                        {
+                            if let Ok(json) = std::fs::read_to_string(&latest_path) {
+                                if let Ok(loaded) = Simulation::load_json(&json) {
+                                    game.sim = loaded;
+                                    clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                                    ui_state.selected_building_id = None;
+                                    ui_state.selected_unit_ids.clear();
+                                    ui_state.show_game_menu = false;
+                                    ui_state.status_banner =
+                                        Some((format!("Loaded {}", label), 4.0));
+                                }
+                            }
+                        }
+                    }
+
+                    if ui.button("Save Game (Manual Slot)").clicked() {
+                        let dest = manual_save_path();
+                        spawn_background_save(&game.sim, dest);
+                        ui_state.status_banner = Some(("Saved manual_save.json!".into(), 3.5));
+                    }
+
+                    if ui.button("Load Manual Save").clicked() {
+                        let path = manual_save_path();
+                        if let Ok(json) = std::fs::read_to_string(&path) {
+                            if let Ok(loaded) = Simulation::load_json(&json) {
+                                game.sim = loaded;
+                                clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                                ui_state.selected_building_id = None;
+                                ui_state.selected_unit_ids.clear();
+                                ui_state.show_game_menu = false;
+                                ui_state.status_banner = Some(("Loaded manual save!".into(), 3.5));
+                            }
+                        } else {
+                            ui_state.status_banner =
+                                Some(("No manual save found yet.".into(), 3.0));
+                        }
+                    }
+
+                    ui.separator();
+                    let mode_lbl = if game.sim.peaceful_mode {
+                        "Mode: Peaceful Builder (click for Skirmish)"
+                    } else {
+                        "Mode: Skirmish with Raiders (click for Peaceful)"
+                    };
+                    if ui.button(mode_lbl).clicked() {
+                        let next = !game.sim.peaceful_mode;
+                        let _ = game.sim.issue_command(SimCommand::SetPeacefulMode(next));
+                    }
+                    if ui.button("Spawn Test Corsair Raid").clicked() {
+                        let _ = game.sim.issue_command(SimCommand::SpawnRaiderWave);
+                        ui_state.show_game_menu = false;
+                    }
+                    if ui.button("New Random Archipelago").clicked() {
+                        let new_seed = game.sim.seed.wrapping_add(17);
+                        if let Ok(new_sim) = Simulation::new(
+                            game.packs_dir.clone(),
+                            Some(&game.enabled_pack_ids),
+                            new_seed,
+                            game.sim.peaceful_mode,
+                        ) {
+                            game.sim = new_sim;
+                            clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                            ui_state.selected_building_id = None;
+                            ui_state.selected_unit_ids.clear();
+                            ui_state.show_game_menu = false;
+                            ui_state.status_banner =
+                                Some((format!("Generated archipelago seed {}", new_seed), 4.0));
+                        }
+                    }
+
+                    ui.separator();
+                    ui.checkbox(&mut autosave.enabled, "Autosave every 90s (3 rotating slots)");
+                    if let Some(last) = &autosave.last_saved_label {
+                        ui.label(
+                            egui::RichText::new(format!("Last autosave: {}", last))
+                                .small()
+                                .weak(),
+                        );
+                    }
+
+                    ui.separator();
+                    if ui
+                        .button(
+                            egui::RichText::new("Quit Game")
+                                .color(egui::Color32::from_rgb(245, 130, 120)),
+                        )
+                        .clicked()
+                    {
+                        app_exit.write(AppExit::Success);
+                    }
+                });
+            });
+        ui_state.show_game_menu = open;
+    }
+
+    // 5. OPTIONAL FULL STOCKPILE POPOVER
     if ui_state.show_full_stockpile {
         let mut open = ui_state.show_full_stockpile;
         egui::Window::new("Island Stockpile (All Registered Resources)")
@@ -680,6 +859,11 @@ pub fn draw_hud(
                             .get(id)
                             .map(|s| s.as_str())
                             .unwrap_or("");
+                        if let Some(tex) = icons.resources.get(id) {
+                            ui.image((tex.id(), egui::vec2(20.0, 20.0)));
+                        } else {
+                            ui.label("");
+                        }
                         ui.label(&def.name);
                         ui.label(format!("{}", amt));
                         ui.label(format!("{}g/unit", def.market_price));
@@ -691,7 +875,7 @@ pub fn draw_hud(
         ui_state.show_full_stockpile = open;
     }
 
-    // 5. OPTIONAL TECH RESEARCH WINDOW
+    // 6. OPTIONAL TECH RESEARCH WINDOW
     if ui_state.show_tech_panel {
         let mut open = ui_state.show_tech_panel;
         egui::Window::new("Technology & Guild Research")
@@ -699,10 +883,11 @@ pub fn draw_hud(
             .show(ctx, |ui| {
                 if let Some(active) = &game.sim.economy.active_research {
                     let frac = (active.progress_seconds / active.total_seconds).clamp(0.0, 1.0);
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .text(format!("Researching {} ({:.0}%)", active.tech_id, frac * 100.0)),
-                    );
+                    ui.add(egui::ProgressBar::new(frac).text(format!(
+                        "Researching {} ({:.0}%)",
+                        active.tech_id,
+                        frac * 100.0
+                    )));
                     ui.separator();
                 }
                 let order = game.sim.registry.tech_order.clone();
@@ -742,7 +927,7 @@ pub fn draw_hud(
         ui_state.show_tech_panel = open;
     }
 
-    // 6. PLUG-AND-PLAY PACKS & FRAMEWORK INSPECTOR MODAL
+    // 7. PLUG-AND-PLAY PACKS & REGISTRY INSPECTOR MODAL
     if ui_state.show_packs_modal {
         let mut open = ui_state.show_packs_modal;
         egui::Window::new("Plug-and-Play Packs & Registry Inspector")
@@ -756,7 +941,10 @@ pub fn draw_hud(
                     let locked = pack.id == "anno1503_pilot";
                     ui.add_enabled_ui(!locked, |ui| {
                         if ui
-                            .checkbox(&mut checked, format!("{} (v{}) [{}]", pack.name, pack.version, pack.id))
+                            .checkbox(
+                                &mut checked,
+                                format!("{} (v{}) [{}]", pack.name, pack.version, pack.id),
+                            )
                             .changed()
                         {
                             if checked {
@@ -769,8 +957,12 @@ pub fn draw_hud(
                     ui.label(egui::RichText::new(&pack.description).small().weak());
                 }
                 ui.separator();
-                if ui.button("Apply Selected Packs & Start Fresh Archipelago").clicked() {
-                    let mut ids: Vec<String> = ui_state.pending_pack_selection.iter().cloned().collect();
+                if ui
+                    .button("Apply Selected Packs & Start Fresh Archipelago")
+                    .clicked()
+                {
+                    let mut ids: Vec<String> =
+                        ui_state.pending_pack_selection.iter().cloned().collect();
                     if !ids.contains(&"anno1503_pilot".to_string()) {
                         ids.push("anno1503_pilot".to_string());
                     }
@@ -817,7 +1009,10 @@ pub fn draw_hud(
                     },
                 );
                 ui.collapsing(
-                    format!("Registered Rust Behavior Plugins ({})", game.sim.behaviors.list().len()),
+                    format!(
+                        "Registered Rust Behavior Plugins ({})",
+                        game.sim.behaviors.list().len()
+                    ),
                     |ui| {
                         for (id, desc) in game.sim.behaviors.list() {
                             ui.label(format!("• {} — {}", id, desc));
@@ -828,7 +1023,7 @@ pub fn draw_hud(
         ui_state.show_packs_modal = open;
     }
 
-    // 7. SELF-UPDATER MODAL (Commit-Hash Packs + AppImage Release)
+    // 8. SELF-UPDATER MODAL
     if ui_state.show_updater_modal {
         let mut open = ui_state.show_updater_modal;
         let snap = updater.snapshot();
@@ -872,7 +1067,6 @@ pub fn draw_hud(
                     );
                 }
 
-                // Content / Pack updates (tracks main commit hash)
                 ui.heading("1. Packs, Textures & Balance (tracks main)");
                 if let Some(r_short) = &snap.remote_commit_short {
                     let msg = snap.remote_commit_message.as_deref().unwrap_or("");
@@ -900,7 +1094,10 @@ pub fn draw_hud(
                             egui::RichText::new("New packs downloaded!")
                                 .color(egui::Color32::from_rgb(120, 235, 150)),
                         );
-                        if ui.button("Apply Packs & Start Fresh Archipelago").clicked() {
+                        if ui
+                            .button("Apply Packs & Start Fresh Archipelago")
+                            .clicked()
+                        {
                             if let Some(new_dir) = synced_packs_override_dir() {
                                 let ids = game.enabled_pack_ids.clone();
                                 if let Ok(new_sim) = Simulation::new(
@@ -911,7 +1108,11 @@ pub fn draw_hud(
                                 ) {
                                     game.packs_dir = new_dir;
                                     game.sim = new_sim;
-                                    clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                                    clear_visual_caches(
+                                        &mut commands,
+                                        &mut world_cache,
+                                        &mut vis_map,
+                                    );
                                     ui_state.selected_building_id = None;
                                     ui_state.selected_unit_ids.clear();
                                     updater.clear_packs_pending_apply();
@@ -927,7 +1128,6 @@ pub fn draw_hud(
 
                 ui.separator();
 
-                // Binary / AppImage release updates (tracks releases/latest)
                 ui.heading("2. Engine Binary Releases");
                 if let Some(tag) = &snap.remote_release_tag {
                     ui.label(format!("Latest GitHub Release: {}", tag));
@@ -972,10 +1172,7 @@ pub fn draw_hud(
                         updater.check_updates_async();
                     }
                     let mut auto = snap.check_on_startup;
-                    if ui
-                        .checkbox(&mut auto, "Check GitHub on startup")
-                        .changed()
-                    {
+                    if ui.checkbox(&mut auto, "Check GitHub on startup").changed() {
                         updater.set_check_on_startup(auto);
                     }
                 });
@@ -985,26 +1182,6 @@ pub fn draw_hud(
 
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
     Ok(())
-}
-
-fn resolve_save_path() -> std::path::PathBuf {
-    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-        if !xdg.is_empty() {
-            return std::path::PathBuf::from(xdg)
-                .join("archipelago-1503")
-                .join("savegame.json");
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        if !home.is_empty() {
-            return std::path::PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("archipelago-1503")
-                .join("savegame.json");
-        }
-    }
-    std::path::PathBuf::from("savegame.json")
 }
 
 fn clear_visual_caches(

@@ -36,10 +36,10 @@ You can also build the AppImage locally from source anytime:
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Pioneer Houses**, **Woodcutter's Hut**, **Stonemason (Rock Chipper)**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Market Stall Economy:** Citizens buy Food, Cloth, Ale, Salt, and Manuscripts from stalls in range to generate Gold coins—over-building high-upkeep industries before your population can support them drains your treasury.
   - **Tiered Township Progression:** Automatically advance houses from **Pioneers → Settlers → Citizens** (and **Merchants** with the expansion pack) as population thresholds, goods, and public service buildings (**Marketplace**, **Chapel**, **Tavern**, **Royal Academy**) are satisfied.
-- **Living Logistics (*Wuselfaktor*):**
-  - Harvesters physically walk from workshops to nearby forests, stone outcrops, coastlines, ore veins, and salt domes, then carry raw goods back.
+  - **Living Logistics (*Wuselfaktor*):**
+  - Articulated harvesters, villagers, soldiers, and shoppers turn toward their destination, swing arms and legs while walking, chop/mine while working, and rest when standing idle.
   - **Market Carts** pathfind along your A* road network (preferring **Dirt Roads** over open grass) to haul finished output into your Warehouse stockpile.
-  - Townsfolk stroll between houses and nearby stalls/chapels.
+  - **Autosaves & Game Menu:** Press `Esc` for the Game Menu (Continue Latest Autosave, Manual Save/Load, Peaceful/Skirmish toggle, New Archipelago) with 3 rotating background autosave slots every 90 seconds in `~/.local/share/archipelago-1503/saves/`.
 - **Age of Empires II Hybrid Layer:**
   - Box-select and command **Villagers** (directly chop trees or mine deposits), **Island Scouts**, **Militiamen**, **Crossbowmen**, and **Trade Ships** across water.
   - Toggle between **Peaceful** builder mode and **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
