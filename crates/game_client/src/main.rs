@@ -3,6 +3,7 @@ mod hud;
 mod input;
 mod state;
 mod textures;
+mod updater;
 mod world_render;
 
 use bevy::prelude::*;
@@ -13,6 +14,7 @@ use input::{handle_world_clicks, update_camera_and_cursor};
 use sim_core::Simulation;
 use state::{CameraRig, GameSim, UiState};
 use std::path::PathBuf;
+use updater::UpdaterHandle;
 use world_render::{init_asset_bank, sync_world_visuals};
 
 fn resolve_packs_dir() -> PathBuf {
@@ -21,6 +23,9 @@ fn resolve_packs_dir() -> PathBuf {
         if candidate.exists() {
             return candidate;
         }
+    }
+    if let Some(synced) = updater::synced_packs_override_dir() {
+        return synced;
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let candidate = cwd.join("data").join("packs");
@@ -59,6 +64,11 @@ fn main() {
         .expect("Failed to load plug-and-play packs from data/packs");
     let enabled = sim.registry.enabled_pack_ids.clone();
 
+    let updater = UpdaterHandle::default();
+    if updater.snapshot().check_on_startup {
+        updater.check_updates_async();
+    }
+
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
@@ -83,6 +93,7 @@ fn main() {
         .insert_resource(UiState::default())
         .insert_resource(CameraRig::default())
         .insert_resource(EntityVisualMap::default())
+        .insert_resource(updater)
         .add_systems(Startup, (setup_scene, init_asset_bank))
         .add_systems(
             Update,

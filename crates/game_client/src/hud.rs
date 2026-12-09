@@ -1,6 +1,8 @@
 use crate::entity_render::EntityVisualMap;
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
+use crate::updater::{APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir};
 use crate::world_render::WorldVisualCache;
+use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{BuildingCategory, PlacementResult, SimCommand, Simulation, TerrainKind, UnitFaction};
@@ -14,6 +16,8 @@ pub fn draw_hud(
     cam_q: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut world_cache: ResMut<WorldVisualCache>,
     mut vis_map: ResMut<EntityVisualMap>,
+    updater: Res<UpdaterHandle>,
+    mut app_exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
 
@@ -228,6 +232,23 @@ pub fn draw_hud(
                     ui_state.pending_pack_selection =
                         game.sim.registry.enabled_pack_ids.iter().cloned().collect();
                     ui_state.show_packs_modal = !ui_state.show_packs_modal;
+                }
+
+                let up_snap = updater.snapshot();
+                let (up_lbl, up_col) = if up_snap.appimage_restart_ready {
+                    ("Restart to Update!", egui::Color32::from_rgb(110, 240, 140))
+                } else if up_snap.has_newer_release() || up_snap.has_newer_packs() {
+                    ("Update Available!", egui::Color32::from_rgb(250, 205, 85))
+                } else if up_snap.checking || up_snap.busy_message.is_some() {
+                    ("Checking...", egui::Color32::LIGHT_GRAY)
+                } else {
+                    ("Updates", egui::Color32::from_rgb(185, 205, 220))
+                };
+                if ui
+                    .button(egui::RichText::new(up_lbl).strong().color(up_col))
+                    .clicked()
+                {
+                    ui_state.show_updater_modal = !ui_state.show_updater_modal;
                 }
                     });
                 });
@@ -805,6 +826,161 @@ pub fn draw_hud(
                 );
             });
         ui_state.show_packs_modal = open;
+    }
+
+    // 7. SELF-UPDATER MODAL (Commit-Hash Packs + AppImage Release)
+    if ui_state.show_updater_modal {
+        let mut open = ui_state.show_updater_modal;
+        let snap = updater.snapshot();
+        egui::Window::new("Self-Updater (GitHub: creativeheadz/archipelago-1503)")
+            .open(&mut open)
+            .default_width(500.0)
+            .show(ctx, |ui| {
+                ui.label(format!(
+                    "Engine Build: v{} (commit {})",
+                    APP_VERSION, BUILD_GIT_SHORT
+                ));
+                ui.label(format!(
+                    "Active Content Commit: {}",
+                    snap.active_content_short()
+                ));
+                if let Some(appimage) = current_appimage_path() {
+                    ui.label(
+                        egui::RichText::new(format!("AppImage: {}", appimage.display()))
+                            .small()
+                            .weak(),
+                    );
+                }
+                ui.separator();
+
+                if let Some(busy) = &snap.busy_message {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(busy);
+                    });
+                } else if snap.checking {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Checking GitHub for latest commit & release...");
+                    });
+                }
+
+                if let Some(err) = &snap.last_error {
+                    ui.label(
+                        egui::RichText::new(err)
+                            .color(egui::Color32::from_rgb(245, 110, 100)),
+                    );
+                }
+
+                // Content / Pack updates (tracks main commit hash)
+                ui.heading("1. Packs, Textures & Balance (tracks main)");
+                if let Some(r_short) = &snap.remote_commit_short {
+                    let msg = snap.remote_commit_message.as_deref().unwrap_or("");
+                    ui.label(format!("Latest on main: {} — {}", r_short, msg));
+                    if snap.has_newer_packs() {
+                        if ui
+                            .button(format!("Sync Latest Packs & Assets ({})", r_short))
+                            .clicked()
+                        {
+                            updater.sync_packs_async();
+                        }
+                    } else {
+                        ui.label(
+                            egui::RichText::new("Packs & assets are up to date with main.")
+                                .color(egui::Color32::from_rgb(120, 225, 145)),
+                        );
+                    }
+                } else {
+                    ui.label("Remote commit not checked yet.");
+                }
+
+                if snap.packs_updated_pending_apply {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new("New packs downloaded!")
+                                .color(egui::Color32::from_rgb(120, 235, 150)),
+                        );
+                        if ui.button("Apply Packs & Start Fresh Archipelago").clicked() {
+                            if let Some(new_dir) = synced_packs_override_dir() {
+                                let ids = game.enabled_pack_ids.clone();
+                                if let Ok(new_sim) = Simulation::new(
+                                    new_dir.clone(),
+                                    Some(&ids),
+                                    game.sim.seed.wrapping_add(1),
+                                    game.sim.peaceful_mode,
+                                ) {
+                                    game.packs_dir = new_dir;
+                                    game.sim = new_sim;
+                                    clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                                    ui_state.selected_building_id = None;
+                                    ui_state.selected_unit_ids.clear();
+                                    updater.clear_packs_pending_apply();
+                                    ui_state.status_banner = Some((
+                                        "Applied latest packs from GitHub!".into(),
+                                        5.0,
+                                    ));
+                                }
+                            }
+                        }
+                    });
+                }
+
+                ui.separator();
+
+                // Binary / AppImage release updates (tracks releases/latest)
+                ui.heading("2. Engine Binary Releases");
+                if let Some(tag) = &snap.remote_release_tag {
+                    ui.label(format!("Latest GitHub Release: {}", tag));
+                    if snap.appimage_restart_ready {
+                        if ui
+                            .button(
+                                egui::RichText::new("AppImage Updated — Click to Relaunch")
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(120, 240, 145)),
+                            )
+                            .clicked()
+                        {
+                            if let Some(path) = current_appimage_path() {
+                                let _ = std::process::Command::new(path).spawn();
+                                app_exit.write(AppExit::Success);
+                            }
+                        }
+                    } else if snap.has_newer_release() {
+                        if current_appimage_path().is_some() && snap.remote_appimage_url.is_some() {
+                            if ui
+                                .button(format!("Download & Replace AppImage ({})", tag))
+                                .clicked()
+                            {
+                                updater.update_appimage_async();
+                            }
+                        } else if let Some(url) = &snap.remote_release_notes_url {
+                            ui.hyperlink_to(format!("Open Release {} on GitHub", tag), url);
+                        }
+                    } else {
+                        ui.label(
+                            egui::RichText::new("Engine binary is on the latest release.")
+                                .color(egui::Color32::from_rgb(120, 225, 145)),
+                        );
+                    }
+                } else {
+                    ui.label("No published release found yet (or offline).");
+                }
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Check Now").clicked() {
+                        updater.check_updates_async();
+                    }
+                    let mut auto = snap.check_on_startup;
+                    if ui
+                        .checkbox(&mut auto, "Check GitHub on startup")
+                        .changed()
+                    {
+                        updater.set_check_on_startup(auto);
+                    }
+                });
+            });
+        ui_state.show_updater_modal = open;
     }
 
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
