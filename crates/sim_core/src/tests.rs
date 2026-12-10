@@ -260,3 +260,246 @@ fn test_pioneer_to_settler_upgrade_and_forge_aura_plugin() {
     );
 }
 
+#[test]
+fn test_production_chain_lookup_for_tools_and_all_resources() {
+    let reg = ContentRegistry::load_from_dir(&packs_path(), None).unwrap();
+
+    let tools_chain: Vec<String> = reg
+        .production_chain_for_resource("tools")
+        .into_iter()
+        .map(|s| s.building_id)
+        .collect();
+    assert_eq!(
+        tools_chain,
+        vec![
+            "woodcutter",
+            "charcoal_burner",
+            "ore_mine",
+            "ore_smelter",
+            "toolmaker"
+        ]
+    );
+
+    let steel_chain: Vec<String> = reg
+        .production_chain_for_resource("steel")
+        .into_iter()
+        .map(|s| s.building_id)
+        .collect();
+    assert_eq!(
+        steel_chain,
+        vec![
+            "woodcutter",
+            "charcoal_burner",
+            "ore_mine",
+            "ore_smelter",
+            "metal_forge"
+        ]
+    );
+
+    let bricks_chain: Vec<String> = reg
+        .production_chain_for_resource("bricks")
+        .into_iter()
+        .map(|s| s.building_id)
+        .collect();
+    assert_eq!(bricks_chain, vec!["stonemason", "brickworks"]);
+}
+
+#[test]
+fn test_tool_pipeline_stalls_without_charcoal_burner_then_works_with_it() {
+    let mut sim = Simulation::new(packs_path(), None, 99, true).unwrap();
+    let (hx, hy) = sim.map.starter_hub_tile;
+
+    // Unlock Settlers tier by upgrading pioneer houses
+    let place_near = |sim: &mut Simulation, def_id: &str, cx: i32, cy: i32, radius: i32| -> Option<u32> {
+        let mut candidates = Vec::new();
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                let tx = (cx + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+                let ty = (cy + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+                candidates.push((dx * dx + dy * dy, tx, ty));
+            }
+        }
+        candidates.sort_by_key(|c| c.0);
+        for (_, tx, ty) in candidates {
+            if sim.can_place_building(def_id, tx, ty) == PlacementResult::Ok {
+                sim.issue_command(SimCommand::PlaceBuilding {
+                    def_id: def_id.into(),
+                    tile_x: tx,
+                    tile_y: ty,
+                })
+                .unwrap();
+                return sim.buildings.last().map(|b| b.id);
+            }
+        }
+        None
+    };
+
+    *sim.stockpile.entry("fish".into()).or_insert(0) += 60;
+    *sim.stockpile.entry("cloth".into()).or_insert(0) += 60;
+    *sim.stockpile.entry("wood".into()).or_insert(0) += 100;
+    *sim.stockpile.entry("stone".into()).or_insert(0) += 60;
+    *sim.stockpile.entry("tools".into()).or_insert(0) += 40;
+    sim.economy.gold = 3000.0;
+
+    for _ in 0..3 {
+        place_near(&mut sim, "pioneer_house", hx as i32 + 5, hy as i32 - 4, 8).unwrap();
+    }
+    for _ in 0..250 {
+        sim.step(0.1);
+    }
+    place_near(&mut sim, "chapel", hx as i32 + 5, hy as i32 - 4, 9).unwrap();
+    place_near(&mut sim, "cloth_stall", hx as i32 + 5, hy as i32 - 4, 9).unwrap();
+    for _ in 0..400 {
+        sim.step(0.1);
+    }
+    assert!(sim.economy.highest_tier_order >= 2);
+
+    // Find iron deposit on Island 1 and ensure a Marketplace covers it
+    let (ix, iy) = sim
+        .map
+        .tiles
+        .iter()
+        .find(|t| t.island_id == 1 && t.terrain == TerrainKind::IronDeposit)
+        .map(|t| (t.x as i32, t.y as i32))
+        .unwrap();
+    let _ = place_near(&mut sim, "marketplace", ix, iy, 6);
+
+    // Build what the player assumed was enough: Iron Ore Mine + Ore Smelter + Toolmaker (no Charcoal Burner!)
+    place_near(&mut sim, "ore_mine", ix, iy, 3).unwrap();
+    let smelter_id = place_near(&mut sim, "ore_smelter", ix, iy, 8).unwrap();
+    place_near(&mut sim, "toolmaker", ix, iy, 8).unwrap();
+
+    // Drain tools & charcoal to 0 to simulate running out
+    sim.stockpile.insert("tools".into(), 0);
+    sim.stockpile.insert("charcoal".into(), 0);
+    sim.stockpile.insert("iron".into(), 0);
+
+    for _ in 0..250 {
+        sim.step(0.1);
+    }
+    assert_eq!(
+        *sim.stockpile.get("tools").unwrap_or(&0),
+        0,
+        "Without Charcoal Burner, Toolmaker should produce 0 tools"
+    );
+    let smelter = sim.buildings.iter().find(|b| b.id == smelter_id).unwrap();
+    let (diag, is_warn) = sim.building_diagnostic(smelter).unwrap();
+    assert!(is_warn && diag.contains("Charcoal"), "Expected Charcoal stall diagnostic, got: {}", diag);
+
+    // Buy 1 Tool at Coastal Contor to unstick the town and build the missing Charcoal Burner!
+    sim.issue_command(SimCommand::TradeResource {
+        resource_id: "tools".into(),
+        delta: 1,
+    })
+    .unwrap();
+    place_near(&mut sim, "charcoal_burner", ix, iy, 8).unwrap();
+
+    for _ in 0..800 {
+        sim.step(0.1);
+    }
+    assert!(
+        *sim.stockpile.get("tools").unwrap_or(&0) > 0,
+        "With Charcoal Burner added, full chain should deliver tools to stockpile! stockpile={:?}",
+        sim.stockpile
+    );
+}
+
+#[test]
+fn test_demolish_refunds_partial_gold_and_goods() {
+    let mut sim = Simulation::new(packs_path(), None, 42, true).unwrap();
+    let (hx, hy) = sim.map.starter_hub_tile;
+
+    // Place a Woodcutter (costs 40g, 2 wood, 1 tool)
+    let mut placed_pos = None;
+    'find: for dy in -9_i32..=9 {
+        for dx in -9_i32..=9 {
+            let tx = (hx as i32 + dx).max(1) as u16;
+            let ty = (hy as i32 + dy).max(1) as u16;
+            if sim.can_place_building("woodcutter", tx, ty) == PlacementResult::Ok {
+                sim.issue_command(SimCommand::PlaceBuilding {
+                    def_id: "woodcutter".into(),
+                    tile_x: tx,
+                    tile_y: ty,
+                })
+                .unwrap();
+                placed_pos = Some((tx, ty));
+                break 'find;
+            }
+        }
+    }
+    let (tx, ty) = placed_pos.unwrap();
+    let gold_after_build = sim.economy.gold;
+    let wood_after_build = sim.stockpile["wood"];
+    let tools_after_build = sim.stockpile["tools"];
+
+    sim.issue_command(SimCommand::DemolishBuilding {
+        tile_x: tx,
+        tile_y: ty,
+    })
+    .unwrap();
+
+    assert_eq!(sim.economy.gold, gold_after_build + 20.0);
+    assert_eq!(sim.stockpile["wood"], wood_after_build + 1);
+    assert_eq!(sim.stockpile["tools"], tools_after_build + 1);
+
+    // Last Coastal Contor cannot be demolished
+    assert!(sim
+        .issue_command(SimCommand::DemolishBuilding {
+            tile_x: hx,
+            tile_y: hy
+        })
+        .is_err());
+}
+
+#[test]
+fn test_contor_trade_and_no_arbitrage() {
+    let mut sim = Simulation::new(packs_path(), None, 42, true).unwrap();
+    let start_gold = sim.economy.gold;
+    let start_tools = sim.stockpile["tools"];
+    let buy_p = sim.registry.resource_buy_price("tools");
+    let sell_p = sim.registry.resource_sell_price("tools");
+
+    sim.issue_command(SimCommand::TradeResource {
+        resource_id: "tools".into(),
+        delta: 2,
+    })
+    .unwrap();
+    assert_eq!(sim.stockpile["tools"], start_tools + 2);
+    assert_eq!(sim.economy.gold, start_gold - (buy_p * 2) as f32);
+
+    sim.issue_command(SimCommand::TradeResource {
+        resource_id: "tools".into(),
+        delta: -1,
+    })
+    .unwrap();
+    assert_eq!(sim.stockpile["tools"], start_tools + 1);
+    assert_eq!(
+        sim.economy.gold,
+        start_gold - (buy_p * 2) as f32 + sell_p as f32
+    );
+
+    // Ensure no recipe allows buying inputs at Contor, crafting, and selling output at a profit
+    for def in sim.registry.buildings.values() {
+        if def.inputs.is_empty() || def.outputs.is_empty() {
+            continue;
+        }
+        let input_buy: i32 = def
+            .inputs
+            .iter()
+            .map(|(r, &amt)| sim.registry.resource_buy_price(r) * amt)
+            .sum();
+        let output_sell: i32 = def
+            .outputs
+            .iter()
+            .map(|(r, &amt)| sim.registry.resource_sell_price(r) * amt)
+            .sum();
+        assert!(
+            output_sell < input_buy,
+            "Building '{}' has trade arbitrage: buy inputs={}g, sell outputs={}g",
+            def.id,
+            input_buy,
+            output_sell
+        );
+    }
+}
+

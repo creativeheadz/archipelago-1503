@@ -104,6 +104,7 @@ pub fn find_land_path(
         return Some(vec![(goal.0 as f32 + 0.5, goal.1 as f32 + 0.5)]);
     }
 
+    let start_building = map.get(start.0, start.1).building_id;
     let mut dist: HashMap<(u16, u16), f32> = HashMap::new();
     let mut prev: HashMap<(u16, u16), (u16, u16)> = HashMap::new();
     let mut heap = BinaryHeap::new();
@@ -142,10 +143,11 @@ pub fn find_land_path(
             if !tile.terrain.is_walkable_land() {
                 continue;
             }
-            // Walk around buildings unless it's the goal/start tile or a road
+            // Walk around buildings unless it's the goal/start tile, a road, or exiting start building
             if tile.building_id.is_some()
                 && !tile.has_road
                 && (nx, ny) != start
+                && tile.building_id != start_building
                 && (!allow_goal_building || (nx, ny) != goal)
             {
                 continue;

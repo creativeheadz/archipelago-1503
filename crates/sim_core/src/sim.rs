@@ -50,6 +50,11 @@ pub enum SimCommand {
     },
     SpawnRaiderWave,
     SetPeacefulMode(bool),
+    TradeResource {
+        resource_id: String,
+        /// Positive = buy from visiting trader, negative = sell from stockpile
+        delta: i32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -469,6 +474,30 @@ impl Simulation {
         self.map.reveal_radius(cx, cy, 9.0);
         self.buildings.push(entity);
 
+        // Relocate any actors/units caught inside the newly placed footprint so they never get trapped
+        let footprint_contains = |px: f32, py: f32| -> bool {
+            let tx = px.floor() as i32;
+            let ty = py.floor() as i32;
+            tx >= tile_x as i32
+                && tx < (tile_x + w) as i32
+                && ty >= tile_y as i32
+                && ty < (tile_y + h) as i32
+        };
+        for actor in &mut self.actors {
+            if footprint_contains(actor.x, actor.y) {
+                actor.x = ex as f32 + 0.5;
+                actor.y = ey as f32 + 0.5;
+                actor.path.retain(|&(px, py)| !footprint_contains(px, py));
+            }
+        }
+        for unit in &mut self.units {
+            if !unit.is_ship && footprint_contains(unit.x, unit.y) {
+                unit.x = ex as f32 + 0.5;
+                unit.y = ey as f32 + 0.5;
+                unit.path.retain(|&(px, py)| !footprint_contains(px, py));
+            }
+        }
+
         // Spawn Market Carts for hubs
         if def.spawns_carriers > 0 {
             let prof_id = def
@@ -594,6 +623,12 @@ impl Simulation {
                 let t = self.map.get(tile_x, tile_y).clone();
                 if t.has_road && t.building_id.is_none() {
                     self.map.get_mut(tile_x, tile_y).has_road = false;
+                    if let Some(road_def) = self.registry.buildings.get("road") {
+                        let gold_back = road_def.gold_cost / 2;
+                        if gold_back > 0 {
+                            self.economy.gold += gold_back as f32;
+                        }
+                    }
                     return Ok(());
                 }
                 if let Some(bid) = t.building_id {
@@ -610,6 +645,28 @@ impl Simulation {
                         {
                             return Err("Cannot demolish your last Coastal Contor".into());
                         }
+                        let (cx, cy) = b.center();
+                        let mut refund_parts = Vec::new();
+                        if let Some(def) = self.registry.buildings.get(&b.def_id).cloned() {
+                            let gold_back = def.gold_cost / 2;
+                            if gold_back > 0 {
+                                self.economy.gold += gold_back as f32;
+                                refund_parts.push(format!("+{}g", gold_back));
+                            }
+                            for (res, &amt) in &def.resource_cost {
+                                let back = if amt > 0 { (amt + 1) / 2 } else { 0 };
+                                if back > 0 {
+                                    *self.stockpile.entry(res.clone()).or_insert(0) += back;
+                                    let rname = self
+                                        .registry
+                                        .resources
+                                        .get(res)
+                                        .map(|r| r.name.as_str())
+                                        .unwrap_or(res);
+                                    refund_parts.push(format!("+{} {}", back, rname));
+                                }
+                            }
+                        }
                         for dy in 0..b.height as u16 {
                             for dx in 0..b.width as u16 {
                                 self.map
@@ -619,6 +676,14 @@ impl Simulation {
                         }
                         self.buildings.remove(pos);
                         self.actors.retain(|a| a.home_building_id != bid);
+                        if !refund_parts.is_empty() {
+                            self.pending_events.push(SimEvent::FloatingText {
+                                x: cx,
+                                y: cy,
+                                text: refund_parts.join(" "),
+                                color: [0.95, 0.88, 0.45],
+                            });
+                        }
                         self.refresh_economy_summary();
                     }
                 }
@@ -783,6 +848,56 @@ impl Simulation {
             }
             SimCommand::SetPeacefulMode(p) => {
                 self.peaceful_mode = p;
+                Ok(())
+            }
+            SimCommand::TradeResource { resource_id, delta } => {
+                if delta == 0 {
+                    return Ok(());
+                }
+                let contor = self
+                    .buildings
+                    .iter()
+                    .find(|b| b.def_id == "warehouse")
+                    .ok_or_else(|| "Requires a Coastal Contor to trade".to_string())?;
+                let (cx, cy) = contor.center();
+                let res = self
+                    .registry
+                    .resources
+                    .get(&resource_id)
+                    .ok_or_else(|| "Unknown resource".to_string())?
+                    .clone();
+
+                if delta > 0 {
+                    let price = self.registry.resource_buy_price(&resource_id);
+                    let total_cost = price * delta;
+                    if self.economy.gold < total_cost as f32 {
+                        return Err(format!("Need {} Gold to buy {} {}", total_cost, delta, res.name));
+                    }
+                    self.economy.gold -= total_cost as f32;
+                    *self.stockpile.entry(resource_id).or_insert(0) += delta;
+                    self.pending_events.push(SimEvent::FloatingText {
+                        x: cx,
+                        y: cy,
+                        text: format!("+{} {} (-{}g)", delta, res.name, total_cost),
+                        color: [0.45, 0.90, 0.65],
+                    });
+                } else {
+                    let qty = -delta;
+                    let have = *self.stockpile.get(&resource_id).unwrap_or(&0);
+                    if have < qty {
+                        return Err(format!("Need {} {} in stockpile", qty, res.name));
+                    }
+                    let price = self.registry.resource_sell_price(&resource_id);
+                    let revenue = price * qty;
+                    *self.stockpile.entry(resource_id).or_insert(0) -= qty;
+                    self.economy.gold += revenue as f32;
+                    self.pending_events.push(SimEvent::FloatingText {
+                        x: cx,
+                        y: cy,
+                        text: format!("+{}g (-{} {})", revenue, qty, res.name),
+                        color: [0.98, 0.84, 0.25],
+                    });
+                }
                 Ok(())
             }
         }
@@ -1151,7 +1266,21 @@ impl Simulation {
                     .map(|d| d.influence_radius + 3.0)
                     .unwrap_or(14.0);
 
-                // Find best producer on same island with buffered output
+                // Find best producer on same island with unclaimed buffered output (avoid cart dogpiling)
+                let claimed_counts: HashMap<u32, i32> = self
+                    .actors
+                    .iter()
+                    .enumerate()
+                    .filter(|&(idx, _)| idx != i)
+                    .filter_map(|(_, a)| match a.task {
+                        ActorTask::CartToProducer { producer_id } => Some(producer_id),
+                        _ => None,
+                    })
+                    .fold(HashMap::new(), |mut acc, pid| {
+                        *acc.entry(pid).or_insert(0) += 3;
+                        acc
+                    });
+
                 let best_prod = self
                     .buildings
                     .iter()
@@ -1164,7 +1293,13 @@ impl Simulation {
                         let (bx, by) = b.center();
                         let d2 = (bx - hx).powi(2) + (by - hy).powi(2);
                         if d2 <= rad * rad {
-                            Some((b.id, b.total_buffered_output(), d2, b.access_tile(&self.map)))
+                            let unclaimed =
+                                b.total_buffered_output() - *claimed_counts.get(&b.id).unwrap_or(&0);
+                            if unclaimed > 0 {
+                                Some((b.id, unclaimed, d2, b.access_tile(&self.map)))
+                            } else {
+                                None
+                            }
                         } else {
                             None
                         }
@@ -2083,5 +2218,105 @@ impl Simulation {
 
     pub fn profession_def(&self, prof_id: &str) -> Option<&ProfessionDef> {
         self.registry.professions.get(prof_id)
+    }
+
+    /// Returns a human-readable production/stall status line and whether it indicates a blocker.
+    pub fn building_diagnostic(&self, b: &BuildingEntity) -> Option<(String, bool)> {
+        if b.house.is_some() {
+            return None;
+        }
+        let def = self.registry.buildings.get(&b.def_id)?;
+        if def.outputs.is_empty() && def.sells_resources.is_empty() {
+            return None;
+        }
+        if b.paused {
+            return Some(("Paused by Governor".into(), true));
+        }
+        if !b.connected_to_market {
+            return Some(("Outside Marketplace / Contor radius".into(), true));
+        }
+
+        if !def.outputs.is_empty() {
+            if b.total_buffered_output() >= 8 {
+                return Some(("Output full (8/8) — awaiting Market Cart".into(), true));
+            }
+            let missing_inputs: Vec<String> = def
+                .inputs
+                .iter()
+                .filter_map(|(res_id, &need)| {
+                    let have = *self.stockpile.get(res_id).unwrap_or(&0);
+                    if have < need {
+                        let name = self
+                            .registry
+                            .resources
+                            .get(res_id)
+                            .map(|r| r.name.as_str())
+                            .unwrap_or(res_id);
+                        Some(format!("{} ({}/{})", name, have, need))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !missing_inputs.is_empty() {
+                return Some((format!("Waiting for: {}", missing_inputs.join(", ")), true));
+            }
+            if let Some(req_terrain) = &def.required_nearby_terrain {
+                let (cx, cy) = b.center();
+                let rad = def.nearby_radius.max(5.5);
+                let r2 = rad * rad;
+                let min_x = (cx - rad).floor().max(0.0) as u16;
+                let max_x = (cx + rad).ceil().min((self.map.width - 1) as f32) as u16;
+                let min_y = (cy - rad).floor().max(0.0) as u16;
+                let max_y = (cy + rad).ceil().min((self.map.height - 1) as f32) as u16;
+                let mut has_node = false;
+                'scan: for ty in min_y..=max_y {
+                    for tx in min_x..=max_x {
+                        if self.map.get(tx, ty).terrain.as_tag() == req_terrain {
+                            let d2 =
+                                (tx as f32 + 0.5 - cx).powi(2) + (ty as f32 + 0.5 - cy).powi(2);
+                            if d2 <= r2 {
+                                has_node = true;
+                                break 'scan;
+                            }
+                        }
+                    }
+                }
+                if !has_node {
+                    return Some((
+                        format!(
+                            "No {} in range (awaiting regrowth)",
+                            req_terrain.replace('_', " ")
+                        ),
+                        true,
+                    ));
+                }
+            }
+            return Some(("Producing normally".into(), false));
+        }
+
+        if !def.sells_resources.is_empty() {
+            let any_in_stock = def
+                .sells_resources
+                .iter()
+                .any(|r| *self.stockpile.get(r).unwrap_or(&0) > 0);
+            if !any_in_stock {
+                let names: Vec<&str> = def
+                    .sells_resources
+                    .iter()
+                    .map(|id| {
+                        self.registry
+                            .resources
+                            .get(id)
+                            .map(|r| r.name.as_str())
+                            .unwrap_or(id.as_str())
+                    })
+                    .collect();
+                return Some((format!("Out of stock: {}", names.join(" / ")), true));
+            }
+            return Some(("Selling to nearby homes".into(), false));
+        }
+
+        None
     }
 }

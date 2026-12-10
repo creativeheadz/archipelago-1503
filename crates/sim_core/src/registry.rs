@@ -659,6 +659,120 @@ impl ContentRegistry {
             })
             .collect()
     }
+
+    /// Cost in Gold to buy 1 unit of a resource from the visiting merchant at a Coastal Contor.
+    pub fn resource_buy_price(&self, resource_id: &str) -> i32 {
+        let base = self
+            .resources
+            .get(resource_id)
+            .map(|r| r.market_price)
+            .unwrap_or(10);
+        (base * 2).max(2)
+    }
+
+    /// Gold received when selling 1 unit of a resource at a Coastal Contor.
+    pub fn resource_sell_price(&self, resource_id: &str) -> i32 {
+        let base = self
+            .resources
+            .get(resource_id)
+            .map(|r| r.market_price)
+            .unwrap_or(10);
+        ((base * 2) / 5).max(1)
+    }
+
+    /// All buildings (in pack load order) that directly output `resource_id`.
+    pub fn producers_of(&self, resource_id: &str) -> Vec<&BuildingDef> {
+        self.building_order
+            .iter()
+            .filter_map(|id| self.buildings.get(id))
+            .filter(|b| b.outputs.get(resource_id).copied().unwrap_or(0) > 0)
+            .collect()
+    }
+
+    /// All buildings (in pack load order) that consume `resource_id` as an input.
+    pub fn consumers_of(&self, resource_id: &str) -> Vec<&BuildingDef> {
+        self.building_order
+            .iter()
+            .filter_map(|id| self.buildings.get(id))
+            .filter(|b| b.inputs.get(resource_id).copied().unwrap_or(0) > 0)
+            .collect()
+    }
+
+    /// All market stalls / civic buildings that sell `resource_id` to citizens.
+    pub fn sellers_of(&self, resource_id: &str) -> Vec<&BuildingDef> {
+        self.building_order
+            .iter()
+            .filter_map(|id| self.buildings.get(id))
+            .filter(|b| b.sells_resources.iter().any(|r| r == resource_id))
+            .collect()
+    }
+
+    /// Returns the full deduplicated production chain required to produce `resource_id`,
+    /// ordered from foundational raw-material buildings up to the final producer.
+    pub fn production_chain_for_resource(&self, resource_id: &str) -> Vec<ProductionChainStep> {
+        let mut steps = Vec::new();
+        let mut seen_buildings = std::collections::HashSet::new();
+        let mut visiting_resources = std::collections::HashSet::new();
+        self.collect_chain_steps(
+            resource_id,
+            0,
+            &mut visiting_resources,
+            &mut seen_buildings,
+            &mut steps,
+        );
+        steps
+    }
+
+    fn collect_chain_steps(
+        &self,
+        resource_id: &str,
+        depth: usize,
+        visiting_resources: &mut std::collections::HashSet<String>,
+        seen_buildings: &mut std::collections::HashSet<String>,
+        steps: &mut Vec<ProductionChainStep>,
+    ) {
+        if !visiting_resources.insert(resource_id.to_string()) {
+            return;
+        }
+        if let Some(producer) = self.producers_of(resource_id).into_iter().next() {
+            for input_res in producer.inputs.keys() {
+                self.collect_chain_steps(
+                    input_res,
+                    depth + 1,
+                    visiting_resources,
+                    seen_buildings,
+                    steps,
+                );
+            }
+            if seen_buildings.insert(producer.id.clone()) {
+                steps.push(ProductionChainStep {
+                    resource_id: resource_id.to_string(),
+                    building_id: producer.id.clone(),
+                    depth,
+                });
+            }
+        }
+        visiting_resources.remove(resource_id);
+    }
+
+    /// Terrain hint when AoE2-style Villagers can directly gather `resource_id`.
+    pub fn villager_gather_source(resource_id: &str) -> Option<&'static str> {
+        match resource_id {
+            "wood" => Some("Forest tiles"),
+            "stone" => Some("Stone deposits"),
+            "iron_ore" => Some("Iron deposits"),
+            "brine" => Some("Salt deposits"),
+            "fish" => Some("Coastal shore tiles"),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductionChainStep {
+    pub resource_id: String,
+    pub building_id: String,
+    pub depth: usize,
 }
 
 fn read_optional_toml<T: serde::de::DeserializeOwned>(

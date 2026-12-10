@@ -51,6 +51,8 @@ pub struct UiState {
     pub show_game_menu: bool,
     pub show_full_stockpile: bool,
     pub show_tech_panel: bool,
+    pub show_trade_panel: bool,
+    pub resource_guide_id: Option<String>,
     pub pending_pack_selection: HashSet<String>,
     pub status_banner: Option<(String, f32)>,
     pub popups: Vec<FloatingPopup>,
@@ -73,6 +75,8 @@ impl Default for UiState {
             show_game_menu: false,
             show_full_stockpile: false,
             show_tech_panel: false,
+            show_trade_panel: false,
+            resource_guide_id: None,
             pending_pack_selection: HashSet::new(),
             status_banner: Some((
                 "Welcome Governor! Your Pioneer Hamlet awaits — add a Fisher's Hut, Toolmaker & upgrade Houses!".into(),
