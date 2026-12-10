@@ -45,6 +45,12 @@ pub enum ActorTask {
     ShopperReturnHome {
         house_id: u32,
     },
+    FreewillStroll {
+        target_x: u16,
+        target_y: u16,
+        linger_timer: f32,
+        arriving: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +68,8 @@ pub struct WuselActor {
     pub path: Vec<(f32, f32)>,
     pub task: ActorTask,
     pub idle_timer: f32,
+    #[serde(default)]
+    pub profile: Option<crate::npc::NpcProfile>,
 }
 
 #[derive(Copy, Clone, PartialEq)]

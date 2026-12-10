@@ -1,5 +1,6 @@
 pub mod economy;
 pub mod logistics;
+pub mod npc;
 pub mod plugin;
 pub mod registry;
 pub mod sim;
@@ -11,6 +12,7 @@ mod tests;
 
 pub use economy::{ActiveResearch, BuildingEntity, EconomyStats, HouseState};
 pub use logistics::{ActorKind, ActorTask, WuselActor};
+pub use npc::{FreewillIntent, HairStyle, HatStyle, NpcAccessory, NpcAppearance, NpcProfile};
 pub use plugin::{BehaviorRegistry, BuildingBehavior, SimEvent};
 pub use registry::{
     BuildingCategory, BuildingDef, CitizenTierDef, ContentRegistry, PackManifest, PlacementRule,

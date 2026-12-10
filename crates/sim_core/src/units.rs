@@ -55,4 +55,6 @@ pub struct UnitEntity {
     pub order: UnitOrder,
     /// Optional cargo for Trade Ships
     pub ship_cargo: Option<(String, i32)>,
+    #[serde(default)]
+    pub profile: Option<crate::npc::NpcProfile>,
 }

@@ -54,8 +54,13 @@ pub fn update_camera_and_cursor(
     };
     let cursor = win.cursor_position();
 
-    // Middle-mouse drag to pan smoothly
-    if mouse.pressed(MouseButton::Middle) && !ui.pointer_over_ui {
+    // Middle-mouse drag OR Space + Left-drag to pan smoothly
+    let space_pan = keys.pressed(KeyCode::Space) && mouse.pressed(MouseButton::Left);
+    if space_pan && !ui.pointer_over_ui {
+        ui.space_pan_active = true;
+    }
+    let drag_pan = mouse.pressed(MouseButton::Middle) || space_pan;
+    if drag_pan && !ui.pointer_over_ui {
         if let (Some(prev), Some(cur)) = (rig.last_cursor, cursor) {
             let delta = cur - prev;
             let scale = rig.target_distance * 0.0022;
@@ -134,6 +139,15 @@ pub fn handle_world_clicks(
     sound: Res<SoundSystem>,
 ) {
     if ui.pointer_over_ui {
+        return;
+    }
+
+    if keys.pressed(KeyCode::Space) || ui.space_pan_active {
+        ui.drag_select_start = None;
+        ui.drag_select_current = None;
+        if !mouse.pressed(MouseButton::Left) && !mouse.just_released(MouseButton::Left) {
+            ui.space_pan_active = false;
+        }
         return;
     }
 
@@ -275,6 +289,7 @@ pub fn handle_world_clicks(
 
                         ui.selected_unit_ids.clear();
                         ui.selected_building_id = None;
+                        ui.selected_actor_id = None;
                         for u in &game.sim.units {
                             if u.faction != UnitFaction::Player {
                                 continue;
@@ -311,13 +326,28 @@ pub fn handle_world_clicks(
                         }
                         ui.selected_unit_ids.insert(uid);
                         ui.selected_building_id = None;
+                        ui.selected_actor_id = None;
+                        sound.play(SoundEffect::UiClick);
+                    } else if let Some(aid) = game
+                        .sim
+                        .actors
+                        .iter()
+                        .filter(|a| a.profile.is_some())
+                        .find(|a| ((a.x - wx).powi(2) + (a.y - wy).powi(2)) < 0.72)
+                        .map(|a| a.id)
+                    {
+                        ui.selected_unit_ids.clear();
+                        ui.selected_building_id = None;
+                        ui.selected_actor_id = Some(aid);
                         sound.play(SoundEffect::UiClick);
                     } else if let Some(bid) = game.sim.map.get(tx, ty).building_id {
                         ui.selected_unit_ids.clear();
+                        ui.selected_actor_id = None;
                         ui.selected_building_id = Some(bid);
                         sound.play(SoundEffect::UiClick);
                     } else {
                         ui.selected_unit_ids.clear();
+                        ui.selected_actor_id = None;
                         ui.selected_building_id = None;
                     }
                 }

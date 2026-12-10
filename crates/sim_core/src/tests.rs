@@ -503,3 +503,43 @@ fn test_contor_trade_and_no_arbitrage() {
     }
 }
 
+#[test]
+fn test_npc_micro_profiles_and_partial_freewill() {
+    let mut sim = Simulation::new(packs_path(), None, 42, true).unwrap();
+
+    // Every spawned Shopper, Harvester, and non-ship Unit should have a styled NpcProfile
+    let shopper = sim
+        .actors
+        .iter()
+        .find(|a| a.kind == crate::logistics::ActorKind::Shopper)
+        .expect("Starter hamlet should have a shopper");
+    let prof = shopper.profile.as_ref().expect("Shopper should have NpcProfile");
+    assert!(!prof.name.is_empty());
+    assert_eq!(prof.traits.len(), 2);
+
+    let villager = sim
+        .units
+        .iter()
+        .find(|u| u.profession_id == "villager")
+        .expect("Starter hamlet should have a villager");
+    assert!(villager.profile.is_some());
+
+    // Apply external Mini-LLM partial freewill command
+    let sid = shopper.id;
+    sim.issue_command(SimCommand::ApplyNpcFreewill {
+        is_unit: false,
+        entity_id: sid,
+        intent: crate::npc::FreewillIntent::StrollCoast,
+        mood: "curious".into(),
+        thought: "Checking the incoming supply ships at the Contor.".into(),
+    })
+    .unwrap();
+
+    let updated = sim.actors.iter().find(|a| a.id == sid).unwrap();
+    let up = updated.profile.as_ref().unwrap();
+    assert_eq!(up.intent, crate::npc::FreewillIntent::StrollCoast);
+    assert_eq!(up.mood, "curious");
+    assert!(up.llm_driven);
+    assert!(up.memories.iter().any(|m| m.contains("supply ships")));
+}
+

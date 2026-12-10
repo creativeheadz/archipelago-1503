@@ -1,5 +1,6 @@
 use crate::economy::{ActiveResearch, BuildingEntity, EconomyStats, HouseState};
 use crate::logistics::{ActorKind, ActorTask, WuselActor, find_land_path, find_water_path};
+use crate::npc::{FreewillIntent, NpcProfile};
 use crate::plugin::{
     BehaviorRegistry, BuildingBehaviorView, SimEvent, WorldSnapshotForBehavior,
 };
@@ -54,6 +55,13 @@ pub enum SimCommand {
         resource_id: String,
         /// Positive = buy from visiting trader, negative = sell from stockpile
         delta: i32,
+    },
+    ApplyNpcFreewill {
+        is_unit: bool,
+        entity_id: u32,
+        intent: FreewillIntent,
+        mood: String,
+        thought: String,
     },
 }
 
@@ -234,6 +242,17 @@ impl Simulation {
         let prof = self.registry.professions.get(profession_id)?.clone();
         let id = self.alloc_id();
         let is_ship = prof.role == ProfessionRole::Ship;
+        let profile = if is_ship {
+            None
+        } else {
+            Some(NpcProfile::generate(
+                id,
+                &prof.id,
+                &prof.name,
+                prof.color,
+                false,
+            ))
+        };
         self.units.push(UnitEntity {
             id,
             profession_id: prof.id,
@@ -253,6 +272,7 @@ impl Simulation {
             path: Vec::new(),
             order: UnitOrder::Idle,
             ship_cargo: None,
+            profile,
         });
         Some(id)
     }
@@ -526,6 +546,7 @@ impl Simulation {
                     path: Vec::new(),
                     task: ActorTask::Idle,
                     idle_timer: 0.3,
+                    profile: None,
                 });
             }
         }
@@ -535,6 +556,13 @@ impl Simulation {
             if let Some(prof) = self.registry.professions.get(prof_id).cloned() {
                 if prof.role == ProfessionRole::Harvester {
                     let aid = self.alloc_id();
+                    let profile = Some(NpcProfile::generate(
+                        aid,
+                        &prof.id,
+                        &prof.name,
+                        prof.color,
+                        false,
+                    ));
                     self.actors.push(WuselActor {
                         id: aid,
                         kind: ActorKind::Harvester,
@@ -549,6 +577,7 @@ impl Simulation {
                         path: Vec::new(),
                         task: ActorTask::Idle,
                         idle_timer: 0.2,
+                        profile,
                     });
                 }
             }
@@ -564,6 +593,17 @@ impl Simulation {
             let house_count = self.buildings.iter().filter(|b| b.house.is_some()).count();
             if shopper_count < house_count.min(12) {
                 let aid = self.alloc_id();
+                let profile = Some(NpcProfile::generate(
+                    aid,
+                    "shopper",
+                    "Town Resident",
+                    [0.85, 0.72, 0.45],
+                    true,
+                ));
+                let color = profile
+                    .as_ref()
+                    .map(|p| p.appearance.tunic_tint)
+                    .unwrap_or([0.85, 0.72, 0.45]);
                 self.actors.push(WuselActor {
                     id: aid,
                     kind: ActorKind::Shopper,
@@ -572,12 +612,13 @@ impl Simulation {
                     x: ex as f32 + 0.5,
                     y: ey as f32 + 0.5,
                     speed: 1.7,
-                    color: [0.85, 0.72, 0.45],
+                    color,
                     carrying_resource: None,
                     carrying_amount: 0,
                     path: Vec::new(),
                     task: ActorTask::Idle,
                     idle_timer: 0.6,
+                    profile,
                 });
             }
         }
@@ -900,6 +941,54 @@ impl Simulation {
                 }
                 Ok(())
             }
+            SimCommand::ApplyNpcFreewill {
+                is_unit,
+                entity_id,
+                intent,
+                mood,
+                thought,
+            } => {
+                let clean_thought = thought.trim().chars().take(120).collect::<String>();
+                let clean_mood = mood.trim().chars().take(24).collect::<String>();
+                if is_unit {
+                    let u = self
+                        .units
+                        .iter_mut()
+                        .find(|u| u.id == entity_id)
+                        .ok_or_else(|| "Unit not found".to_string())?;
+                    if let Some(prof) = &mut u.profile {
+                        prof.intent = intent;
+                        if !clean_mood.is_empty() {
+                            prof.mood = clean_mood;
+                        }
+                        if !clean_thought.is_empty() {
+                            prof.thought = clean_thought.clone();
+                            prof.push_memory(clean_thought);
+                        }
+                        prof.llm_driven = true;
+                        prof.last_thought_sim_time = self.sim_time;
+                    }
+                } else {
+                    let a = self
+                        .actors
+                        .iter_mut()
+                        .find(|a| a.id == entity_id)
+                        .ok_or_else(|| "NPC not found".to_string())?;
+                    if let Some(prof) = &mut a.profile {
+                        prof.intent = intent;
+                        if !clean_mood.is_empty() {
+                            prof.mood = clean_mood;
+                        }
+                        if !clean_thought.is_empty() {
+                            prof.thought = clean_thought.clone();
+                            prof.push_memory(clean_thought);
+                        }
+                        prof.llm_driven = true;
+                        prof.last_thought_sim_time = self.sim_time;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
@@ -935,6 +1024,9 @@ impl Simulation {
 
         // 5. Step AoE2 units, combat, fog reveal & optional raider waves
         self.step_units_and_combat(dt);
+
+        // 5b. Step NPC micro character moods & partial freewill intentions
+        self.step_npc_minds(dt);
 
         // 6. Regrow harvested forest tiles slowly
         for tile in &mut self.map.tiles {
@@ -1388,6 +1480,47 @@ impl Simulation {
 
     fn advance_harvester_actor(&mut self, i: usize, dt: f32) {
         let task = self.actors[i].task.clone();
+        if let ActorTask::FreewillStroll {
+            target_x,
+            target_y,
+            mut linger_timer,
+            arriving,
+        } = task
+        {
+            if arriving {
+                linger_timer -= dt;
+                if linger_timer > 0.0 {
+                    self.actors[i].task = ActorTask::FreewillStroll {
+                        target_x,
+                        target_y,
+                        linger_timer,
+                        arriving: true,
+                    };
+                    return;
+                }
+                if let Some(prof) = &mut self.actors[i].profile {
+                    prof.energy = (prof.energy + 0.45).min(1.0);
+                }
+                let home_id = self.actors[i].home_building_id;
+                if let Some(home) = self.buildings.iter().find(|b| b.id == home_id) {
+                    let goal = home.access_tile(&self.map);
+                    let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                    self.actors[i].path = find_land_path(&self.map, start, goal, true)
+                        .unwrap_or_default();
+                }
+                self.actors[i].task = ActorTask::FreewillStroll {
+                    target_x,
+                    target_y,
+                    linger_timer: 0.0,
+                    arriving: false,
+                };
+            } else {
+                self.actors[i].task = ActorTask::Idle;
+                self.actors[i].idle_timer = 0.25;
+            }
+            return;
+        }
+
         let home_id = self.actors[i].home_building_id;
         let Some(home) = self.buildings.iter().find(|b| b.id == home_id).cloned() else {
             return;
@@ -1401,6 +1534,35 @@ impl Simulation {
                 self.actors[i].idle_timer -= dt;
                 if self.actors[i].idle_timer > 0.0 {
                     return;
+                }
+                // Partial freewill: when tired between shifts and buffer isn't backed up, take a brief break
+                let wants_break = self
+                    .actors[i]
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.energy < 0.40 && p.intent != FreewillIntent::DutyFirst);
+                if wants_break && home.total_buffered_output() < 4 {
+                    if let Some((gx, gy)) = self.pick_freewill_destination(
+                        home.island_id,
+                        self.actors[i]
+                            .profile
+                            .as_ref()
+                            .map(|p| p.intent)
+                            .unwrap_or(FreewillIntent::BrowseMarket),
+                        self.actors[i].id,
+                    ) {
+                        let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                        if let Some(path) = find_land_path(&self.map, start, (gx, gy), true) {
+                            self.actors[i].path = path;
+                            self.actors[i].task = ActorTask::FreewillStroll {
+                                target_x: gx,
+                                target_y: gy,
+                                linger_timer: 2.2,
+                                arriving: true,
+                            };
+                            return;
+                        }
+                    }
                 }
                 let Some(def) = self.registry.buildings.get(&home.def_id).cloned() else {
                     return;
@@ -1542,6 +1704,36 @@ impl Simulation {
                 if self.actors[i].idle_timer > 0.0 {
                     return;
                 }
+                let intent = self
+                    .actors[i]
+                    .profile
+                    .as_ref()
+                    .map(|p| p.intent)
+                    .unwrap_or(FreewillIntent::BrowseMarket);
+                let home_id = self.actors[i].home_building_id;
+                let home_island = self
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == home_id)
+                    .map(|b| b.island_id)
+                    .unwrap_or(1);
+
+                if let Some((gx, gy)) =
+                    self.pick_freewill_destination(home_island, intent, self.actors[i].id)
+                {
+                    let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                    if let Some(path) = find_land_path(&self.map, start, (gx, gy), true) {
+                        self.actors[i].path = path;
+                        self.actors[i].task = ActorTask::FreewillStroll {
+                            target_x: gx,
+                            target_y: gy,
+                            linger_timer: 2.0 + ((self.actors[i].id % 3) as f32) * 0.7,
+                            arriving: true,
+                        };
+                        return;
+                    }
+                }
+
                 let houses: Vec<&BuildingEntity> =
                     self.buildings.iter().filter(|b| b.house.is_some()).collect();
                 let stalls: Vec<&BuildingEntity> = self
@@ -1572,6 +1764,42 @@ impl Simulation {
                     }
                 }
                 self.actors[i].idle_timer = 1.5;
+            }
+            ActorTask::FreewillStroll {
+                target_x,
+                target_y,
+                mut linger_timer,
+                arriving,
+            } => {
+                if arriving {
+                    linger_timer -= dt;
+                    if linger_timer > 0.0 {
+                        self.actors[i].task = ActorTask::FreewillStroll {
+                            target_x,
+                            target_y,
+                            linger_timer,
+                            arriving: true,
+                        };
+                        return;
+                    }
+                    let home_id = self.actors[i].home_building_id;
+                    if let Some(h) = self.buildings.iter().find(|b| b.id == home_id) {
+                        let start = (self.actors[i].x as u16, self.actors[i].y as u16);
+                        let goal = h.access_tile(&self.map);
+                        if let Some(path) = find_land_path(&self.map, start, goal, true) {
+                            self.actors[i].path = path;
+                        }
+                    }
+                    self.actors[i].task = ActorTask::FreewillStroll {
+                        target_x,
+                        target_y,
+                        linger_timer: 0.0,
+                        arriving: false,
+                    };
+                } else {
+                    self.actors[i].task = ActorTask::Idle;
+                    self.actors[i].idle_timer = 1.1;
+                }
             }
             ActorTask::ShopperToStall { house_id, .. } => {
                 if let Some(h) = self.buildings.iter().find(|b| b.id == house_id) {
@@ -2209,7 +2437,202 @@ impl Simulation {
     pub fn load_json(json: &str) -> Result<Self, serde_json::Error> {
         let mut sim: Self = serde_json::from_str(json)?;
         sim.behaviors = BehaviorRegistry::with_defaults();
+        sim.ensure_npc_profiles();
         Ok(sim)
+    }
+
+    fn ensure_npc_profiles(&mut self) {
+        for a in &mut self.actors {
+            if a.profile.is_none() && a.kind != ActorKind::MarketCart {
+                let is_shopper = a.kind == ActorKind::Shopper;
+                let role_name = if is_shopper {
+                    "Town Resident".to_string()
+                } else {
+                    self.registry
+                        .professions
+                        .get(&a.profession_id)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| a.profession_id.clone())
+                };
+                a.profile = Some(NpcProfile::generate(
+                    a.id,
+                    &a.profession_id,
+                    &role_name,
+                    a.color,
+                    is_shopper,
+                ));
+            }
+        }
+        for u in &mut self.units {
+            if u.profile.is_none() && !u.is_ship {
+                u.profile = Some(NpcProfile::generate(
+                    u.id,
+                    &u.profession_id,
+                    &u.name,
+                    u.color,
+                    false,
+                ));
+            }
+        }
+    }
+
+    fn pick_freewill_destination(
+        &self,
+        island_id: u16,
+        intent: FreewillIntent,
+        seed_id: u32,
+    ) -> Option<(u16, u16)> {
+        let mut candidates: Vec<&BuildingEntity> = self
+            .buildings
+            .iter()
+            .filter(|b| b.island_id == island_id)
+            .filter(|b| match intent {
+                FreewillIntent::VisitTavern => b.def_id == "tavern",
+                FreewillIntent::VisitChapel => {
+                    b.def_id == "chapel" || b.def_id == "academy"
+                }
+                FreewillIntent::StrollCoast => {
+                    b.def_id == "warehouse" || b.def_id == "harbor" || b.def_id == "fisher"
+                }
+                FreewillIntent::Socialize => b.house.is_some(),
+                FreewillIntent::BrowseMarket | FreewillIntent::DutyFirst => self
+                    .registry
+                    .buildings
+                    .get(&b.def_id)
+                    .is_some_and(|d| {
+                        !d.sells_resources.is_empty() || b.def_id == "marketplace"
+                    }),
+            })
+            .collect();
+        if candidates.is_empty() {
+            candidates = self
+                .buildings
+                .iter()
+                .filter(|b| {
+                    b.island_id == island_id
+                        && (b.def_id == "marketplace" || b.def_id == "warehouse")
+                })
+                .collect();
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        let idx = ((seed_id as usize) * 7 + (self.sim_time as usize / 6)) % candidates.len();
+        Some(candidates[idx].access_tile(&self.map))
+    }
+
+    fn step_npc_minds(&mut self, dt: f32) {
+        let has_tavern = self.buildings.iter().any(|b| b.def_id == "tavern");
+        let has_chapel = self.buildings.iter().any(|b| b.def_id == "chapel");
+        let tools_amt = *self.stockpile.get("tools").unwrap_or(&0);
+        let charcoal_amt = *self.stockpile.get("charcoal").unwrap_or(&0);
+        let raiders_alive = self
+            .units
+            .iter()
+            .any(|u| u.faction == UnitFaction::Raider && u.hp > 0);
+        let sim_t = self.sim_time;
+
+        for a in &mut self.actors {
+            let Some(prof) = &mut a.profile else {
+                continue;
+            };
+            if a.kind == ActorKind::Harvester {
+                if matches!(a.task, ActorTask::HarvesterWorking { .. }) {
+                    prof.energy = (prof.energy - dt * 0.015).max(0.15);
+                } else {
+                    prof.energy = (prof.energy + dt * 0.010).min(1.0);
+                }
+            }
+            if sim_t - prof.last_thought_sim_time < 18.0 {
+                continue;
+            }
+            prof.last_thought_sim_time = sim_t;
+            prof.llm_driven = false;
+
+            let trait0 = prof.traits.first().map(|s| s.as_str()).unwrap_or("curious");
+            let phase = (a.id as usize + (sim_t as usize / 18)) % 4;
+            let (new_intent, new_mood, new_thought) = if tools_amt == 0
+                && matches!(a.profession_id.as_str(), "ore_miner" | "woodcutter")
+            {
+                (
+                    FreewillIntent::BrowseMarket,
+                    "worried",
+                    "Tools are scarce — hope the smelter and charcoal kiln catch up soon.",
+                )
+            } else if charcoal_amt == 0 && a.profession_id == "ore_miner" {
+                (
+                    FreewillIntent::DutyFirst,
+                    "focused",
+                    "Pulling ore from the vein; the smelter will need charcoal next.",
+                )
+            } else if raiders_alive && !self.peaceful_mode {
+                (
+                    FreewillIntent::Socialize,
+                    "cautious",
+                    "Keep an eye on the eastern shore — heard Corsair sails were spotted.",
+                )
+            } else if has_tavern && (trait0 == "jovial" || prof.energy < 0.42 || phase == 1) {
+                (
+                    FreewillIntent::VisitTavern,
+                    "cheerful",
+                    "A frothy tankard at the Tavern would brighten the afternoon.",
+                )
+            } else if has_chapel && (trait0 == "pious" || phase == 2) {
+                (
+                    FreewillIntent::VisitChapel,
+                    "peaceful",
+                    "Stopping by the Chapel bells to give thanks for fair winds.",
+                )
+            } else if trait0 == "sea-loving" || phase == 3 {
+                (
+                    FreewillIntent::StrollCoast,
+                    "content",
+                    "Fresh salt breeze by the Coastal Contor clears the head.",
+                )
+            } else {
+                (
+                    FreewillIntent::BrowseMarket,
+                    "content",
+                    "Always lively around the Marketplace stalls today.",
+                )
+            };
+            prof.intent = new_intent;
+            prof.mood = new_mood.to_string();
+            prof.thought = new_thought.to_string();
+        }
+
+        for u in &mut self.units {
+            let Some(prof) = &mut u.profile else {
+                continue;
+            };
+            if sim_t - prof.last_thought_sim_time < 20.0 {
+                continue;
+            }
+            prof.last_thought_sim_time = sim_t;
+            prof.llm_driven = false;
+            let (mood, thought) = match u.faction {
+                UnitFaction::Raider => ("restless", "Waiting for an unguarded cove to plunder."),
+                UnitFaction::Player => match u.profession_id.as_str() {
+                    "scout" => ("observant", "Scanning the ridges and bays for resources."),
+                    "militiaman" | "crossbowman" => {
+                        if raiders_alive && !self.peaceful_mode {
+                            ("alert", "Weapons ready — raiders are prowling the islands.")
+                        } else {
+                            ("steady", "Patrolling the settlement perimeter.")
+                        }
+                    }
+                    _ => {
+                        if tools_amt == 0 {
+                            ("concerned", "Stockpile is out of Tools; gathering raw materials.")
+                        } else {
+                            ("industrious", "Ready for your orders, Governor.")
+                        }
+                    }
+                },
+            };
+            prof.mood = mood.to_string();
+            prof.thought = thought.to_string();
+        }
     }
 
     pub fn building_def(&self, def_id: &str) -> Option<&BuildingDef> {

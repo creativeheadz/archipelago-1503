@@ -2,6 +2,7 @@ mod autosave;
 mod entity_render;
 mod hud;
 mod input;
+mod npc_mind;
 mod sound;
 mod state;
 mod textures;
@@ -19,6 +20,7 @@ use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryE
 use entity_render::{EntityVisualMap, pump_sim_events, sync_entities_and_fx};
 use hud::draw_hud;
 use input::{handle_world_clicks, update_camera_and_cursor};
+use npc_mind::{NpcMindManager, tick_npc_minds};
 use sim_core::Simulation;
 use sound::{SoundSystem, tick_sound_system};
 use state::{CameraRig, GameSim, UiState};
@@ -154,6 +156,7 @@ fn main() {
         .insert_resource(EntityVisualMap::default())
         .insert_resource(AutosaveState::default())
         .insert_resource(UiIconBank::default())
+        .insert_resource(NpcMindManager::default())
         .insert_resource(sound)
         .insert_resource(updater)
         .add_systems(Startup, (setup_scene, init_asset_bank))
@@ -163,6 +166,7 @@ fn main() {
                 update_camera_and_cursor,
                 handle_world_clicks,
                 pump_sim_events,
+                tick_npc_minds,
                 tick_sound_system,
                 autosave_system,
                 sync_world_visuals,

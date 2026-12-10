@@ -61,6 +61,14 @@ pub fn init_asset_bank(
         cone: meshes.add(Cone::new(0.5, 1.0)),
         sphere: meshes.add(Sphere::new(0.5)),
         plane: meshes.add(Plane3d::default().mesh().size(1.0, 1.0)),
+        mountain_meshes: vec![
+            meshes.add(build_craggy_mountain_mesh(0, true)),
+            meshes.add(build_craggy_mountain_mesh(1, true)),
+            meshes.add(build_craggy_mountain_mesh(2, true)),
+            meshes.add(build_craggy_mountain_mesh(3, false)),
+            meshes.add(build_craggy_mountain_mesh(4, false)),
+            meshes.add(build_craggy_mountain_mesh(5, false)),
+        ],
         mat_trunk: materials.add(StandardMaterial {
             base_color: Color::srgb(0.45, 0.30, 0.18),
             base_color_texture: Some(tex.timber_albedo.clone()),
@@ -87,6 +95,13 @@ pub fn init_asset_bank(
             base_color_texture: Some(tex.stone_albedo.clone()),
             normal_map_texture: Some(tex.stone_normal.clone()),
             perceptual_roughness: 0.78,
+            ..default()
+        }),
+        mat_mountain: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            base_color_texture: Some(tex.mountain_albedo.clone()),
+            normal_map_texture: Some(tex.mountain_normal.clone()),
+            perceptual_roughness: 0.90,
             ..default()
         }),
         mat_iron: materials.add(StandardMaterial {
@@ -521,76 +536,49 @@ pub fn sync_world_visuals(
                     .id()
             }
             7 => {
-                // Broad overlapping alpine mountain peaks on alternating tiles + rocky foothills
-                let has_peak = (tile.x + tile.y) % 2 == 0;
-                if !has_peak {
-                    let rock_rel = "kaykit/decoration/nature/rock_single_D.gltf";
-                    let rot_y = ((tile.x * 19 + tile.y * 43) % 360) as f32 * std::f32::consts::PI / 180.0;
-                    if game.assets_dir.join(rock_rel).exists() {
-                        commands
-                            .spawn((
-                                Transform::from_xyz(wx, wy - 0.35, wz)
-                                    .with_rotation(Quat::from_rotation_y(rot_y))
-                                    .with_scale(Vec3::new(1.9, 1.35, 1.9)),
-                                Visibility::default(),
-                                WorldAssetRoot(asset_server.load(format!("{}#Scene0", rock_rel))),
-                                TileProp,
-                            ))
-                            .id()
-                    } else {
-                        commands
-                            .spawn((
-                                Mesh3d(bank.cone.clone()),
-                                MeshMaterial3d(bank.mat_stone.clone()),
-                                Transform::from_xyz(wx, wy + 0.1, wz).with_scale(Vec3::new(1.5, 0.9, 1.5)),
-                                TileProp,
-                            ))
-                            .id()
-                    }
+                // Craggy faceted alpine mountain range with granite ridges, foothills & snow-dusted crests
+                let hash = (tile.x as usize * 37) ^ (tile.y as usize * 73);
+                let rot_y = ((tile.x * 41 + tile.y * 19) % 360) as f32 * std::f32::consts::PI / 180.0;
+                let is_summit = (tile.x * 3 + tile.y * 5) % 3 == 0 || tile.elevation > 0.72;
+                let mesh_idx = if is_summit {
+                    hash % 3
                 } else {
-                    let rot_y = ((tile.x * 37 + tile.y * 17) % 360) as f32 * std::f32::consts::PI / 180.0;
-                    let is_summit = (tile.x * 3 + tile.y * 5) % 3 == 0 || tile.elevation > 0.72;
-                    let peak_h = if is_summit {
-                        2.15 + tile.elevation * 1.1
-                    } else {
-                        1.45 + tile.elevation * 0.75
-                    };
-                    let base_w = if is_summit { 2.45 } else { 2.05 };
-                    commands
-                        .spawn((
-                            Transform::from_xyz(wx, wy - 0.55, wz)
-                                .with_rotation(Quat::from_rotation_y(rot_y)),
-                            Visibility::default(),
-                            TileProp,
-                        ))
-                        .with_children(|p| {
-                            // Broad rocky ridge
+                    3 + (hash % 3)
+                };
+                let w_var = 1.25 + ((hash % 5) as f32) * 0.14;
+                let z_var = 1.20 + (((hash >> 3) % 5) as f32) * 0.14;
+                let peak_h = if is_summit {
+                    1.85 + tile.elevation * 1.15 + ((hash % 4) as f32) * 0.18
+                } else {
+                    1.05 + tile.elevation * 0.72 + ((hash % 4) as f32) * 0.12
+                };
+
+                commands
+                    .spawn((
+                        Transform::from_xyz(wx, wy - 0.38, wz)
+                            .with_rotation(Quat::from_rotation_y(rot_y)),
+                        Visibility::default(),
+                        TileProp,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(bank.mountain_meshes[mesh_idx].clone()),
+                            MeshMaterial3d(bank.mat_mountain.clone()),
+                            Transform::IDENTITY.with_scale(Vec3::new(w_var, peak_h, z_var)),
+                        ));
+                        // Add a smaller secondary shoulder crag or foothill boulder for irregular silhouettes
+                        if hash % 2 == 0 {
+                            let sub_idx = 3 + ((hash + 1) % 3);
                             p.spawn((
-                                Mesh3d(bank.cone.clone()),
-                                MeshMaterial3d(bank.mat_stone.clone()),
-                                Transform::from_xyz(0.0, peak_h * 0.5, 0.0)
-                                    .with_scale(Vec3::new(base_w, peak_h, base_w * 0.92)),
+                                Mesh3d(bank.mountain_meshes[sub_idx].clone()),
+                                MeshMaterial3d(bank.mat_mountain.clone()),
+                                Transform::from_xyz(0.55, -0.08, -0.40)
+                                    .with_rotation(Quat::from_rotation_y(1.3))
+                                    .with_scale(Vec3::new(w_var * 0.68, peak_h * 0.56, z_var * 0.65)),
                             ));
-                            // Offset secondary shoulder
-                            p.spawn((
-                                Mesh3d(bank.cone.clone()),
-                                MeshMaterial3d(bank.mat_stone.clone()),
-                                Transform::from_xyz(0.55, peak_h * 0.34, -0.35)
-                                    .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.06, 0.4, -0.09))
-                                    .with_scale(Vec3::new(1.75, peak_h * 0.68, 1.65)),
-                            ));
-                            if is_summit {
-                                // Snow-dusted alpine cap
-                                p.spawn((
-                                    Mesh3d(bank.cone.clone()),
-                                    MeshMaterial3d(bank.mat_salt.clone()),
-                                    Transform::from_xyz(0.0, peak_h * 0.82, 0.0)
-                                        .with_scale(Vec3::new(base_w * 0.38, peak_h * 0.40, base_w * 0.36)),
-                                ));
-                            }
-                        })
-                        .id()
-                }
+                        }
+                    })
+                    .id()
             }
             8 => {
                 // Coastal waterplant / lilypad
@@ -727,7 +715,11 @@ fn terrain_biome_color(
         TerrainKind::StoneDeposit => [0.46, 0.48, 0.45],
         TerrainKind::IronDeposit => [0.44, 0.34, 0.29],
         TerrainKind::SaltDeposit => [0.76, 0.80, 0.78],
-        TerrainKind::Mountain => [0.42, 0.43, 0.40],
+        TerrainKind::Mountain => [
+            0.36 + variation * 0.5,
+            0.40 + variation * 0.4,
+            0.34 + variation * 0.3,
+        ],
     };
     if !explored {
         c[0] *= 0.24;
@@ -821,6 +813,151 @@ fn build_terrain_mesh(map: &WorldMap) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vert_colors);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh
+}
+
+fn build_craggy_mountain_mesh(variant: u32, snowy: bool) -> Mesh {
+    const RINGS: usize = 9;
+    const SECTORS: usize = 20;
+
+    let m_hash = |a: i32, b: i32, s: u32| -> f32 {
+        let mut n = (a.wrapping_mul(374761393))
+            .wrapping_add(b.wrapping_mul(668265263))
+            .wrapping_add((s as i32).wrapping_mul(1442695041)) as u32;
+        n = (n ^ (n >> 13)).wrapping_mul(1274126177);
+        ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
+    };
+
+    let ridge_count = (3 + (variant % 3)) as f32;
+    let phase = variant as f32 * 1.17;
+    let lean_dx = ((variant as f32 * 1.9).cos()) * 0.16;
+    let lean_dz = ((variant as f32 * 2.3).sin()) * 0.16;
+
+    // Sample polar grid of (position, ridge_val, jitter)
+    let mut grid: Vec<(Vec3, f32, f32)> = Vec::with_capacity((RINGS + 1) * SECTORS);
+    for ri in 0..=RINGS {
+        let t = ri as f32 / RINGS as f32;
+        for si in 0..SECTORS {
+            let theta = (si as f32 / SECTORS as f32) * std::f32::consts::TAU;
+            let twist = t * (0.45 - 0.14 * (variant % 2) as f32);
+            let ridge1 = (theta * ridge_count + phase + twist).cos();
+            let ridge2 = (theta * (ridge_count * 2.0 + 1.0) - phase * 1.6).sin();
+            let jitter = if ri == 0 {
+                0.0
+            } else {
+                m_hash(ri as i32, si as i32, variant * 31 + 7) * 2.0 - 1.0
+            };
+            let ridge_val = ridge1 * 0.56 + ridge2 * 0.28 + jitter * 0.22;
+
+            let rad = if ri == 0 {
+                0.0
+            } else {
+                t * (0.90 + 0.26 * ridge_val)
+            };
+            let profile = (1.0 - t).powf(1.30);
+            let ridge_lift = (1.0 - t) * t * (0.44 * ridge_val);
+            let step_shelf = ((1.0 - t) * 4.5).sin() * 0.028 * (1.0 - t);
+            let skirt_drop = if ri == RINGS { -0.26 } else { 0.0 };
+            let y = (profile + ridge_lift + step_shelf).max(0.0) + skirt_drop;
+
+            let px = (1.0 - t) * lean_dx + rad * theta.cos();
+            let pz = (1.0 - t) * lean_dz + rad * theta.sin();
+            grid.push((Vec3::new(px, y, pz), ridge_val, jitter));
+        }
+    }
+
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
+    let mut colors: Vec<[f32; 4]> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+
+    let lerp3 = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] {
+        let u = t.clamp(0.0, 1.0);
+        [
+            a[0] + (b[0] - a[0]) * u,
+            a[1] + (b[1] - a[1]) * u,
+            a[2] + (b[2] - a[2]) * u,
+        ]
+    };
+
+    let mut push_tri = |v0: (Vec3, f32, f32), v1: (Vec3, f32, f32), v2: (Vec3, f32, f32)| {
+        let p0 = v0.0;
+        let mut p1 = v1.0;
+        let mut p2 = v2.0;
+        let mut rv1 = v1.1;
+        let mut rv2 = v2.1;
+        let mut j1 = v1.2;
+        let mut j2 = v2.2;
+
+        let mut n = (p1 - p0).cross(p2 - p0);
+        if n.y < 0.0 {
+            std::mem::swap(&mut p1, &mut p2);
+            std::mem::swap(&mut rv1, &mut rv2);
+            std::mem::swap(&mut j1, &mut j2);
+            n = -n;
+        }
+        let normal = n.normalize_or(Vec3::Y);
+        let steepness = 1.0 - normal.y.clamp(0.0, 1.0);
+        let verts = [(p0, v0.1, v0.2), (p1, rv1, j1), (p2, rv2, j2)];
+
+        let base_idx = positions.len() as u32;
+        for (p, rval, jit) in verts {
+            let h_norm = p.y.clamp(0.0, 1.12);
+            let ridge_01 = (rval * 0.5 + 0.5).clamp(0.0, 1.0);
+
+            let moss = [0.27, 0.39, 0.22];
+            let scree = [0.46, 0.44, 0.39];
+            let slate = [0.39, 0.42, 0.46];
+            let granite = [0.58, 0.54, 0.49];
+
+            let rock_col = if h_norm < 0.22 {
+                lerp3(moss, scree, h_norm / 0.22)
+            } else {
+                let warm_mix = (ridge_01 * 0.65 + (normal.x * 0.5 + 0.5) * 0.35).clamp(0.0, 1.0);
+                let cliff = lerp3(slate, granite, warm_mix);
+                lerp3(scree, cliff, (h_norm - 0.22) / 0.28)
+            };
+
+            let ao = (0.85 + 0.20 * ridge_01).clamp(0.76, 1.06);
+            let mut col = [rock_col[0] * ao, rock_col[1] * ao, rock_col[2] * ao];
+
+            if snowy {
+                let snow_thresh = 0.62 - ridge_01 * 0.08 + steepness * 0.28 + jit * 0.05;
+                let snow_t = ((h_norm - snow_thresh) / 0.14).clamp(0.0, 1.0);
+                col = lerp3(col, [0.92, 0.95, 0.99], snow_t);
+            }
+
+            positions.push([p.x, p.y, p.z]);
+            normals.push([normal.x, normal.y, normal.z]);
+            uvs.push([p.x * 0.8 + p.y * 0.45, p.z * 0.8 - p.y * 0.45]);
+            colors.push([col[0], col[1], col[2], 1.0]);
+        }
+        indices.extend_from_slice(&[base_idx, base_idx + 1, base_idx + 2]);
+    };
+
+    for ri in 0..RINGS {
+        for si in 0..SECTORS {
+            let s_next = (si + 1) % SECTORS;
+            let a = grid[ri * SECTORS + si];
+            let d = grid[ri * SECTORS + s_next];
+            let b = grid[(ri + 1) * SECTORS + si];
+            let c = grid[(ri + 1) * SECTORS + s_next];
+            if ri == 0 {
+                push_tri(a, c, b);
+            } else {
+                push_tri(a, c, b);
+                push_tri(a, d, c);
+            }
+        }
+    }
+
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh
 }

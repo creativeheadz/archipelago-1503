@@ -16,6 +16,8 @@ pub struct ProceduralTextures {
     pub shingle_normal: Handle<Image>,
     pub stone_albedo: Handle<Image>,
     pub stone_normal: Handle<Image>,
+    pub mountain_albedo: Handle<Image>,
+    pub mountain_normal: Handle<Image>,
     pub cobble_albedo: Handle<Image>,
     pub cobble_normal: Handle<Image>,
 }
@@ -254,6 +256,29 @@ pub fn build_procedural_textures(images: &mut Assets<Image>) -> ProceduralTextur
         }
     }
 
+    // 6b. Natural stratified alpine granite & basalt (for mountains)
+    let mut mtn_rgb = Vec::with_capacity(s * s * 4);
+    let mut mtn_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let warp = fbm_tile(u, v, 4, 701);
+            let strata = ((u * 2.0 + v * 6.0 + warp * 1.5) * std::f32::consts::TAU).sin() * 0.5 + 0.5;
+            let crack_raw = fbm_tile(u, v, 8, 709);
+            let ridge_crack = 1.0 - (crack_raw * 2.0 - 1.0).abs();
+            let grain = tile_noise(u, v, 32, 719);
+            let h = strata * 0.34 + ridge_crack * 0.46 + grain * 0.20;
+            mtn_h[y * s + x] = h;
+            let crevice_shade = if ridge_crack < 0.38 { 0.80 } else { 1.0 };
+            let val = ((158.0 + h * 88.0) * crevice_shade).clamp(118.0, 248.0);
+            let r = val as u8;
+            let g = (val * 0.99) as u8;
+            let b = (val * 0.97) as u8;
+            mtn_rgb.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+
     // 7. Cobblestone & dirt road pavers
     let mut cob_rgb = Vec::with_capacity(s * s * 4);
     let mut cob_h = vec![0.0_f32; s * s];
@@ -291,6 +316,8 @@ pub fn build_procedural_textures(images: &mut Assets<Image>) -> ProceduralTextur
         shingle_normal: images.add(height_to_normal_map(size, &shin_h, 4.5)),
         stone_albedo: images.add(make_image(size, stn_rgb, true)),
         stone_normal: images.add(height_to_normal_map(size, &stn_h, 4.2)),
+        mountain_albedo: images.add(make_image(size, mtn_rgb, true)),
+        mountain_normal: images.add(height_to_normal_map(size, &mtn_h, 5.2)),
         cobble_albedo: images.add(make_image(size, cob_rgb, true)),
         cobble_normal: images.add(height_to_normal_map(size, &cob_h, 4.5)),
     }

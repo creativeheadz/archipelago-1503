@@ -2,8 +2,12 @@ use crate::sound::{SoundEffect, SoundSystem};
 use crate::state::{AssetBank, GameSim, ProjectileFx, ToolMode, UiState};
 use crate::textures::ProceduralTextures;
 use crate::world_render::tile_surface_y;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use sim_core::{ActorKind, ActorTask, PlacementResult, UnitFaction, UnitOrder};
+use sim_core::{
+    ActorKind, ActorTask, HairStyle, HatStyle, NpcAccessory, NpcAppearance, PlacementResult,
+    TerrainKind, UnitFaction, UnitOrder,
+};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -42,6 +46,10 @@ pub struct SmokePuff {
     pub vel: Vec3,
     pub age: f32,
     pub lifetime: f32,
+    pub start_scale: f32,
+    pub end_scale: f32,
+    pub seed: f32,
+    pub is_dark: bool,
 }
 
 #[derive(Resource, Default)]
@@ -52,7 +60,34 @@ pub struct EntityVisualMap {
     pub ruins_landmark: Option<(Entity, (u16, u16))>,
     pub ghost: Option<Entity>,
     pub smoke_timer: f32,
+    pub mountain_smoke_timer: f32,
+    smoke_light_mats: Vec<Handle<StandardMaterial>>,
+    smoke_dark_mats: Vec<Handle<StandardMaterial>>,
     mat_cache: HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
+}
+
+impl EntityVisualMap {
+    fn ensure_smoke_mats(&mut self, materials: &mut Assets<StandardMaterial>) {
+        if !self.smoke_light_mats.is_empty() {
+            return;
+        }
+        for alpha in [0.42_f32, 0.28, 0.16, 0.06] {
+            self.smoke_light_mats.push(materials.add(StandardMaterial {
+                base_color: Color::srgba(0.90, 0.91, 0.94, alpha),
+                alpha_mode: AlphaMode::Blend,
+                perceptual_roughness: 1.0,
+                ..default()
+            }));
+        }
+        for alpha in [0.54_f32, 0.38, 0.22, 0.08] {
+            self.smoke_dark_mats.push(materials.add(StandardMaterial {
+                base_color: Color::srgba(0.32, 0.30, 0.33, alpha),
+                alpha_mode: AlphaMode::Blend,
+                perceptual_roughness: 1.0,
+                ..default()
+            }));
+        }
+    }
 }
 
 fn get_or_make_pbr_mat(
@@ -151,6 +186,25 @@ fn spawn_gabled_roof(
     ));
 }
 
+fn fallback_appearance(color: [f32; 3], is_combat: bool, has_shield: bool) -> NpcAppearance {
+    NpcAppearance {
+        skin_tone: [0.92, 0.78, 0.64],
+        hair_color: [0.24, 0.16, 0.12],
+        hair_style: HairStyle::ShortCrop,
+        tunic_tint: color,
+        hat_style: if is_combat {
+            HatStyle::KettleHelm
+        } else {
+            HatStyle::WoolCap
+        },
+        accessory: if has_shield || is_combat {
+            NpcAccessory::SwordAndShield
+        } else {
+            NpcAccessory::None
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_articulated_person(
     commands: &mut Commands,
@@ -159,47 +213,86 @@ fn spawn_articulated_person(
     materials: &mut Assets<StandardMaterial>,
     tex: &ProceduralTextures,
     pos: Vec3,
-    tunic_rgb: [f32; 3],
+    appearance: &NpcAppearance,
     scale: f32,
     carried_color: Option<[f32; 3]>,
-    has_hat_or_helm: bool,
-    has_shield: bool,
-    is_combat: bool,
 ) -> Entity {
     let tunic_mat = get_or_make_pbr_mat(
         &mut vis_map.mat_cache,
         materials,
         tex,
         MatKind::Plain,
-        tunic_rgb,
+        appearance.tunic_tint,
+    );
+    let collar_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.90, 0.86, 0.78],
     );
     let pants_mat = get_or_make_pbr_mat(
         &mut vis_map.mat_cache,
         materials,
         tex,
         MatKind::Plain,
-        [0.24, 0.20, 0.16],
+        [0.24, 0.21, 0.18],
+    );
+    let boot_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.14, 0.10, 0.07],
+    );
+    let leather_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.36, 0.22, 0.12],
     );
     let skin_mat = get_or_make_pbr_mat(
         &mut vis_map.mat_cache,
         materials,
         tex,
         MatKind::Plain,
-        [0.92, 0.78, 0.64],
+        appearance.skin_tone,
+    );
+    let hair_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        appearance.hair_color,
+    );
+    let eye_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.08, 0.07, 0.08],
     );
     let wood_mat = get_or_make_pbr_mat(
         &mut vis_map.mat_cache,
         materials,
         tex,
         MatKind::Plain,
-        [0.44, 0.28, 0.14],
+        [0.48, 0.30, 0.15],
     );
     let steel_mat = get_or_make_pbr_mat(
         &mut vis_map.mat_cache,
         materials,
         tex,
         MatKind::Plain,
-        [0.72, 0.76, 0.82],
+        [0.74, 0.78, 0.84],
+    );
+    let brass_mat = get_or_make_pbr_mat(
+        &mut vis_map.mat_cache,
+        materials,
+        tex,
+        MatKind::Plain,
+        [0.86, 0.68, 0.26],
     );
 
     let root = commands
@@ -213,45 +306,275 @@ fn spawn_articulated_person(
         .spawn((Transform::IDENTITY, Visibility::default()))
         .id();
 
-    // Torso
+    // Styled Torso: Tunic + Collar + Cinched Belt & Brass Buckle + Optional Apron/Cloak/Satchel
     let torso = commands
         .spawn((
             Mesh3d(bank.cube.clone()),
             MeshMaterial3d(tunic_mat.clone()),
-            Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(0.20, 0.24, 0.13)),
+            Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(0.21, 0.24, 0.14)),
         ))
-        .id();
-
-    // Head (+ optional hat / helm)
-    let head = commands
-        .spawn((
-            Mesh3d(bank.sphere.clone()),
-            MeshMaterial3d(skin_mat.clone()),
-            Transform::from_xyz(0.0, 0.54, 0.0).with_scale(Vec3::splat(0.15)),
-        ))
-        .with_children(|h| {
-            if has_hat_or_helm {
-                h.spawn((
-                    Mesh3d(bank.cone.clone()),
-                    MeshMaterial3d(if is_combat {
-                        steel_mat.clone()
-                    } else {
-                        wood_mat.clone()
-                    }),
-                    Transform::from_xyz(0.0, 0.48, 0.0).with_scale(Vec3::new(1.35, 0.85, 1.35)),
-                ));
+        .with_children(|t| {
+            // Light linen collar / shoulder yoke
+            t.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(collar_mat.clone()),
+                Transform::from_xyz(0.0, 0.44, 0.02).with_scale(Vec3::new(0.76, 0.16, 0.82)),
+            ));
+            // Leather belt & brass buckle
+            t.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(leather_mat.clone()),
+                Transform::from_xyz(0.0, -0.34, 0.0).with_scale(Vec3::new(1.06, 0.16, 1.08)),
+            ));
+            t.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(brass_mat.clone()),
+                Transform::from_xyz(0.0, -0.34, 0.56).with_scale(Vec3::new(0.22, 0.20, 0.12)),
+            ));
+            match appearance.accessory {
+                NpcAccessory::Apron => {
+                    t.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(collar_mat.clone()),
+                        Transform::from_xyz(0.0, -0.22, 0.54).with_scale(Vec3::new(0.70, 0.72, 0.10)),
+                    ));
+                }
+                NpcAccessory::Cloak => {
+                    let cloak_col = [
+                        (appearance.tunic_tint[0] * 0.72).max(0.10),
+                        (appearance.tunic_tint[1] * 0.72).max(0.10),
+                        (appearance.tunic_tint[2] * 0.72).max(0.10),
+                    ];
+                    let cloak_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Plain,
+                        cloak_col,
+                    );
+                    t.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(cloak_mat),
+                        Transform::from_xyz(0.0, -0.10, -0.58)
+                            .with_rotation(Quat::from_rotation_x(0.12))
+                            .with_scale(Vec3::new(0.96, 1.18, 0.14)),
+                    ));
+                }
+                NpcAccessory::Satchel => {
+                    t.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(leather_mat.clone()),
+                        Transform::from_xyz(-0.56, -0.38, 0.10).with_scale(Vec3::new(0.26, 0.42, 0.54)),
+                    ));
+                }
+                _ => {}
             }
         })
         .id();
 
-    // Left & Right Leg joints at hip (y = 0.22)
+    // Styled Head: Skin + Eyes + Hair Style + Profession Hat/Helm
+    let head = commands
+        .spawn((
+            Mesh3d(bank.sphere.clone()),
+            MeshMaterial3d(skin_mat.clone()),
+            Transform::from_xyz(0.0, 0.55, 0.0).with_scale(Vec3::splat(0.155)),
+        ))
+        .with_children(|h| {
+            // Subtle expressive eyes on +Z front face
+            for ex in [-0.18_f32, 0.18] {
+                h.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(eye_mat.clone()),
+                    Transform::from_xyz(ex, 0.06, 0.46).with_scale(Vec3::splat(0.12)),
+                ));
+            }
+            // Hair cap + style details
+            h.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(hair_mat.clone()),
+                Transform::from_xyz(0.0, 0.14, -0.06).with_scale(Vec3::new(1.04, 0.88, 1.02)),
+            ));
+            match appearance.hair_style {
+                HairStyle::ShortCrop => {}
+                HairStyle::ShoulderLocks => {
+                    h.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(hair_mat.clone()),
+                        Transform::from_xyz(0.0, -0.18, -0.32).with_scale(Vec3::new(0.95, 0.72, 0.42)),
+                    ));
+                }
+                HairStyle::TopBun => {
+                    h.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(hair_mat.clone()),
+                        Transform::from_xyz(0.0, 0.42, -0.36).with_scale(Vec3::splat(0.42)),
+                    ));
+                }
+                HairStyle::Bearded => {
+                    h.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(hair_mat.clone()),
+                        Transform::from_xyz(0.0, -0.30, 0.30).with_scale(Vec3::new(0.56, 0.44, 0.36)),
+                    ));
+                }
+                HairStyle::Braided => {
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(hair_mat.clone()),
+                        Transform::from_xyz(0.0, -0.26, -0.46)
+                            .with_rotation(Quat::from_rotation_x(-0.22))
+                            .with_scale(Vec3::new(0.28, 0.65, 0.28)),
+                    ));
+                }
+            }
+
+            // Profession Hat / Helm
+            match appearance.hat_style {
+                HatStyle::None => {}
+                HatStyle::StrawBrim => {
+                    let straw_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Plain,
+                        [0.86, 0.74, 0.42],
+                    );
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(straw_mat.clone()),
+                        Transform::from_xyz(0.0, 0.36, 0.0).with_scale(Vec3::new(1.72, 0.14, 1.72)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(straw_mat),
+                        Transform::from_xyz(0.0, 0.54, 0.0).with_scale(Vec3::new(1.04, 0.34, 1.04)),
+                    ));
+                }
+                HatStyle::WoolCap => {
+                    let cap_col = [
+                        (appearance.tunic_tint[0] * 0.85 + 0.10).min(0.95),
+                        (appearance.tunic_tint[1] * 0.78 + 0.06).min(0.95),
+                        (appearance.tunic_tint[2] * 0.78 + 0.06).min(0.95),
+                    ];
+                    let cap_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Plain,
+                        cap_col,
+                    );
+                    h.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(cap_mat),
+                        Transform::from_xyz(0.06, 0.42, -0.02)
+                            .with_rotation(Quat::from_rotation_z(-0.18))
+                            .with_scale(Vec3::new(1.18, 0.48, 1.16)),
+                    ));
+                }
+                HatStyle::WoodsmanHood => {
+                    let hood_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Plain,
+                        [0.24, 0.38, 0.20],
+                    );
+                    h.spawn((
+                        Mesh3d(bank.cone.clone()),
+                        MeshMaterial3d(hood_mat),
+                        Transform::from_xyz(0.0, 0.52, -0.10)
+                            .with_rotation(Quat::from_rotation_x(-0.22))
+                            .with_scale(Vec3::new(1.24, 0.68, 1.30)),
+                    ));
+                }
+                HatStyle::WorkCap => {
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(leather_mat.clone()),
+                        Transform::from_xyz(0.0, 0.40, 0.0).with_scale(Vec3::new(1.16, 0.32, 1.18)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(brass_mat.clone()),
+                        Transform::from_xyz(0.0, 0.44, 0.56).with_scale(Vec3::new(0.26, 0.20, 0.14)),
+                    ));
+                }
+                HatStyle::FeatheredCap => {
+                    let feather_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Plain,
+                        [0.90, 0.24, 0.20],
+                    );
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(leather_mat.clone()),
+                        Transform::from_xyz(0.0, 0.38, 0.0).with_scale(Vec3::new(1.56, 0.14, 1.56)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(leather_mat.clone()),
+                        Transform::from_xyz(0.0, 0.52, 0.0).with_scale(Vec3::new(1.02, 0.30, 1.02)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(feather_mat),
+                        Transform::from_xyz(0.45, 0.72, -0.12)
+                            .with_rotation(Quat::from_euler(EulerRot::XYZ, -0.35, 0.0, -0.45))
+                            .with_scale(Vec3::new(0.14, 0.68, 0.10)),
+                    ));
+                }
+                HatStyle::KettleHelm => {
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(steel_mat.clone()),
+                        Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(1.56, 0.12, 1.56)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(steel_mat.clone()),
+                        Transform::from_xyz(0.0, 0.40, 0.0).with_scale(Vec3::new(1.10, 0.78, 1.10)),
+                    ));
+                }
+                HatStyle::CorsairBandana => {
+                    let band_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Plain,
+                        [0.68, 0.16, 0.18],
+                    );
+                    h.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(band_mat.clone()),
+                        Transform::from_xyz(0.0, 0.32, -0.04).with_scale(Vec3::new(1.10, 0.68, 1.10)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(band_mat),
+                        Transform::from_xyz(0.20, 0.24, -0.58)
+                            .with_rotation(Quat::from_rotation_y(0.35))
+                            .with_scale(Vec3::new(0.18, 0.14, 0.45)),
+                    ));
+                }
+            }
+        })
+        .id();
+
+    // Left & Right Leg joints at hip (y = 0.22) with leather boots
     let left_leg = commands
         .spawn((Transform::from_xyz(-0.055, 0.22, 0.0), Visibility::default()))
         .with_children(|j| {
             j.spawn((
                 Mesh3d(bank.cube.clone()),
                 MeshMaterial3d(pants_mat.clone()),
-                Transform::from_xyz(0.0, -0.11, 0.0).with_scale(Vec3::new(0.075, 0.22, 0.085)),
+                Transform::from_xyz(0.0, -0.075, 0.0).with_scale(Vec3::new(0.076, 0.15, 0.086)),
+            ));
+            j.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(boot_mat.clone()),
+                Transform::from_xyz(0.0, -0.18, 0.015).with_scale(Vec3::new(0.084, 0.08, 0.115)),
             ));
         })
         .id();
@@ -262,28 +585,64 @@ fn spawn_articulated_person(
             j.spawn((
                 Mesh3d(bank.cube.clone()),
                 MeshMaterial3d(pants_mat),
-                Transform::from_xyz(0.0, -0.11, 0.0).with_scale(Vec3::new(0.075, 0.22, 0.085)),
+                Transform::from_xyz(0.0, -0.075, 0.0).with_scale(Vec3::new(0.076, 0.15, 0.086)),
+            ));
+            j.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(boot_mat),
+                Transform::from_xyz(0.0, -0.18, 0.015).with_scale(Vec3::new(0.084, 0.08, 0.115)),
             ));
         })
         .id();
 
-    // Left & Right Arm joints at shoulder (y = 0.43)
+    // Left & Right Arm joints at shoulder (y = 0.43) with hands + profession tools/weapons
     let left_arm = commands
-        .spawn((Transform::from_xyz(-0.135, 0.43, 0.0), Visibility::default()))
+        .spawn((Transform::from_xyz(-0.14, 0.43, 0.0), Visibility::default()))
         .with_children(|j| {
             j.spawn((
                 Mesh3d(bank.cube.clone()),
                 MeshMaterial3d(tunic_mat.clone()),
-                Transform::from_xyz(0.0, -0.10, 0.0).with_scale(Vec3::new(0.065, 0.20, 0.07)),
+                Transform::from_xyz(0.0, -0.09, 0.0).with_scale(Vec3::new(0.068, 0.18, 0.072)),
             ));
-            if has_shield {
-                j.spawn((
-                    Mesh3d(bank.cylinder.clone()),
-                    MeshMaterial3d(wood_mat.clone()),
-                    Transform::from_xyz(-0.04, -0.14, 0.04)
-                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
-                        .with_scale(Vec3::new(0.18, 0.04, 0.18)),
-                ));
+            j.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(skin_mat.clone()),
+                Transform::from_xyz(0.0, -0.20, 0.0).with_scale(Vec3::splat(0.058)),
+            ));
+            match appearance.accessory {
+                NpcAccessory::SwordAndShield => {
+                    j.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(wood_mat.clone()),
+                        Transform::from_xyz(-0.045, -0.14, 0.05)
+                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                            .with_scale(Vec3::new(0.20, 0.04, 0.20)),
+                    ));
+                    j.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(brass_mat.clone()),
+                        Transform::from_xyz(-0.068, -0.14, 0.05).with_scale(Vec3::splat(0.06)),
+                    ));
+                }
+                NpcAccessory::Cutlass => {
+                    j.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(leather_mat.clone()),
+                        Transform::from_xyz(-0.04, -0.14, 0.04)
+                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                            .with_scale(Vec3::new(0.15, 0.035, 0.15)),
+                    ));
+                }
+                NpcAccessory::Bow => {
+                    j.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(wood_mat.clone()),
+                        Transform::from_xyz(-0.02, -0.14, 0.08)
+                            .with_rotation(Quat::from_rotation_x(0.2))
+                            .with_scale(Vec3::new(0.03, 0.34, 0.03)),
+                    ));
+                }
+                _ => {}
             }
         })
         .id();
@@ -293,28 +652,77 @@ fn spawn_articulated_person(
     });
 
     let right_arm = commands
-        .spawn((Transform::from_xyz(0.135, 0.43, 0.0), Visibility::default()))
+        .spawn((Transform::from_xyz(0.14, 0.43, 0.0), Visibility::default()))
         .with_children(|j| {
             j.spawn((
                 Mesh3d(bank.cube.clone()),
                 MeshMaterial3d(tunic_mat),
-                Transform::from_xyz(0.0, -0.10, 0.0).with_scale(Vec3::new(0.065, 0.20, 0.07)),
+                Transform::from_xyz(0.0, -0.09, 0.0).with_scale(Vec3::new(0.068, 0.18, 0.072)),
             ));
-            if is_combat {
-                // Sword / crossbow barrel
-                j.spawn((
-                    Mesh3d(bank.cube.clone()),
-                    MeshMaterial3d(steel_mat),
-                    Transform::from_xyz(0.0, -0.18, 0.11)
-                        .with_rotation(Quat::from_rotation_x(0.3))
-                        .with_scale(Vec3::new(0.03, 0.03, 0.26)),
-                ));
+            j.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(skin_mat),
+                Transform::from_xyz(0.0, -0.20, 0.0).with_scale(Vec3::splat(0.058)),
+            ));
+            match appearance.accessory {
+                NpcAccessory::SwordAndShield | NpcAccessory::Cutlass => {
+                    j.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(steel_mat.clone()),
+                        Transform::from_xyz(0.0, -0.19, 0.13)
+                            .with_rotation(Quat::from_rotation_x(0.32))
+                            .with_scale(Vec3::new(0.028, 0.036, 0.28)),
+                    ));
+                }
+                NpcAccessory::Axe | NpcAccessory::Pickaxe => {
+                    j.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(wood_mat.clone()),
+                        Transform::from_xyz(0.0, -0.19, 0.10)
+                            .with_rotation(Quat::from_rotation_x(1.1))
+                            .with_scale(Vec3::new(0.024, 0.28, 0.024)),
+                    ));
+                    j.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(steel_mat.clone()),
+                        Transform::from_xyz(0.0, -0.14, 0.22)
+                            .with_scale(if appearance.accessory == NpcAccessory::Pickaxe {
+                                Vec3::new(0.16, 0.04, 0.05)
+                            } else {
+                                Vec3::new(0.04, 0.10, 0.09)
+                            }),
+                    ));
+                }
+                NpcAccessory::Hammer => {
+                    j.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(wood_mat.clone()),
+                        Transform::from_xyz(0.0, -0.19, 0.08)
+                            .with_rotation(Quat::from_rotation_x(1.1))
+                            .with_scale(Vec3::new(0.026, 0.22, 0.026)),
+                    ));
+                    j.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(steel_mat.clone()),
+                        Transform::from_xyz(0.0, -0.15, 0.17).with_scale(Vec3::new(0.09, 0.07, 0.07)),
+                    ));
+                }
+                NpcAccessory::FishingRod => {
+                    j.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(wood_mat),
+                        Transform::from_xyz(0.0, -0.10, 0.20)
+                            .with_rotation(Quat::from_rotation_x(1.05))
+                            .with_scale(Vec3::new(0.018, 0.46, 0.018)),
+                    ));
+                }
+                _ => {}
             }
             if let Some(cm) = crate_mat {
                 j.spawn((
                     Mesh3d(bank.cube.clone()),
                     MeshMaterial3d(cm),
-                    Transform::from_xyz(-0.12, -0.14, 0.14).with_scale(Vec3::splat(0.16)),
+                    Transform::from_xyz(-0.14, -0.14, 0.15).with_scale(Vec3::splat(0.16)),
                 ));
             }
         })
@@ -351,7 +759,7 @@ pub fn sync_entities_and_fx(
     mut transforms: Query<&mut Transform, Without<SmokePuff>>,
     mut char_rigs: Query<(Entity, &mut CharacterRig)>,
     mut veh_rigs: Query<(Entity, &mut VehicleRig)>,
-    mut smoke_q: Query<(Entity, &mut Transform, &mut SmokePuff)>,
+    mut smoke_q: Query<(Entity, &mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut SmokePuff)>,
     mut gizmos: Gizmos,
     time: Res<Time>,
 ) {
@@ -816,17 +1224,17 @@ pub fn sync_entities_and_fx(
         }
     }
 
-    // 1b. Chimney smoke puffs on active forges, kilns & houses
+    // 1b. Soft billowing smoke on chimneys, active forges/kilns, campfires & alpine mountain peaks
+    vis_map.ensure_smoke_mats(&mut materials);
     vis_map.smoke_timer += dt;
-    if vis_map.smoke_timer >= 0.45 && !game.sim.paused {
+    vis_map.mountain_smoke_timer += dt;
+    let active_smoke_count = smoke_q.iter().count();
+
+    if vis_map.smoke_timer >= 0.36 && !game.sim.paused && active_smoke_count < 160 {
         vis_map.smoke_timer = 0.0;
-        let smoke_mat = get_or_make_pbr_mat(
-            &mut vis_map.mat_cache,
-            &mut materials,
-            &tex,
-            MatKind::Plain,
-            [0.86, 0.86, 0.88],
-        );
+        let light_mat = vis_map.smoke_light_mats[0].clone();
+        let dark_mat = vis_map.smoke_dark_mats[0].clone();
+
         for b in &game.sim.buildings {
             if b.paused {
                 continue;
@@ -834,34 +1242,186 @@ pub fn sync_entities_and_fx(
             let Some(def) = game.sim.registry.buildings.get(&b.def_id) else {
                 continue;
             };
-            if matches!(
-                def.archetype.as_str(),
-                "forge" | "kiln" | "house" | "tavern"
-            ) {
-                let (cx, cz) = b.center();
-                let t = game.sim.map.get(b.tile_x, b.tile_y);
-                let base_y = tile_surface_y(t.terrain, t.elevation) + 1.65;
+            let is_industry = matches!(def.archetype.as_str(), "forge" | "kiln" | "workshop");
+            let is_hearth = matches!(def.archetype.as_str(), "house" | "tavern" | "academy");
+            if !is_industry && !is_hearth {
+                continue;
+            }
+
+            let active_craft = b.work_progress > 0.01;
+            // Idle workshops only emit an occasional faint wisp; active forges/kilns billow thickly
+            if is_industry && !active_craft && ((elapsed * 10.0) as u32 + b.id) % 3 != 0 {
+                continue;
+            }
+
+            let (cx, cz) = b.center();
+            let t = game.sim.map.get(b.tile_x, b.tile_y);
+            let ground_y = tile_surface_y(t.terrain, t.elevation);
+            let chimney_y = if def.model.is_some() {
+                ground_y + 2.20
+            } else if matches!(def.archetype.as_str(), "forge" | "kiln") {
+                ground_y + 1.95
+            } else {
+                ground_y + 1.65
+            };
+            let is_dark = is_industry && active_craft;
+            let seed = b.id as f32 * 1.7 + elapsed;
+            let jitter_x = (seed * 3.1).sin() * 0.08;
+            let jitter_z = (seed * 2.7).cos() * 0.08;
+
+            commands.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(if is_dark {
+                    dark_mat.clone()
+                } else {
+                    light_mat.clone()
+                }),
+                Transform::from_xyz(cx + 0.24 + jitter_x, chimney_y, cz - 0.14 + jitter_z)
+                    .with_scale(Vec3::splat(if is_dark { 0.24 } else { 0.17 })),
+                NotShadowCaster,
+                SmokePuff {
+                    vel: Vec3::new(0.22, if is_dark { 0.85 } else { 0.62 }, -0.09),
+                    age: 0.0,
+                    lifetime: if is_dark { 2.4 } else { 2.0 },
+                    start_scale: if is_dark { 0.22 } else { 0.16 },
+                    end_scale: if is_dark { 0.72 } else { 0.48 },
+                    seed,
+                    is_dark,
+                },
+            ));
+        }
+    }
+
+    // Alpine summit mist & Island 3 volcanic smoke plume
+    if vis_map.mountain_smoke_timer >= 0.55 && !game.sim.paused && active_smoke_count < 160 {
+        vis_map.mountain_smoke_timer = 0.0;
+        let light_mat = vis_map.smoke_light_mats[0].clone();
+        let dark_mat = vis_map.smoke_dark_mats[0].clone();
+
+        // Find tallest explored mountain on Island 3 for volcanic smoke
+        let island3_volcano = game
+            .sim
+            .map
+            .tiles
+            .iter()
+            .filter(|t| t.explored && t.island_id == 3 && t.terrain == TerrainKind::Mountain)
+            .max_by(|a, b| a.elevation.total_cmp(&b.elevation))
+            .map(|t| (t.x, t.y));
+
+        // Tall explored summits emit drifting alpine mist; Island 3's main peak emits volcanic plume
+        for tile in &game.sim.map.tiles {
+            if !tile.explored || tile.terrain != TerrainKind::Mountain {
+                continue;
+            }
+            let is_summit = (tile.x * 3 + tile.y * 5) % 3 == 0 || tile.elevation > 0.72;
+            if !is_summit {
+                continue;
+            }
+            let is_volcano = island3_volcano == Some((tile.x, tile.y));
+            if !is_volcano && ((tile.x as u32 * 13 + tile.y as u32 * 7 + (elapsed * 2.0) as u32) % 4 != 0) {
+                continue;
+            }
+
+            let hash = (tile.x as usize * 37) ^ (tile.y as usize * 73);
+            let peak_h = 1.85 + tile.elevation * 1.15 + ((hash % 4) as f32) * 0.18;
+            let base_y = tile_surface_y(tile.terrain, tile.elevation) - 0.38;
+            let tip_y = base_y + peak_h * 0.96;
+            let seed = (tile.x as f32) * 2.1 + (tile.y as f32) * 3.7 + elapsed;
+
+            if is_volcano {
                 commands.spawn((
                     Mesh3d(bank.sphere.clone()),
-                    MeshMaterial3d(smoke_mat.clone()),
-                    Transform::from_xyz(cx + 0.25, base_y, cz - 0.15).with_scale(Vec3::splat(0.16)),
+                    MeshMaterial3d(dark_mat.clone()),
+                    Transform::from_xyz(
+                        tile.x as f32 + 0.5 + (seed * 1.7).sin() * 0.15,
+                        tip_y,
+                        tile.y as f32 + 0.5 + (seed * 2.3).cos() * 0.15,
+                    )
+                    .with_scale(Vec3::splat(0.42)),
+                    NotShadowCaster,
                     SmokePuff {
-                        vel: Vec3::new(0.14, 0.65, -0.06),
+                        vel: Vec3::new(0.40, 1.05, -0.18),
                         age: 0.0,
-                        lifetime: 1.8,
+                        lifetime: 3.4,
+                        start_scale: 0.42,
+                        end_scale: 1.55,
+                        seed,
+                        is_dark: true,
+                    },
+                ));
+            } else {
+                commands.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(light_mat.clone()),
+                    Transform::from_xyz(
+                        tile.x as f32 + 0.5 + (seed * 1.3).sin() * 0.45,
+                        tip_y - 0.25,
+                        tile.y as f32 + 0.5 + (seed * 1.9).cos() * 0.45,
+                    )
+                    .with_scale(Vec3::new(0.65, 0.28, 0.55)),
+                    NotShadowCaster,
+                    SmokePuff {
+                        vel: Vec3::new(0.45, 0.18, -0.12),
+                        age: 0.0,
+                        lifetime: 3.2,
+                        start_scale: 0.55,
+                        end_scale: 1.35,
+                        seed,
+                        is_dark: false,
                     },
                 ));
             }
         }
+
+        // Subtle campfire smoke at explored Corsair Raider camp
+        let (rcx, rcy) = game.sim.map.raider_camp_tile;
+        let rt = game.sim.map.get(rcx, rcy);
+        if rt.explored {
+            let ry = tile_surface_y(rt.terrain, rt.elevation) + 0.35;
+            commands.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(light_mat),
+                Transform::from_xyz(rcx as f32 + 0.8, ry, rcy as f32 + 0.3)
+                    .with_scale(Vec3::splat(0.18)),
+                NotShadowCaster,
+                SmokePuff {
+                    vel: Vec3::new(0.20, 0.65, -0.08),
+                    age: 0.0,
+                    lifetime: 2.2,
+                    start_scale: 0.18,
+                    end_scale: 0.58,
+                    seed: elapsed,
+                    is_dark: false,
+                },
+            ));
+        }
     }
-    for (ent, mut tf, mut puff) in &mut smoke_q {
+
+    for (ent, mut tf, mut mat_h, mut puff) in &mut smoke_q {
         puff.age += dt;
         if puff.age >= puff.lifetime {
             commands.entity(ent).despawn();
         } else {
-            tf.translation += puff.vel * dt;
-            let k = 0.16 + (puff.age / puff.lifetime) * 0.28;
-            tf.scale = Vec3::splat(k);
+            let t = (puff.age / puff.lifetime).clamp(0.0, 1.0);
+            let swirl_x = (t * 4.5 + puff.seed).sin() * 0.14;
+            let swirl_z = (t * 3.8 + puff.seed).cos() * 0.10;
+            tf.translation += (puff.vel + Vec3::new(swirl_x, 0.0, swirl_z)) * dt;
+            let k = puff.start_scale + (puff.end_scale - puff.start_scale) * t.sqrt();
+            if !puff.is_dark && puff.start_scale > 0.45 {
+                // Wide wispy alpine mist around snowy summits
+                tf.scale = Vec3::new(k * 1.45, k * 0.48, k * 1.15);
+            } else {
+                tf.scale = Vec3::splat(k);
+            }
+            let stage = ((t * 4.0).floor() as usize).min(3);
+            let target_mat = if puff.is_dark {
+                &vis_map.smoke_dark_mats[stage]
+            } else {
+                &vis_map.smoke_light_mats[stage]
+            };
+            if mat_h.0 != *target_mat {
+                mat_h.0 = target_mat.clone();
+            }
         }
     }
 
@@ -997,20 +1557,24 @@ pub fn sync_entities_and_fx(
                         })
                         .id()
                 }
-                ActorKind::Harvester | ActorKind::Shopper => spawn_articulated_person(
-                    &mut commands,
-                    &bank,
-                    &mut vis_map,
-                    &mut materials,
-                    &tex,
-                    Vec3::new(a.x, y, a.y),
-                    a.color,
-                    0.95,
-                    carried_rgb,
-                        a.kind == ActorKind::Harvester,
-                        false,
-                        false,
-                    ),
+                ActorKind::Harvester | ActorKind::Shopper => {
+                    let app = a
+                        .profile
+                        .as_ref()
+                        .map(|p| p.appearance.clone())
+                        .unwrap_or_else(|| fallback_appearance(a.color, false, false));
+                    spawn_articulated_person(
+                        &mut commands,
+                        &bank,
+                        &mut vis_map,
+                        &mut materials,
+                        &tex,
+                        Vec3::new(a.x, y, a.y),
+                        &app,
+                        0.96,
+                        carried_rgb,
+                    )
+                }
                 }
             };
             vis_map.actors.insert(a.id, (ent, carrying));
@@ -1026,6 +1590,13 @@ pub fn sync_entities_and_fx(
             }
             if let Ok((_, mut rig)) = char_rigs.get_mut(*ent) {
                 rig.is_working = matches!(a.task, ActorTask::HarvesterWorking { .. });
+            }
+            if ui.selected_actor_id == Some(a.id) {
+                let iso = Isometry3d::new(
+                    Vec3::new(a.x, y + 0.06, a.y),
+                    Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                );
+                gizmos.circle(iso, 0.36, Color::srgb(0.98, 0.84, 0.28));
             }
         }
     }
@@ -1138,6 +1709,11 @@ pub fn sync_entities_and_fx(
                 let is_combat = u.attack_damage >= 8 || u.faction == UnitFaction::Raider;
                 let has_shield = u.profession_id == "militiaman" || u.faction == UnitFaction::Raider;
                 let scale = if u.profession_id == "scout" { 1.12 } else { 1.02 };
+                let app = u
+                    .profile
+                    .as_ref()
+                    .map(|p| p.appearance.clone())
+                    .unwrap_or_else(|| fallback_appearance(u.color, is_combat, has_shield));
                 spawn_articulated_person(
                     &mut commands,
                     &bank,
@@ -1145,12 +1721,9 @@ pub fn sync_entities_and_fx(
                     &mut materials,
                     &tex,
                     Vec3::new(u.x, y, u.y),
-                    u.color,
+                    &app,
                     scale,
                     None,
-                    is_combat,
-                    has_shield,
-                    is_combat,
                 )
             };
             vis_map.units.insert(u.id, ent);

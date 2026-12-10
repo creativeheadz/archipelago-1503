@@ -1,5 +1,6 @@
 use crate::autosave::{AutosaveState, latest_save_path, manual_save_path, spawn_background_save};
 use crate::entity_render::EntityVisualMap;
+use crate::npc_mind::NpcMindManager;
 use crate::sound::{SoundEffect, SoundSystem};
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
 use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_anno_theme, oak_frame};
@@ -11,8 +12,8 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{
-    BuildingCategory, BuildingDef, ContentRegistry, PlacementResult, ResourceCategory, SimCommand,
-    Simulation, TerrainKind, UnitFaction,
+    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, NpcProfile, PlacementResult,
+    ResourceCategory, SimCommand, Simulation, TerrainKind, UnitFaction,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -29,6 +30,7 @@ pub fn draw_hud(
     mut autosave: ResMut<AutosaveState>,
     mut sound: ResMut<SoundSystem>,
     mut icons: ResMut<UiIconBank>,
+    mut npc_mind: ResMut<NpcMindManager>,
     mut app_exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -222,6 +224,18 @@ pub fn draw_hud(
                         if ui.button("Techs").clicked() {
                             ui_state.show_tech_panel = !ui_state.show_tech_panel;
                         }
+                        let npc_col = if npc_mind.config.enabled {
+                            egui::Color32::from_rgb(152, 232, 168)
+                        } else {
+                            PARCHMENT
+                        };
+                        if ui
+                            .button(egui::RichText::new("NPCs").color(npc_col))
+                            .on_hover_text("Inspect NPC Micro Character JSONs & optional Mini-LLM partial freewill")
+                            .clicked()
+                        {
+                            ui_state.show_npc_panel = !ui_state.show_npc_panel;
+                        }
                         if ui
                             .button(egui::RichText::new("Packs").color(egui::Color32::from_rgb(138, 214, 248)))
                             .clicked()
@@ -264,13 +278,25 @@ pub fn draw_hud(
 
     // Status Banner
     if let Some((msg, _)) = &ui_state.status_banner {
+        let max_banner_w = (full_width - 80.0).clamp(260.0, 760.0);
         egui::Area::new(egui::Id::new("status_banner"))
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 50.0])
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 54.0])
+            .interactable(false)
+            .order(egui::Order::Foreground)
             .show(ctx, |ui| {
+                let galley = egui::WidgetText::from(
+                    egui::RichText::new(msg).size(14.0).color(BRASS_BRIGHT),
+                )
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Wrap),
+                    max_banner_w,
+                    egui::TextStyle::Body,
+                );
                 oak_frame()
                     .inner_margin(egui::Margin::symmetric(16, 7))
                     .show(ui, |ui| {
-                        ui.label(egui::RichText::new(msg).size(14.0).color(BRASS_BRIGHT));
+                        ui.add(egui::Label::new(galley).selectable(false));
                     });
             });
     }
@@ -290,16 +316,30 @@ pub fn draw_hud(
             }
         };
         if let Some(err) = msg {
+            let max_hint_w = (full_width - 80.0).clamp(240.0, 560.0);
             egui::Area::new(egui::Id::new("place_hint"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -310.0])
+                .interactable(false)
+                .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
+                    let galley = egui::WidgetText::from(
+                        egui::RichText::new(err)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    )
+                    .into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Wrap),
+                        max_hint_w,
+                        egui::TextStyle::Body,
+                    );
                     egui::Frame::new()
                         .fill(egui::Color32::from_rgba_unmultiplied(115, 28, 22, 232))
                         .stroke(egui::Stroke::new(1.2, egui::Color32::from_rgb(230, 120, 100)))
                         .corner_radius(4.0)
                         .inner_margin(egui::Margin::symmetric(12, 5))
                         .show(ui, |ui| {
-                            ui.label(egui::RichText::new(err).strong().color(egui::Color32::WHITE));
+                            ui.add(egui::Label::new(galley).selectable(false));
                         });
                 });
         }
@@ -409,7 +449,20 @@ pub fn draw_hud(
                         );
                         for uid in ui_state.selected_unit_ids.iter().take(4) {
                             if let Some(u) = game.sim.units.iter().find(|u| u.id == *uid) {
-                                ui.label(format!("• {} (HP {}/{})", u.name, u.hp, u.max_hp));
+                                let label = if let Some(prof) = &u.profile {
+                                    format!("• {} — {} (HP {}/{})", prof.name, u.name, u.hp, u.max_hp)
+                                } else {
+                                    format!("• {} (HP {}/{})", u.name, u.hp, u.max_hp)
+                                };
+                                ui.label(label);
+                            }
+                        }
+                        if count == 1 {
+                            let uid = *ui_state.selected_unit_ids.iter().next().unwrap();
+                            if let Some(u) = game.sim.units.iter().find(|u| u.id == uid).cloned() {
+                                if let Some(prof) = &u.profile {
+                                    draw_npc_profile_card(ui, &game.sim, &mut npc_mind, true, u.id, prof);
+                                }
                             }
                         }
                         ui.separator();
@@ -420,6 +473,14 @@ pub fn draw_hud(
                             .small()
                             .color(PARCHMENT_DIM),
                         );
+                    } else if let Some(aid) = ui_state.selected_actor_id {
+                        if let Some(a) = game.sim.actors.iter().find(|a| a.id == aid).cloned() {
+                            if let Some(prof) = &a.profile {
+                                draw_npc_profile_card(ui, &game.sim, &mut npc_mind, false, a.id, prof);
+                            }
+                        } else {
+                            ui_state.selected_actor_id = None;
+                        }
                     } else if let Some(bid) = ui_state.selected_building_id {
                         if let Some(b) = game.sim.buildings.iter().find(|b| b.id == bid).cloned() {
                             if let Some(def) = game.sim.registry.buildings.get(&b.def_id).cloned() {
@@ -616,7 +677,7 @@ pub fn draw_hud(
                         );
                         ui.label(
                             egui::RichText::new(
-                                "WASD: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units | Esc: Menu\nStart with Marketplace, Houses & Woodcutter!",
+                                "WASD / Space+Drag: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units | Esc: Menu\nStart with Marketplace, Houses & Woodcutter!",
                             )
                             .small()
                             .color(PARCHMENT_DIM),
@@ -1358,7 +1419,17 @@ pub fn draw_hud(
     // 10. COASTAL CONTOR TRADE WINDOW
     draw_trade_window(ctx, &mut game, &mut ui_state, &icons, &sound);
 
+    // 11. NPC MINDS & MINI-LLM FREEWILL WINDOW
+    draw_npc_minds_window(ctx, &game, &mut ui_state, &mut rig, &mut npc_mind, &sound);
+
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
+    if !ui_state.pointer_over_ui {
+        if ui_state.space_pan_active {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if ctx.input(|i| i.key_down(egui::Key::Space)) {
+            ctx.set_cursor_icon(egui::CursorIcon::Grab);
+        }
+    }
     Ok(())
 }
 
@@ -2039,6 +2110,226 @@ fn try_trade_resource(
         Ok(()) => sound.play(SoundEffect::CoinChime),
         Err(err) => ui_state.status_banner = Some((err, 3.0)),
     }
+}
+
+fn draw_npc_profile_card(
+    ui: &mut egui::Ui,
+    sim: &Simulation,
+    npc_mind: &mut NpcMindManager,
+    is_unit: bool,
+    entity_id: u32,
+    prof: &NpcProfile,
+) {
+    ui.separator();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            egui::RichText::new(&prof.name)
+                .size(14.5)
+                .strong()
+                .color(BRASS_BRIGHT),
+        );
+        ui.label(
+            egui::RichText::new(format!("({})", prof.role_title))
+                .small()
+                .color(PARCHMENT_DIM),
+        );
+    });
+    ui.label(
+        egui::RichText::new(format!(
+            "Traits: {} | Mood: {} | {}",
+            prof.traits.join(", "),
+            prof.mood,
+            if prof.llm_driven { "Mini-LLM" } else { "Micro-Mind" }
+        ))
+        .small()
+        .color(PARCHMENT_DIM),
+    );
+    ui.label(
+        egui::RichText::new(format!("Freewill: {}", prof.intent.label()))
+            .small()
+            .color(egui::Color32::from_rgb(138, 224, 165)),
+    );
+    ui.add(
+        egui::ProgressBar::new(prof.energy.clamp(0.0, 1.0))
+            .text(format!("Energy: {:.0}%", prof.energy * 100.0)),
+    );
+    ui.label(
+        egui::RichText::new(format!("\"{}\"", prof.thought))
+            .small()
+            .italics()
+            .color(PARCHMENT),
+    );
+    if npc_mind.config.enabled {
+        if ui
+            .add_enabled(!npc_mind.in_flight, egui::Button::new("Ask Mini-LLM Now"))
+            .clicked()
+        {
+            npc_mind.request_npc_thought(sim, is_unit, entity_id);
+        }
+    }
+    ui.collapsing("Micro Character JSON", |ui| {
+        if let Ok(pretty) = serde_json::to_string_pretty(prof) {
+            ui.label(
+                egui::RichText::new(pretty)
+                    .monospace()
+                    .size(10.5)
+                    .color(PARCHMENT_DIM),
+            );
+        }
+    });
+}
+
+fn draw_npc_minds_window(
+    ctx: &egui::Context,
+    game: &GameSim,
+    ui_state: &mut UiState,
+    rig: &mut CameraRig,
+    npc_mind: &mut NpcMindManager,
+    sound: &SoundSystem,
+) {
+    if !ui_state.show_npc_panel {
+        return;
+    }
+    let mut open = ui_state.show_npc_panel;
+    egui::Window::new("NPC Minds — Styled Characters & Mini-LLM Freewill")
+        .open(&mut open)
+        .default_width(580.0)
+        .max_height(560.0)
+        .show(ctx, |ui| {
+            ui.checkbox(
+                &mut npc_mind.config.enabled,
+                "Enable async Mini-LLM partial freewill (optional OpenAI/Ollama endpoint)",
+            );
+            ui.horizontal(|ui| {
+                ui.label("Preset:");
+                if ui.small_button("Local Ollama (:11434)").clicked() {
+                    npc_mind.config.endpoint_url =
+                        "http://127.0.0.1:11434/v1/chat/completions".into();
+                    npc_mind.config.model = "gemma3:4b".into();
+                }
+                if ui.small_button("Ollama Qwen 7B").clicked() {
+                    npc_mind.config.endpoint_url =
+                        "http://127.0.0.1:11434/v1/chat/completions".into();
+                    npc_mind.config.model = "qwen2.5:7b-instruct-q4_K_M".into();
+                }
+                if ui.small_button("Zeus llama.cpp (:8090)").clicked() {
+                    npc_mind.config.endpoint_url =
+                        "http://192.168.1.246:8090/v1/chat/completions".into();
+                    npc_mind.config.model = "gemma-4-12b".into();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Endpoint:");
+                ui.text_edit_singleline(&mut npc_mind.config.endpoint_url);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Model:");
+                ui.text_edit_singleline(&mut npc_mind.config.model);
+                ui.label("Every (s):");
+                ui.add(egui::DragValue::new(&mut npc_mind.config.interval_secs).range(2.0..=30.0));
+            });
+            ui.horizontal(|ui| {
+                ui.label("API Key (opt):");
+                ui.add(egui::TextEdit::singleline(&mut npc_mind.config.api_key).password(true));
+            });
+            ui.label(
+                egui::RichText::new(&npc_mind.last_status)
+                    .small()
+                    .color(BRASS_BRIGHT),
+            );
+            if let Some(err) = &npc_mind.last_error {
+                ui.label(
+                    egui::RichText::new(err)
+                        .small()
+                        .color(egui::Color32::from_rgb(245, 130, 115)),
+                );
+            }
+            ui.separator();
+            ui.label(
+                egui::RichText::new(
+                    "Click any townsperson below to center camera and inspect their Micro Character JSON:",
+                )
+                .small()
+                .color(PARCHMENT_DIM),
+            );
+
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    for a in &game.sim.actors {
+                        if a.kind == ActorKind::MarketCart {
+                            continue;
+                        }
+                        let Some(prof) = &a.profile else {
+                            continue;
+                        };
+                        let is_sel = ui_state.selected_actor_id == Some(a.id);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .selectable_label(
+                                    is_sel,
+                                    format!("{} ({})", prof.name, prof.role_title),
+                                )
+                                .clicked()
+                            {
+                                sound.play(SoundEffect::UiClick);
+                                ui_state.selected_actor_id = Some(a.id);
+                                ui_state.selected_building_id = None;
+                                ui_state.selected_unit_ids.clear();
+                                rig.target_focus.x = a.x;
+                                rig.target_focus.z = a.y;
+                            }
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "[{} · {}] \"{}\"",
+                                    prof.mood,
+                                    prof.intent.label(),
+                                    prof.thought
+                                ))
+                                .small()
+                                .color(PARCHMENT_DIM),
+                            );
+                        });
+                    }
+                    for u in &game.sim.units {
+                        if u.is_ship || u.faction != UnitFaction::Player {
+                            continue;
+                        }
+                        let Some(prof) = &u.profile else {
+                            continue;
+                        };
+                        let is_sel = ui_state.selected_unit_ids.contains(&u.id);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .selectable_label(
+                                    is_sel,
+                                    format!("{} ({})", prof.name, prof.role_title),
+                                )
+                                .clicked()
+                            {
+                                sound.play(SoundEffect::UiClick);
+                                ui_state.selected_unit_ids.clear();
+                                ui_state.selected_unit_ids.insert(u.id);
+                                ui_state.selected_actor_id = None;
+                                ui_state.selected_building_id = None;
+                                rig.target_focus.x = u.x;
+                                rig.target_focus.z = u.y;
+                            }
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "[{} · {}] \"{}\"",
+                                    prof.mood,
+                                    prof.intent.label(),
+                                    prof.thought
+                                ))
+                                .small()
+                                .color(PARCHMENT_DIM),
+                            );
+                        });
+                    }
+                });
+        });
+    ui_state.show_npc_panel = open;
 }
 
 fn clear_visual_caches(
