@@ -2713,12 +2713,13 @@ dependencies = [
 
 [[package]]
 name = "game_client"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bevy",
  "bevy_egui",
  "flate2",
  "lewton",
+ "rmp3",
  "serde",
  "serde_json",
  "sim_core",
@@ -4515,6 +4516,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rmp3"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3d9fb2c89a819645c57007782fd4db5bfa1abe290e1df5f530a441dc21ab1ad"
+dependencies = [
+ "cc",
+ "libc",
+]
+
+[[package]]
 name = "ron"
 version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4739,7 +4750,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sim_core"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "rand 0.8.8",
  "serde",

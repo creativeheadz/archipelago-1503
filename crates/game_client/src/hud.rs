@@ -1,7 +1,7 @@
 use crate::autosave::{AutosaveState, latest_save_path, manual_save_path, spawn_background_save};
 use crate::entity_render::EntityVisualMap;
 use crate::npc_mind::NpcMindManager;
-use crate::sound::{SoundEffect, SoundSystem};
+use crate::sound::{MusicSource, SoundEffect, SoundSystem};
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
 use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_anno_theme, oak_frame};
 use crate::updater::{
@@ -143,6 +143,15 @@ pub fn draw_hud(
                             .color(PARCHMENT),
                         )
                         .on_hover_text(pop_tip);
+                        let (wdir, wkt) = game.sim.wind_compass_label();
+                        ui.label(
+                            egui::RichText::new(format!("Wind {} {}kt", wdir, wkt))
+                                .size(12.5)
+                                .color(egui::Color32::from_rgb(155, 215, 240)),
+                        )
+                        .on_hover_text(
+                            "Live Ocean Wind — ships sail up to 40% faster downwind and slower into headwinds; chimney smoke drifts with the breeze.",
+                        );
                         ui.separator();
 
                         // Illustrated Stockpile Badges (Click any resource icon to see required buildings!)
@@ -260,10 +269,30 @@ pub fn draw_hud(
                             ui_state.show_updater_modal = !ui_state.show_updater_modal;
                         }
 
-                        let snd_lbl = if sound.enabled { "SFX:On" } else { "SFX:Off" };
-                        if ui.button(snd_lbl).clicked() {
-                            sound.enabled = !sound.enabled;
-                            sound.sync_toggles();
+                        let snd_lbl = if sound.settings.master_muted {
+                            "Audio:Muted"
+                        } else if sound.settings.music_enabled
+                            && sound.settings.music_source.is_radio()
+                        {
+                            "Radio"
+                        } else {
+                            "Audio"
+                        };
+                        let snd_col = if sound.settings.master_muted {
+                            egui::Color32::from_rgb(235, 130, 120)
+                        } else if ui_state.show_audio_panel {
+                            BRASS_BRIGHT
+                        } else {
+                            PARCHMENT
+                        };
+                        if ui
+                            .button(egui::RichText::new(snd_lbl).strong().color(snd_col))
+                            .on_hover_text(
+                                "Open Soundscape & Old Forge Radio Mixer (independent Ocean, Music, SFX & Chime controls)",
+                            )
+                            .clicked()
+                        {
+                            ui_state.show_audio_panel = !ui_state.show_audio_panel;
                         }
 
                         if ui
@@ -993,6 +1022,15 @@ pub fn draw_hud(
                         let next = !game.sim.peaceful_mode;
                         let _ = game.sim.issue_command(SimCommand::SetPeacefulMode(next));
                     }
+                    let road_lbl = if game.sim.strict_roads {
+                        "Carts: Strict Dirt Roads ON (click for Off-Road)"
+                    } else {
+                        "Carts: Relaxed Off-Road (click for Strict Dirt Roads)"
+                    };
+                    if ui.button(road_lbl).clicked() {
+                        let next = !game.sim.strict_roads;
+                        let _ = game.sim.issue_command(SimCommand::SetStrictRoads(next));
+                    }
                     if ui.button("Spawn Test Corsair Raid").clicked() {
                         let _ = game.sim.issue_command(SimCommand::SpawnRaiderWave);
                         ui_state.show_game_menu = false;
@@ -1061,17 +1099,43 @@ pub fn draw_hud(
                     }
 
                     ui.separator();
-                    if ui
-                        .checkbox(&mut sound.enabled, "Enable Coastal Soundscape & SFX")
-                        .changed()
-                    {
-                        sound.sync_toggles();
+                    let mut audio_changed = false;
+                    audio_changed |= ui
+                        .checkbox(&mut sound.settings.ocean_enabled, "Coastal Ocean Ambience")
+                        .changed();
+                    audio_changed |= ui
+                        .checkbox(&mut sound.settings.music_enabled, "Music & Old Forge Radio")
+                        .changed();
+                    audio_changed |= ui
+                        .checkbox(
+                            &mut sound.settings.ui_build_sfx_enabled,
+                            "UI & Construction SFX",
+                        )
+                        .changed();
+                    audio_changed |= ui
+                        .checkbox(
+                            &mut sound.settings.market_chimes_enabled,
+                            "Market Stall Coin Chimes (throttled)",
+                        )
+                        .changed();
+                    audio_changed |= ui
+                        .checkbox(
+                            &mut sound.settings.alerts_sfx_enabled,
+                            "Milestones & Raid Alerts",
+                        )
+                        .changed();
+                    if audio_changed {
+                        sound.sync_and_save();
                     }
                     if ui
-                        .checkbox(&mut sound.music_enabled, "Enable Medieval Lute & Folk Music")
-                        .changed()
+                        .button(
+                            egui::RichText::new("Soundscape & Old Forge Radio Mixer...")
+                                .color(BRASS_BRIGHT),
+                        )
+                        .clicked()
                     {
-                        sound.sync_toggles();
+                        ui_state.show_audio_panel = true;
+                        ui_state.show_game_menu = false;
                     }
                     ui.checkbox(&mut autosave.enabled, "Autosave every 90s (3 rotating slots)");
                     if let Some(last) = &autosave.last_saved_label {
@@ -1488,6 +1552,9 @@ pub fn draw_hud(
 
     // 11. NPC MINDS & MINI-LLM FREEWILL WINDOW
     draw_npc_minds_window(ctx, &game, &mut ui_state, &mut rig, &mut npc_mind, &sound);
+
+    // 12. SOUNDSCAPE, CUSTOM MUSIC FOLDER & OLD FORGE RADIO MIXER WINDOW
+    draw_audio_mixer_window(ctx, &mut ui_state, &mut sound);
 
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
     if !ui_state.pointer_over_ui {
@@ -2397,6 +2464,343 @@ fn draw_npc_minds_window(
                 });
         });
     ui_state.show_npc_panel = open;
+}
+
+fn draw_audio_mixer_window(
+    ctx: &egui::Context,
+    ui_state: &mut UiState,
+    sound: &mut SoundSystem,
+) {
+    if !ui_state.show_audio_panel {
+        return;
+    }
+    let mut open = ui_state.show_audio_panel;
+    let mut changed = false;
+
+    egui::Window::new("Soundscape & Old Forge Radio")
+        .open(&mut open)
+        .default_width(470.0)
+        .resizable(true)
+        .frame(oak_frame())
+        .show(ctx, |ui| {
+            // Master Controls
+            ui.horizontal(|ui| {
+                changed |= ui
+                    .checkbox(&mut sound.settings.master_muted, "Mute All")
+                    .changed();
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Master Volume:").color(PARCHMENT));
+                changed |= ui
+                    .add(egui::Slider::new(&mut sound.settings.master_volume, 0.0..=1.0).show_value(false))
+                    .changed();
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{}%",
+                        (sound.settings.master_volume * 100.0).round() as i32
+                    ))
+                    .small()
+                    .color(PARCHMENT_DIM),
+                );
+            });
+
+            ui.separator();
+            ui.label(
+                egui::RichText::new("Independent Soundscape Channels")
+                    .strong()
+                    .color(BRASS_BRIGHT),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Each channel works independently — turn off ocean or SFX while keeping music/radio playing.",
+                )
+                .small()
+                .color(PARCHMENT_DIM),
+            );
+            ui.add_space(4.0);
+
+            egui::Grid::new("audio_channels_grid")
+                .num_columns(3)
+                .spacing([10.0, 6.0])
+                .show(ui, |ui| {
+                    // 1. Ocean Ambience
+                    changed |= ui
+                        .checkbox(&mut sound.settings.ocean_enabled, "Coastal Ocean Waves")
+                        .changed();
+                    changed |= ui
+                        .add_enabled(
+                            sound.settings.ocean_enabled,
+                            egui::Slider::new(&mut sound.settings.ocean_volume, 0.0..=1.0)
+                                .show_value(false),
+                        )
+                        .changed();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}%",
+                            (sound.settings.ocean_volume * 100.0).round() as i32
+                        ))
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.end_row();
+
+                    // 2. Music & Radio
+                    changed |= ui
+                        .checkbox(&mut sound.settings.music_enabled, "Music & Radio")
+                        .changed();
+                    changed |= ui
+                        .add_enabled(
+                            sound.settings.music_enabled,
+                            egui::Slider::new(&mut sound.settings.music_volume, 0.0..=1.0)
+                                .show_value(false),
+                        )
+                        .changed();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}%",
+                            (sound.settings.music_volume * 100.0).round() as i32
+                        ))
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.end_row();
+
+                    // 3. UI & Construction SFX
+                    changed |= ui
+                        .checkbox(
+                            &mut sound.settings.ui_build_sfx_enabled,
+                            "UI & Construction SFX",
+                        )
+                        .on_hover_text("Clicks, placing buildings, demolishing, and manual Contor trades")
+                        .changed();
+                    changed |= ui
+                        .add_enabled(
+                            sound.settings.ui_build_sfx_enabled,
+                            egui::Slider::new(&mut sound.settings.ui_build_sfx_volume, 0.0..=1.0)
+                                .show_value(false),
+                        )
+                        .changed();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}%",
+                            (sound.settings.ui_build_sfx_volume * 100.0).round() as i32
+                        ))
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.end_row();
+
+                    // 4. Market Stall Coin Chimes (default OFF, rate-limited)
+                    changed |= ui
+                        .checkbox(
+                            &mut sound.settings.market_chimes_enabled,
+                            "Market Stall Coin Chimes",
+                        )
+                        .on_hover_text(
+                            "Passive stall sale chimes (off by default; rate-limited to max 1 per 3.5s when enabled)",
+                        )
+                        .changed();
+                    changed |= ui
+                        .add_enabled(
+                            sound.settings.market_chimes_enabled,
+                            egui::Slider::new(&mut sound.settings.market_chimes_volume, 0.0..=1.0)
+                                .show_value(false),
+                        )
+                        .changed();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}%",
+                            (sound.settings.market_chimes_volume * 100.0).round() as i32
+                        ))
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.end_row();
+
+                    // 5. Milestones & Alerts
+                    changed |= ui
+                        .checkbox(
+                            &mut sound.settings.alerts_sfx_enabled,
+                            "Milestones & Raid Horns",
+                        )
+                        .on_hover_text("House tier upgrades, secret discoveries, and Corsair raids")
+                        .changed();
+                    changed |= ui
+                        .add_enabled(
+                            sound.settings.alerts_sfx_enabled,
+                            egui::Slider::new(&mut sound.settings.alerts_sfx_volume, 0.0..=1.0)
+                                .show_value(false),
+                        )
+                        .changed();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{}%",
+                            (sound.settings.alerts_sfx_volume * 100.0).round() as i32
+                        ))
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.end_row();
+                });
+
+            ui.separator();
+            ui.label(
+                egui::RichText::new("Music & Radio Source")
+                    .strong()
+                    .color(BRASS_BRIGHT),
+            );
+
+            let prev_source = sound.settings.music_source;
+            for src in [
+                MusicSource::BuiltInMedieval,
+                MusicSource::OldForgeRadioGlobal,
+                MusicSource::OldForgeRadioUk,
+                MusicSource::CustomFolder,
+                MusicSource::CustomRadioUrl,
+            ] {
+                if ui
+                    .radio_value(&mut sound.settings.music_source, src, src.label())
+                    .clicked()
+                {
+                    if prev_source != src {
+                        sound.settings.music_enabled = true;
+                        sound.set_music_source(src);
+                    }
+                }
+            }
+
+            ui.add_space(4.0);
+            // Source-specific controls
+            match sound.settings.music_source {
+                MusicSource::BuiltInMedieval => {
+                    ui.horizontal(|ui| {
+                        if ui.button("◀ Prev Track").clicked() {
+                            sound.prev_track();
+                        }
+                        if ui.button("Next Track ▶").clicked() {
+                            sound.next_track();
+                        }
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} CC0 medieval tracks bundled",
+                                sound.builtin_track_count()
+                            ))
+                            .small()
+                            .color(PARCHMENT_DIM),
+                        );
+                    });
+                }
+                MusicSource::OldForgeRadioGlobal | MusicSource::OldForgeRadioUk => {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Status: {}", sound.radio_status()))
+                                .small()
+                                .color(egui::Color32::from_rgb(135, 225, 165)),
+                        );
+                        if ui.button("Reconnect").clicked() {
+                            sound.reconnect_radio();
+                        }
+                    });
+                    ui.label(
+                        egui::RichText::new(
+                            "Streaming directly from radio.oldforge.tech (public-domain classical, opera, 78s & UK classics).",
+                        )
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                }
+                MusicSource::CustomFolder => {
+                    ui.label(
+                        egui::RichText::new("Music Directory (supports .ogg, .mp3, .wav, and ~):")
+                            .small()
+                            .color(PARCHMENT),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut sound.settings.custom_music_dir)
+                                .hint_text("~/Music/Medieval")
+                                .desired_width(300.0),
+                        );
+                        if ui.button("Load Folder").clicked() {
+                            match sound.reload_custom_folder() {
+                                Ok(n) => {
+                                    ui_state.status_banner = Some((
+                                        format!("Loaded {} audio track(s) from custom music folder!", n),
+                                        4.0,
+                                    ));
+                                }
+                                Err(err) => {
+                                    ui_state.status_banner = Some((err, 4.5));
+                                }
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button("◀ Prev Track").clicked() {
+                            sound.prev_track();
+                        }
+                        if ui.button("Next Track ▶").clicked() {
+                            sound.next_track();
+                        }
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} track(s) loaded",
+                                sound.custom_track_count()
+                            ))
+                            .small()
+                            .color(PARCHMENT_DIM),
+                        );
+                    });
+                }
+                MusicSource::CustomRadioUrl => {
+                    ui.label(
+                        egui::RichText::new("Direct HTTP/HTTPS MP3 Stream URL:")
+                            .small()
+                            .color(PARCHMENT),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut sound.settings.custom_radio_url)
+                                .hint_text("https://radio.oldforge.tech/listen/global/radio.mp3")
+                                .desired_width(310.0),
+                        );
+                        if ui.button("Connect").clicked() {
+                            sound.settings.music_enabled = true;
+                            sound.sync_and_save();
+                            sound.reconnect_radio();
+                        }
+                    });
+                    ui.label(
+                        egui::RichText::new(format!("Status: {}", sound.radio_status()))
+                            .small()
+                            .color(PARCHMENT_DIM),
+                    );
+                }
+            }
+
+            ui.add_space(6.0);
+            // Live Now Playing bar
+            egui::Frame::new()
+                .fill(OAK_CARD)
+                .stroke(egui::Stroke::new(1.0, BRASS))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    let np = if sound.settings.master_muted || !sound.settings.music_enabled {
+                        "Music paused".to_string()
+                    } else {
+                        sound.now_playing()
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new("♪ Now Playing:").strong().color(BRASS_BRIGHT));
+                        ui.label(egui::RichText::new(np).color(PARCHMENT));
+                    });
+                });
+        });
+
+    if changed {
+        sound.sync_and_save();
+    }
+    ui_state.show_audio_panel = open;
 }
 
 fn clear_visual_caches(

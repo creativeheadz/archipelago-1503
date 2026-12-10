@@ -15,3 +15,15 @@ All bundled audio loops are Creative Commons Zero (CC0 1.0 Universal / Public Do
 
 - music_minstrel_dance.ogg:
   "Medieval: Minstrel Dance" (Loop version) by RandomMind (OpenGameArt, CC0).
+
+- music_bards_tale.ogg:
+  "Medieval: The Bard's Tale" by RandomMind (OpenGameArt, CC0).
+
+- music_exploration.ogg:
+  "Medieval: Exploration" by RandomMind (OpenGameArt, CC0).
+
+- music_harvest_season.ogg:
+  "Medieval: Harvest Season" by RandomMind (OpenGameArt, CC0).
+
+- music_kings_feast.ogg:
+  "Medieval: King's Feast" by RandomMind (OpenGameArt, CC0).

@@ -1352,7 +1352,11 @@ pub fn sync_entities_and_fx(
                 .with_scale(Vec3::splat(if is_dark { 0.18 } else { 0.13 })),
                 NotShadowCaster,
                 SmokePuff {
-                    vel: Vec3::new(0.20, if is_dark { 0.82 } else { 0.58 }, -0.08),
+                    vel: Vec3::new(
+                        game.sim.wind_angle_rad.cos() * (0.20 + game.sim.wind_strength * 0.36),
+                        if is_dark { 0.82 } else { 0.58 },
+                        game.sim.wind_angle_rad.sin() * (0.20 + game.sim.wind_strength * 0.36),
+                    ),
                     age: 0.0,
                     lifetime: if is_dark { 2.4 } else { 2.0 },
                     start_scale: if is_dark { 0.18 } else { 0.13 },
@@ -2164,7 +2168,7 @@ pub fn pump_sim_events(
                 if text.starts_with("Upgraded") {
                     sound.play(SoundEffect::TierUpgrade);
                 } else if text.ends_with('g') && text.starts_with('+') {
-                    sound.play(SoundEffect::CoinChime);
+                    sound.play(SoundEffect::MarketSaleChime);
                 }
                 if ui.popups.len() < 40 {
                     ui.popups.push(crate::state::FloatingPopup {
@@ -2195,6 +2199,8 @@ pub fn pump_sim_events(
             sim_core::SimEvent::BannerNotice { text } => {
                 if text.contains("Corsair") {
                     sound.play(SoundEffect::RaidHorn);
+                } else if text.starts_with("Secret Discovered") {
+                    sound.play(SoundEffect::TierUpgrade);
                 }
                 ui.status_banner = Some((text, 6.0));
             }

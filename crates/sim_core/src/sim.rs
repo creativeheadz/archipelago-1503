@@ -1,5 +1,8 @@
 use crate::economy::{ActiveResearch, BuildingEntity, EconomyStats, HouseState};
-use crate::logistics::{ActorKind, ActorTask, WuselActor, find_land_path, find_water_path};
+use crate::logistics::{
+    ActorKind, ActorTask, WuselActor, find_land_path, find_land_path_to_any, find_road_path_multi,
+    find_water_path,
+};
 use crate::npc::{FreewillIntent, NpcProfile};
 use crate::plugin::{
     BehaviorRegistry, BuildingBehaviorView, SimEvent, WorldSnapshotForBehavior,
@@ -51,6 +54,7 @@ pub enum SimCommand {
     },
     SpawnRaiderWave,
     SetPeacefulMode(bool),
+    SetStrictRoads(bool),
     TradeResource {
         resource_id: String,
         /// Positive = buy from visiting trader, negative = sell from stockpile
@@ -80,6 +84,18 @@ fn default_random_event_timer() -> f32 {
     110.0
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_wind_angle() -> f32 {
+    0.55 // Steady NE maritime breeze
+}
+
+fn default_wind_strength() -> f32 {
+    0.65
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Simulation {
     pub packs_dir: PathBuf,
@@ -88,6 +104,14 @@ pub struct Simulation {
     pub speed_multiplier: f32,
     pub paused: bool,
     pub peaceful_mode: bool,
+    #[serde(default = "default_true")]
+    pub strict_roads: bool,
+    #[serde(default = "default_wind_angle")]
+    pub wind_angle_rad: f32,
+    #[serde(default = "default_wind_strength")]
+    pub wind_strength: f32,
+    #[serde(default)]
+    pub wind_shift_timer: f32,
     pub registry: ContentRegistry,
     pub map: WorldMap,
     pub buildings: Vec<BuildingEntity>,
@@ -138,6 +162,10 @@ impl Simulation {
             speed_multiplier: 1.0,
             paused: false,
             peaceful_mode,
+            strict_roads: true,
+            wind_angle_rad: default_wind_angle(),
+            wind_strength: default_wind_strength(),
+            wind_shift_timer: 85.0,
             registry,
             map,
             buildings: Vec::new(),
@@ -223,6 +251,42 @@ impl Simulation {
         try_starter("pioneer_house", 7, -2);
         try_starter("food_stall", 3, -4);
         try_starter("woodcutter", 7, -6);
+
+        // Automatically lay Dirt Road connectors from the starter Contor to every starter building
+        // so strict-road Market Carts roll cleanly on Dirt Roads from Frame 1!
+        let hub_b = self.buildings.iter().find(|b| b.def_id == "warehouse").cloned();
+        let starter_others: Vec<BuildingEntity> = self
+            .buildings
+            .iter()
+            .filter(|b| b.def_id != "warehouse")
+            .cloned()
+            .collect();
+        if let Some(hub) = hub_b {
+            for b in &starter_others {
+                let starts = hub.adjacent_open_tiles(&self.map);
+                let goals = b.adjacent_open_tiles(&self.map);
+                if let Some(&start_t) = starts.first() {
+                    if let Some(path) = find_land_path_to_any(&self.map, start_t, &goals) {
+                        for (px, py) in path.into_iter().chain(std::iter::once((
+                            start_t.0 as f32 + 0.5,
+                            start_t.1 as f32 + 0.5,
+                        ))) {
+                            let rx = px as u16;
+                            let ry = py as u16;
+                            if self.map.in_bounds(rx as i32, ry as i32) {
+                                let t = self.map.get(rx, ry);
+                                if t.terrain.is_buildable_land()
+                                    && t.building_id.is_none()
+                                    && !t.has_road
+                                {
+                                    let _ = self.force_place_building("road", rx, ry);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Starter AoE2-style units: 2 Villagers + 1 Island Scout + 1 Trade Ship
         let vx = (hx + 2) as f32 + 0.5;
@@ -831,9 +895,12 @@ impl Simulation {
             SimCommand::CommandUnitsMove { unit_ids, x, y } => {
                 let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
                 let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                let target_tile = self.map.get(tx, ty);
+                let mut blocked_land = false;
+                let mut blocked_ship = false;
                 for (i, uid) in unit_ids.into_iter().enumerate() {
-                    let spread_x = ((i % 3) as f32 - 1.0) * 0.7;
-                    let spread_y = ((i / 3) as f32 - 0.5) * 0.7;
+                    let spread_x = ((i % 3) as f32 - 1.0) * 0.5;
+                    let spread_y = ((i / 3) as f32 - 0.5) * 0.5;
                     if let Some(u) = self
                         .units
                         .iter_mut()
@@ -841,18 +908,51 @@ impl Simulation {
                     {
                         let sx = u.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
                         let sy = u.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
-                        let path = if u.is_ship {
-                            find_water_path(&self.map, (sx, sy), (tx, ty)).unwrap_or_default()
-                        } else {
+                        if u.is_ship {
+                            if let Some(path) = find_water_path(&self.map, (sx, sy), (tx, ty)) {
+                                u.path = path;
+                                u.order = UnitOrder::MoveTo {
+                                    x: tx as f32 + 0.5,
+                                    y: ty as f32 + 0.5,
+                                };
+                            } else {
+                                blocked_ship = true;
+                            }
+                        } else if !target_tile.terrain.is_walkable_land() {
+                            blocked_land = true;
+                        } else if let Some(path) =
                             find_land_path(&self.map, (sx, sy), (tx, ty), false)
-                                .unwrap_or_else(|| vec![(x + spread_x, y + spread_y)])
-                        };
-                        u.path = path;
-                        u.order = UnitOrder::MoveTo {
-                            x: x + spread_x,
-                            y: y + spread_y,
-                        };
+                        {
+                            // Keep destination strictly on a walkable land tile (never underwater!)
+                            let dest_x = (tx as f32 + 0.5 + spread_x)
+                                .clamp(0.5, self.map.width as f32 - 0.5);
+                            let dest_y = (ty as f32 + 0.5 + spread_y)
+                                .clamp(0.5, self.map.height as f32 - 0.5);
+                            let (fx, fy) = if self
+                                .map
+                                .get(dest_x as u16, dest_y as u16)
+                                .terrain
+                                .is_walkable_land()
+                            {
+                                (dest_x, dest_y)
+                            } else {
+                                (tx as f32 + 0.5, ty as f32 + 0.5)
+                            };
+                            u.path = path;
+                            u.order = UnitOrder::MoveTo { x: fx, y: fy };
+                        } else {
+                            blocked_land = true;
+                        }
                     }
+                }
+                if blocked_land {
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: "Land units cannot cross open water or mountains — route around terrain or use a Ship!".into(),
+                    });
+                } else if blocked_ship {
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: "Ships can only sail across open water!".into(),
+                    });
                 }
                 Ok(())
             }
@@ -864,6 +964,7 @@ impl Simulation {
                 if !self.map.in_bounds(tile_x as i32, tile_y as i32) {
                     return Err("Out of bounds".into());
                 }
+                let mut unreachable = false;
                 for uid in unit_ids {
                     if let Some(u) = self.units.iter_mut().find(|u| {
                         u.id == uid
@@ -872,17 +973,27 @@ impl Simulation {
                     }) {
                         let sx = u.x as u16;
                         let sy = u.y as u16;
-                        u.path = find_land_path(&self.map, (sx, sy), (tile_x, tile_y), false)
-                            .unwrap_or_default();
-                        u.order = UnitOrder::GatherTile {
-                            tile_x,
-                            tile_y,
-                            timer: 0.0,
-                            returning: false,
-                            carried_resource: None,
-                            carried_amount: 0,
-                        };
+                        if let Some(path) =
+                            find_land_path(&self.map, (sx, sy), (tile_x, tile_y), false)
+                        {
+                            u.path = path;
+                            u.order = UnitOrder::GatherTile {
+                                tile_x,
+                                tile_y,
+                                timer: 0.0,
+                                returning: false,
+                                carried_resource: None,
+                                carried_amount: 0,
+                            };
+                        } else {
+                            unreachable = true;
+                        }
                     }
+                }
+                if unreachable {
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: "Villager cannot reach that tile across open water or mountains!".into(),
+                    });
                 }
                 Ok(())
             }
@@ -907,6 +1018,10 @@ impl Simulation {
             }
             SimCommand::SetPeacefulMode(p) => {
                 self.peaceful_mode = p;
+                Ok(())
+            }
+            SimCommand::SetStrictRoads(s) => {
+                self.strict_roads = s;
                 Ok(())
             }
             SimCommand::TradeResource { resource_id, delta } => {
@@ -1048,6 +1163,19 @@ impl Simulation {
 
         // 5c. Check map secret discoveries & periodic randomised world events
         self.step_secrets_and_world_events(dt);
+
+        // 5d. Gradually shift maritime wind direction & strength across the archipelago
+        self.wind_shift_timer -= dt;
+        if self.wind_shift_timer <= 0.0 {
+            let h = self
+                .seed
+                .wrapping_mul(2862933555777941757)
+                .wrapping_add((self.sim_time as u64).wrapping_mul(3037000493));
+            self.wind_shift_timer = 75.0 + (h % 65) as f32;
+            let delta = (((h >> 8) % 100) as f32 / 100.0 - 0.5) * 1.15;
+            self.wind_angle_rad = (self.wind_angle_rad + delta).rem_euclid(std::f32::consts::TAU);
+            self.wind_strength = 0.40 + (((h >> 16) % 60) as f32 / 100.0);
+        }
 
         // 6. Regrow harvested forest tiles slowly
         for tile in &mut self.map.tiles {
@@ -1319,23 +1447,50 @@ impl Simulation {
         let actor_count = self.actors.len();
         for i in 0..actor_count {
             let kind = self.actors[i].kind;
-            let on_road = self
+            let cur_tile = if self
                 .map
                 .in_bounds(self.actors[i].x as i32, self.actors[i].y as i32)
-                && self
-                    .map
-                    .get(self.actors[i].x as u16, self.actors[i].y as u16)
-                    .has_road;
-            let road_bonus = if on_road { 1.65 } else { 1.0 };
-            let mult = if kind == ActorKind::MarketCart {
-                carrier_speed_mult * road_bonus
+            {
+                Some(self.map.get(self.actors[i].x as u16, self.actors[i].y as u16))
             } else {
-                road_bonus
+                None
             };
-            let step_dist = self.actors[i].speed * mult * dt;
+            let terrain_mult = if let Some(t) = cur_tile {
+                if t.has_road {
+                    1.65
+                } else {
+                    match t.terrain {
+                        TerrainKind::Forest => 0.62,
+                        TerrainKind::Sand => 0.78,
+                        _ => 0.95,
+                    }
+                }
+            } else {
+                0.95
+            };
+            let mult = if kind == ActorKind::MarketCart {
+                carrier_speed_mult * terrain_mult
+            } else {
+                terrain_mult
+            };
 
-            // Follow path if any
+            // Follow path if any (applying slope physics & strictly refusing water/mountains!)
             if let Some(&(nx, ny)) = self.actors[i].path.first() {
+                let slope_mult = if let (Some(ct), true) = (
+                    cur_tile,
+                    self.map.in_bounds(nx as i32, ny as i32),
+                ) {
+                    let nt = self.map.get(nx as u16, ny as u16);
+                    if !nt.terrain.is_walkable_land() {
+                        // Never step underwater or into a mountain!
+                        self.actors[i].path.clear();
+                        continue;
+                    }
+                    (1.0 - (nt.elevation - ct.elevation) * 2.2).clamp(0.62, 1.15)
+                } else {
+                    1.0
+                };
+                let step_dist = self.actors[i].speed * mult * slope_mult * dt;
                 let dx = nx - self.actors[i].x;
                 let dy = ny - self.actors[i].y;
                 let dist = (dx * dx + dy * dy).sqrt();
@@ -1344,8 +1499,20 @@ impl Simulation {
                     self.actors[i].y = ny;
                     self.actors[i].path.remove(0);
                 } else {
-                    self.actors[i].x += (dx / dist) * step_dist;
-                    self.actors[i].y += (dy / dist) * step_dist;
+                    let cand_x = self.actors[i].x + (dx / dist) * step_dist;
+                    let cand_y = self.actors[i].y + (dy / dist) * step_dist;
+                    if self.map.in_bounds(cand_x as i32, cand_y as i32)
+                        && self
+                            .map
+                            .get(cand_x as u16, cand_y as u16)
+                            .terrain
+                            .is_walkable_land()
+                    {
+                        self.actors[i].x = cand_x;
+                        self.actors[i].y = cand_y;
+                    } else {
+                        self.actors[i].path.clear();
+                    }
                 }
                 continue;
             }
@@ -1394,7 +1561,9 @@ impl Simulation {
                         acc
                     });
 
-                let best_prod = self
+                // Collect ALL candidate producers on same island sorted by (unclaimed DESC, dist ASC)
+                // so a single blocked/unroaded building can NEVER stall the entire island!
+                let mut candidates: Vec<(u32, i32, f32)> = self
                     .buildings
                     .iter()
                     .filter(|b| {
@@ -1409,7 +1578,7 @@ impl Simulation {
                             let unclaimed =
                                 b.total_buffered_output() - *claimed_counts.get(&b.id).unwrap_or(&0);
                             if unclaimed > 0 {
-                                Some((b.id, unclaimed, d2, b.access_tile(&self.map)))
+                                Some((b.id, unclaimed, d2))
                             } else {
                                 None
                             }
@@ -1417,20 +1586,49 @@ impl Simulation {
                             None
                         }
                     })
-                    .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.partial_cmp(&a.2).unwrap()));
+                    .collect();
+                candidates.sort_by(|a, b| {
+                    b.1.cmp(&a.1)
+                        .then_with(|| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+                });
 
-                if let Some((prod_id, _, _, goal_tile)) = best_prod {
-                    let start_tile = (self.actors[i].x as u16, self.actors[i].y as u16);
-                    if let Some(path) = find_land_path(&self.map, start_tile, goal_tile, true) {
+                let start_tile = (self.actors[i].x as u16, self.actors[i].y as u16);
+                let home_roads = home.adjacent_road_tiles(&self.map);
+                let mut dispatched = false;
+                for (prod_id, _, _) in candidates {
+                    let Some(prod) = self.buildings.iter().find(|b| b.id == prod_id) else {
+                        continue;
+                    };
+                    let path_opt = if self.strict_roads {
+                        if home.is_adjacent_to(prod) {
+                            let open = prod.adjacent_open_tiles(&self.map);
+                            open.first()
+                                .map(|&(gx, gy)| vec![(gx as f32 + 0.5, gy as f32 + 0.5)])
+                        } else {
+                            let prod_roads = prod.adjacent_road_tiles(&self.map);
+                            let mut starts = home_roads.clone();
+                            if self.map.in_bounds(start_tile.0 as i32, start_tile.1 as i32)
+                                && self.map.get(start_tile.0, start_tile.1).has_road
+                            {
+                                starts.push(start_tile);
+                            }
+                            find_road_path_multi(&self.map, &starts, &prod_roads)
+                        }
+                    } else {
+                        let goals = prod.adjacent_open_tiles(&self.map);
+                        find_land_path_to_any(&self.map, start_tile, &goals)
+                    };
+                    if let Some(path) = path_opt {
                         self.actors[i].path = path;
                         self.actors[i].task = ActorTask::CartToProducer {
                             producer_id: prod_id,
                         };
-                    } else {
-                        self.actors[i].idle_timer = 1.0;
+                        dispatched = true;
+                        break;
                     }
-                } else {
-                    self.actors[i].idle_timer = 0.7;
+                }
+                if !dispatched {
+                    self.actors[i].idle_timer = 0.85;
                 }
             }
             ActorTask::CartToProducer { producer_id } => {
@@ -1452,9 +1650,23 @@ impl Simulation {
                     self.actors[i].carrying_resource = Some(res.clone());
                     self.actors[i].carrying_amount = take;
                     if let Some(home) = self.buildings.iter().find(|b| b.id == home_id) {
-                        let goal = home.access_tile(&self.map);
                         let start = (self.actors[i].x as u16, self.actors[i].y as u16);
-                        if let Some(path) = find_land_path(&self.map, start, goal, true) {
+                        let return_path = if self.strict_roads {
+                            let home_roads = home.adjacent_road_tiles(&self.map);
+                            let mut starts = vec![start];
+                            if let Some(prod) = self.buildings.iter().find(|b| b.id == producer_id)
+                            {
+                                starts.extend(prod.adjacent_road_tiles(&self.map));
+                            }
+                            find_road_path_multi(&self.map, &starts, &home_roads).or_else(|| {
+                                let open = home.adjacent_open_tiles(&self.map);
+                                find_land_path_to_any(&self.map, start, &open)
+                            })
+                        } else {
+                            let open = home.adjacent_open_tiles(&self.map);
+                            find_land_path_to_any(&self.map, start, &open)
+                        };
+                        if let Some(path) = return_path {
                             self.actors[i].path = path;
                         }
                     }
@@ -1629,14 +1841,16 @@ impl Simulation {
 
                 if let Some((_, nx, ny)) = best {
                     let start = (self.actors[i].x as u16, self.actors[i].y as u16);
-                    let path = find_land_path(&self.map, start, (nx, ny), false)
-                        .unwrap_or_else(|| vec![(nx as f32 + 0.5, ny as f32 + 0.5)]);
-                    self.actors[i].path = path;
-                    self.actors[i].task = ActorTask::HarvesterGoToNode {
-                        node_x: nx,
-                        node_y: ny,
-                        resource: res_id,
-                    };
+                    if let Some(path) = find_land_path(&self.map, start, (nx, ny), false) {
+                        self.actors[i].path = path;
+                        self.actors[i].task = ActorTask::HarvesterGoToNode {
+                            node_x: nx,
+                            node_y: ny,
+                            resource: res_id,
+                        };
+                    } else {
+                        self.actors[i].idle_timer = 1.5;
+                    }
                 } else {
                     self.actors[i].idle_timer = 1.5;
                 }
@@ -1690,10 +1904,10 @@ impl Simulation {
 
                 self.actors[i].carrying_resource = Some(resource.clone());
                 self.actors[i].carrying_amount = 1;
-                let goal = home.access_tile(&self.map);
+                let goals = home.adjacent_open_tiles(&self.map);
                 let start = (self.actors[i].x as u16, self.actors[i].y as u16);
-                self.actors[i].path = find_land_path(&self.map, start, goal, true)
-                    .unwrap_or_else(|| vec![(goal.0 as f32 + 0.5, goal.1 as f32 + 0.5)]);
+                self.actors[i].path = find_land_path_to_any(&self.map, start, &goals)
+                    .unwrap_or_default();
                 self.actors[i].task = ActorTask::HarvesterReturnHome {
                     home_id,
                     resource,
@@ -1902,13 +2116,15 @@ impl Simulation {
             for need in &tier.needs {
                 need_count += 1;
                 let matches = self.registry.matching_resources(&need.resource_or_tag);
-                // Check if house is in range of a stall selling a matching resource AND stockpile has it
+                // Check if house is in range of a stall selling a matching resource AND stockpile has it.
+                // Pick whichever matching resource currently has the HIGHEST stockpile so Fish & Meat stay balanced!
                 let available_res = matches
                     .iter()
-                    .find(|r| {
+                    .filter(|r| {
                         stalls_in_range.contains(&r.id)
                             && *self.stockpile.get(&r.id).unwrap_or(&0) > 0
                     })
+                    .max_by_key(|r| *self.stockpile.get(&r.id).unwrap_or(&0))
                     .map(|r| r.id.clone());
 
                 if let Some(res_id) = available_res {
@@ -2308,8 +2524,22 @@ impl Simulation {
                             }
                         } else {
                             let step = self.units[i].speed * dt;
-                            self.units[i].x += (dx / dist) * step;
-                            self.units[i].y += (dy / dist) * step;
+                            let nx = self.units[i].x + (dx / dist) * step;
+                            let ny = self.units[i].y + (dy / dist) * step;
+                            let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                            let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                            let tile = self.map.get(tx, ty);
+                            let ok = if self.units[i].is_ship {
+                                tile.terrain.is_water()
+                            } else {
+                                tile.terrain.is_walkable_land()
+                            };
+                            if ok {
+                                self.units[i].x = nx;
+                                self.units[i].y = ny;
+                            } else {
+                                self.units[i].order = UnitOrder::Idle;
+                            }
                         }
                     } else {
                         self.units[i].order = UnitOrder::Idle;
@@ -2340,36 +2570,78 @@ impl Simulation {
     }
 
     fn move_unit_along_path(&mut self, i: usize, dt: f32, fallback_x: f32, fallback_y: f32) -> bool {
-        let step_dist = self.units[i].speed * dt;
-        if let Some(&(nx, ny)) = self.units[i].path.first() {
-            let dx = nx - self.units[i].x;
-            let dy = ny - self.units[i].y;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist <= step_dist || dist < 0.08 {
-                self.units[i].x = nx;
-                self.units[i].y = ny;
-                self.units[i].path.remove(0);
-            } else {
-                self.units[i].x += (dx / dist) * step_dist;
-                self.units[i].y += (dy / dist) * step_dist;
-            }
-            false
+        let is_ship = self.units[i].is_ship;
+        let cur_x = self.units[i].x;
+        let cur_y = self.units[i].y;
+        let (target_x, target_y, has_path) = if let Some(&(nx, ny)) = self.units[i].path.first() {
+            (nx, ny, true)
         } else {
-            let dx = fallback_x - self.units[i].x;
-            let dy = fallback_y - self.units[i].y;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist <= step_dist || dist < 0.2 {
-                self.units[i].x = fallback_x;
-                self.units[i].y = fallback_y;
-                true
+            (fallback_x, fallback_y, false)
+        };
+        let dx = target_x - cur_x;
+        let dy = target_y - cur_y;
+        let dist = (dx * dx + dy * dy).sqrt();
+
+        // Environmental force multiplier:
+        // - Ships feel live Ocean Wind (1.40x running downwind, 0.65x tacking into headwind)
+        // - Foot units feel Terrain & Elevation forces (Dirt Roads 1.60x, Sand 0.80x, Forest 0.65x, uphill drag)
+        let env_mult = if is_ship {
+            if dist > 0.01 {
+                let heading = dy.atan2(dx);
+                let align = (heading - self.wind_angle_rad).cos(); // +1 downwind, -1 headwind
+                (1.0 + align * 0.42 * self.wind_strength).clamp(0.62, 1.42)
             } else {
-                let nx = self.units[i].x + (dx / dist) * step_dist;
-                let ny = self.units[i].y + (dy / dist) * step_dist;
-                // Keep ships on water and land units on land when directly steering
+                1.0
+            }
+        } else {
+            let ct = self.map.get(
+                cur_x.clamp(0.0, (self.map.width - 1) as f32) as u16,
+                cur_y.clamp(0.0, (self.map.height - 1) as f32) as u16,
+            );
+            let nt = self.map.get(
+                target_x.clamp(0.0, (self.map.width - 1) as f32) as u16,
+                target_y.clamp(0.0, (self.map.height - 1) as f32) as u16,
+            );
+            let base = if ct.has_road {
+                1.60
+            } else {
+                match ct.terrain {
+                    TerrainKind::Forest => 0.65,
+                    TerrainKind::Sand => 0.80,
+                    _ => 1.0,
+                }
+            };
+            let slope = (1.0 - (nt.elevation - ct.elevation) * 2.0).clamp(0.65, 1.15);
+            base * slope
+        };
+
+        let step_dist = self.units[i].speed * env_mult * dt;
+        if has_path {
+            if dist <= step_dist || dist < 0.08 {
+                let tx = target_x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                let ty = target_y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                let tile = self.map.get(tx, ty);
+                let ok = if is_ship {
+                    tile.terrain.is_water()
+                } else {
+                    tile.terrain.is_walkable_land()
+                };
+                if ok {
+                    self.units[i].x = target_x;
+                    self.units[i].y = target_y;
+                    self.units[i].path.remove(0);
+                    false
+                } else {
+                    self.units[i].path.clear();
+                    true
+                }
+            } else {
+                let nx = cur_x + (dx / dist) * step_dist;
+                let ny = cur_y + (dy / dist) * step_dist;
                 let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
                 let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
                 let tile = self.map.get(tx, ty);
-                let ok = if self.units[i].is_ship {
+                let ok = if is_ship {
                     tile.terrain.is_water()
                 } else {
                     tile.terrain.is_walkable_land()
@@ -2379,8 +2651,41 @@ impl Simulation {
                     self.units[i].y = ny;
                     false
                 } else {
+                    self.units[i].path.clear();
                     true
                 }
+            }
+        } else if dist <= step_dist || dist < 0.2 {
+            let tx = fallback_x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+            let ty = fallback_y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+            let tile = self.map.get(tx, ty);
+            let ok = if is_ship {
+                tile.terrain.is_water()
+            } else {
+                tile.terrain.is_walkable_land()
+            };
+            if ok {
+                self.units[i].x = fallback_x;
+                self.units[i].y = fallback_y;
+            }
+            true
+        } else {
+            let nx = cur_x + (dx / dist) * step_dist;
+            let ny = cur_y + (dy / dist) * step_dist;
+            let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
+            let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
+            let tile = self.map.get(tx, ty);
+            let ok = if is_ship {
+                tile.terrain.is_water()
+            } else {
+                tile.terrain.is_walkable_land()
+            };
+            if ok {
+                self.units[i].x = nx;
+                self.units[i].y = ny;
+                false
+            } else {
+                true
             }
         }
     }
@@ -2664,6 +2969,56 @@ impl Simulation {
         self.registry.professions.get(prof_id)
     }
 
+    /// Compass label (e.g. "NE") and speed in knots for the current archipelago ocean wind.
+    pub fn wind_compass_label(&self) -> (&'static str, i32) {
+        let deg = self.wind_angle_rad.to_degrees().rem_euclid(360.0);
+        let dir = match ((deg + 22.5) / 45.0).floor() as i32 % 8 {
+            0 => "E",
+            1 => "SE",
+            2 => "S",
+            3 => "SW",
+            4 => "W",
+            5 => "NW",
+            6 => "N",
+            _ => "NE",
+        };
+        let knots = (self.wind_strength * 22.0).round() as i32;
+        (dir, knots.max(4))
+    }
+
+    /// True if `b` is directly adjacent to a Warehouse/Marketplace on its island OR linked by a Dirt Road.
+    pub fn building_has_road_to_hub(&self, b: &BuildingEntity) -> bool {
+        let prod_roads = b.adjacent_road_tiles(&self.map);
+        for hub in &self.buildings {
+            if hub.island_id != b.island_id
+                || (hub.def_id != "warehouse" && hub.def_id != "marketplace")
+            {
+                continue;
+            }
+            let (hx, hy) = hub.center();
+            let (bx, by) = b.center();
+            let rad = self
+                .registry
+                .buildings
+                .get(&hub.def_id)
+                .map(|d| d.influence_radius + 3.0)
+                .unwrap_or(15.0);
+            if (bx - hx).powi(2) + (by - hy).powi(2) > rad * rad {
+                continue;
+            }
+            if hub.is_adjacent_to(b) {
+                return true;
+            }
+            if !prod_roads.is_empty() {
+                let hub_roads = hub.adjacent_road_tiles(&self.map);
+                if find_road_path_multi(&self.map, &hub_roads, &prod_roads).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// Returns a human-readable production/stall status line and whether it indicates a blocker.
     pub fn building_diagnostic(&self, b: &BuildingEntity) -> Option<(String, bool)> {
         if b.house.is_some() {
@@ -2681,6 +3036,12 @@ impl Simulation {
         }
 
         if !def.outputs.is_empty() {
+            if self.strict_roads && !self.building_has_road_to_hub(b) {
+                return Some((
+                    "No Dirt Road to Warehouse / Marketplace — connect with Dirt Roads!".into(),
+                    true,
+                ));
+            }
             if b.total_buffered_output() >= 8 {
                 return Some(("Output full (8/8) — awaiting Market Cart".into(), true));
             }

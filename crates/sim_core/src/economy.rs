@@ -48,9 +48,10 @@ impl BuildingEntity {
         )
     }
 
-    /// Finds an adjacent walkable land tile (preferring a road) outside the building's footprint.
-    pub fn access_tile(&self, map: &crate::world::WorldMap) -> (u16, u16) {
-        let mut best: Option<(i32, u16, u16)> = None;
+    /// Returns all 4-adjacent walkable land tiles around the footprint (road tiles first).
+    pub fn adjacent_open_tiles(&self, map: &crate::world::WorldMap) -> Vec<(u16, u16)> {
+        let mut roads = Vec::new();
+        let mut plain = Vec::new();
         let x0 = self.tile_x.saturating_sub(1);
         let y0 = self.tile_y.saturating_sub(1);
         let x1 = (self.tile_x + self.width as u16).min(map.width - 1);
@@ -65,7 +66,6 @@ impl BuildingEntity {
                 if inside {
                     continue;
                 }
-                // Must be 4-adjacent to footprint
                 let dx_dist = if x < self.tile_x {
                     self.tile_x - x
                 } else if x >= self.tile_x + self.width as u16 {
@@ -85,14 +85,59 @@ impl BuildingEntity {
                 }
                 let t = map.get(x, y);
                 if t.terrain.is_walkable_land() && t.building_id.is_none() {
-                    let score = if t.has_road { 0 } else { 1 };
-                    if best.map_or(true, |(bs, _, _)| score < bs) {
-                        best = Some((score, x, y));
+                    if t.has_road {
+                        roads.push((x, y));
+                    } else {
+                        plain.push((x, y));
                     }
                 }
             }
         }
-        best.map(|(_, x, y)| (x, y))
+        roads.extend(plain);
+        roads
+    }
+
+    /// Returns all 4-adjacent tiles that have a Dirt Road built on them.
+    pub fn adjacent_road_tiles(&self, map: &crate::world::WorldMap) -> Vec<(u16, u16)> {
+        self.adjacent_open_tiles(map)
+            .into_iter()
+            .filter(|&(x, y)| map.get(x, y).has_road)
+            .collect()
+    }
+
+    /// True if two buildings touch along a 4-adjacent border edge (distance 0 between footprints).
+    pub fn is_adjacent_to(&self, other: &BuildingEntity) -> bool {
+        let ax0 = self.tile_x as i32;
+        let ay0 = self.tile_y as i32;
+        let ax1 = ax0 + self.width as i32 - 1;
+        let ay1 = ay0 + self.height as i32 - 1;
+        let bx0 = other.tile_x as i32;
+        let by0 = other.tile_y as i32;
+        let bx1 = bx0 + other.width as i32 - 1;
+        let by1 = by0 + other.height as i32 - 1;
+
+        let dx = if ax1 < bx0 {
+            bx0 - ax1
+        } else if bx1 < ax0 {
+            ax0 - bx1
+        } else {
+            0
+        };
+        let dy = if ay1 < by0 {
+            by0 - ay1
+        } else if by1 < ay0 {
+            ay0 - by1
+        } else {
+            0
+        };
+        dx + dy <= 1
+    }
+
+    /// Finds an adjacent walkable land tile (preferring a road) outside the building's footprint.
+    pub fn access_tile(&self, map: &crate::world::WorldMap) -> (u16, u16) {
+        self.adjacent_open_tiles(map)
+            .into_iter()
+            .next()
             .unwrap_or_else(|| self.entry_tile())
     }
 

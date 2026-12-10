@@ -362,12 +362,44 @@ fn test_tool_pipeline_stalls_without_charcoal_burner_then_works_with_it() {
         .find(|t| t.island_id == 1 && t.terrain == TerrainKind::IronDeposit)
         .map(|t| (t.x as i32, t.y as i32))
         .unwrap();
-    let _ = place_near(&mut sim, "marketplace", ix, iy, 6);
+    let market_id = place_near(&mut sim, "marketplace", ix, iy, 6).unwrap();
+
+    // Helper to connect a building to the Marketplace with Dirt Roads (strict_roads = true)
+    let connect_roads = |sim: &mut Simulation, hub_id: u32, target_id: u32| {
+        let hub = sim.buildings.iter().find(|b| b.id == hub_id).unwrap().clone();
+        let target = sim.buildings.iter().find(|b| b.id == target_id).unwrap().clone();
+        if hub.is_adjacent_to(&target) {
+            return;
+        }
+        let starts = hub.adjacent_open_tiles(&sim.map);
+        let goals = target.adjacent_open_tiles(&sim.map);
+        if let Some(&s) = starts.first() {
+            if let Some(path) = crate::logistics::find_land_path_to_any(&sim.map, s, &goals) {
+                for (px, py) in path
+                    .into_iter()
+                    .chain(std::iter::once((s.0 as f32 + 0.5, s.1 as f32 + 0.5)))
+                {
+                    let rx = px as u16;
+                    let ry = py as u16;
+                    if sim.can_place_building("road", rx, ry) == PlacementResult::Ok {
+                        let _ = sim.issue_command(SimCommand::PlaceBuilding {
+                            def_id: "road".into(),
+                            tile_x: rx,
+                            tile_y: ry,
+                        });
+                    }
+                }
+            }
+        }
+    };
 
     // Build what the player assumed was enough: Iron Ore Mine + Ore Smelter + Toolmaker (no Charcoal Burner!)
-    place_near(&mut sim, "ore_mine", ix, iy, 3).unwrap();
+    let mine_id = place_near(&mut sim, "ore_mine", ix, iy, 3).unwrap();
     let smelter_id = place_near(&mut sim, "ore_smelter", ix, iy, 8).unwrap();
-    place_near(&mut sim, "toolmaker", ix, iy, 8).unwrap();
+    let tm_id = place_near(&mut sim, "toolmaker", ix, iy, 8).unwrap();
+    connect_roads(&mut sim, market_id, mine_id);
+    connect_roads(&mut sim, market_id, smelter_id);
+    connect_roads(&mut sim, market_id, tm_id);
 
     // Drain tools & charcoal to 0 to simulate running out
     sim.stockpile.insert("tools".into(), 0);
@@ -392,7 +424,8 @@ fn test_tool_pipeline_stalls_without_charcoal_burner_then_works_with_it() {
         delta: 1,
     })
     .unwrap();
-    place_near(&mut sim, "charcoal_burner", ix, iy, 8).unwrap();
+    let cb_id = place_near(&mut sim, "charcoal_burner", ix, iy, 8).unwrap();
+    connect_roads(&mut sim, market_id, cb_id);
 
     for _ in 0..800 {
         sim.step(0.1);
@@ -594,5 +627,105 @@ fn test_huge_archipelago_and_secret_discovery() {
         "Claiming secret should reveal surrounding area"
     );
 }
+
+#[test]
+fn test_strict_roads_no_underwater_walking_and_balanced_food() {
+    let mut sim = Simulation::new(packs_path(), None, 42, true).unwrap();
+    assert!(sim.strict_roads, "Strict Dirt Roads should default ON");
+
+    // 1. Land unit ordered straight into DeepWater must NOT walk underwater!
+    let scout = sim
+        .units
+        .iter()
+        .find(|u| u.profession_id == "scout")
+        .unwrap()
+        .clone();
+    let deep_water = sim
+        .map
+        .tiles
+        .iter()
+        .find(|t| t.terrain == TerrainKind::DeepWater)
+        .unwrap();
+    let (wx, wy) = (deep_water.x, deep_water.y);
+    sim.issue_command(SimCommand::CommandUnitsMove {
+        unit_ids: vec![scout.id],
+        x: wx as f32 + 0.5,
+        y: wy as f32 + 0.5,
+    })
+    .unwrap();
+    for _ in 0..80 {
+        sim.step(0.1);
+    }
+    let scout_after = sim.units.iter().find(|u| u.id == scout.id).unwrap();
+    let t_after = sim.map.get(scout_after.x as u16, scout_after.y as u16);
+    assert!(
+        t_after.terrain.is_walkable_land(),
+        "Land unit must NEVER walk into water or mountains! Found {:?}",
+        t_after.terrain
+    );
+
+    // 2. Unconnected workshop (no Dirt Road) shows 'No Dirt Road' diagnostic under strict_roads
+    let (hx, hy) = sim.map.starter_hub_tile;
+    let mut isolated_id = None;
+    for dy in -10_i32..=10 {
+        for dx in -10_i32..=10 {
+            let tx = (hx as i32 + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+            let ty = (hy as i32 + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+            if sim.can_place_building("charcoal_burner", tx, ty) == PlacementResult::Ok {
+                // Pick a tile not touching any road or hub
+                let near_road_or_hub = (-1..=2).any(|oy| {
+                    (-1..=2).any(|ox| {
+                        let nx = (tx as i32 + ox).clamp(0, sim.map.width as i32 - 1) as u16;
+                        let ny = (ty as i32 + oy).clamp(0, sim.map.height as i32 - 1) as u16;
+                        let tt = sim.map.get(nx, ny);
+                        tt.has_road || tt.building_id.is_some()
+                    })
+                });
+                if !near_road_or_hub {
+                    sim.issue_command(SimCommand::PlaceBuilding {
+                        def_id: "charcoal_burner".into(),
+                        tile_x: tx,
+                        tile_y: ty,
+                    })
+                    .unwrap();
+                    isolated_id = sim.buildings.last().map(|b| b.id);
+                    break;
+                }
+            }
+        }
+        if isolated_id.is_some() {
+            break;
+        }
+    }
+    if let Some(bid) = isolated_id {
+        sim.step(0.1);
+        let b = sim.buildings.iter().find(|b| b.id == bid).unwrap();
+        let (diag, is_warn) = sim.building_diagnostic(b).unwrap();
+        assert!(
+            is_warn && diag.contains("No Dirt Road"),
+            "Expected No Dirt Road warning on isolated workshop, got: {}",
+            diag
+        );
+    }
+
+    // 3. Balanced food consumption: when Meat >> Fish, houses draw from Meat first instead of draining Fish to 0
+    for b in &mut sim.buildings {
+        if let Some(h) = &mut b.house {
+            h.residents = 8.0;
+        }
+    }
+    sim.stockpile.insert("fish".into(), 10);
+    sim.stockpile.insert("meat".into(), 200);
+    for _ in 0..450 {
+        sim.step(0.1);
+    }
+    let fish_after = *sim.stockpile.get("fish").unwrap_or(&0);
+    let meat_after = *sim.stockpile.get("meat").unwrap_or(&0);
+    assert!(
+        meat_after < 200 && fish_after >= 10,
+        "Houses should consume larger Meat reserve before draining Fish! fish={fish_after}, meat={meat_after}"
+    );
+}
+
 
 

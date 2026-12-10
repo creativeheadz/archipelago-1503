@@ -1,34 +1,157 @@
 use crate::updater::xdg_app_data_dir;
 use bevy::prelude::*;
 use lewton::inside_ogg::OggStreamReader;
+use rmp3::{Decoder as Mp3Decoder, Frame as Mp3Frame, MAX_SAMPLES_PER_FRAME, RawDecoder as Mp3RawDecoder};
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SAMPLE_RATE: u32 = 44100;
 const CHUNK_FRAMES: usize = 2048;
 
+pub const OLD_FORGE_RADIO_GLOBAL_STREAM: &str = "https://radio.oldforge.tech/listen/global/radio.mp3";
+pub const OLD_FORGE_RADIO_GLOBAL_API: &str = "https://radio.oldforge.tech/api/nowplaying/global";
+pub const OLD_FORGE_RADIO_UK_STREAM: &str = "https://radio.oldforge.tech/listen/uk/radio.mp3";
+pub const OLD_FORGE_RADIO_UK_API: &str = "https://radio.oldforge.tech/api/nowplaying/uk";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoundEffect {
     UiClick,
     BuildPlace,
     Demolish,
+    /// Manual player trade at the Coastal Contor
     CoinChime,
+    /// Passive town stall sales (separate toggle, default OFF, cooldown-throttled)
+    MarketSaleChime,
     TierUpgrade,
     RaidHorn,
 }
 
-#[derive(Resource)]
-pub struct SoundSystem {
-    pub enabled: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MusicSource {
+    BuiltInMedieval,
+    OldForgeRadioGlobal,
+    OldForgeRadioUk,
+    CustomFolder,
+    CustomRadioUrl,
+}
+
+impl MusicSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            MusicSource::BuiltInMedieval => "Medieval Lute & Folk (7 built-in CC0 tracks)",
+            MusicSource::OldForgeRadioGlobal => "Old Forge Radio — Global (Classical & 78s)",
+            MusicSource::OldForgeRadioUk => "Old Forge Radio — UK (Extended + Jazz/Blues)",
+            MusicSource::CustomFolder => "Custom Music Folder (OGG / MP3 / WAV)",
+            MusicSource::CustomRadioUrl => "Custom Radio Stream (MP3 URL)",
+        }
+    }
+
+    pub fn is_radio(self) -> bool {
+        matches!(
+            self,
+            MusicSource::OldForgeRadioGlobal
+                | MusicSource::OldForgeRadioUk
+                | MusicSource::CustomRadioUrl
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioSettings {
+    #[serde(default)]
+    pub master_muted: bool,
+    #[serde(default = "default_master_vol")]
+    pub master_volume: f32,
+    #[serde(default = "default_true")]
+    pub ocean_enabled: bool,
+    #[serde(default = "default_ocean_vol")]
+    pub ocean_volume: f32,
+    #[serde(default = "default_true")]
     pub music_enabled: bool,
-    shared: Arc<AudioSharedState>,
-    stop_flag: Arc<AtomicBool>,
+    #[serde(default = "default_music_vol")]
+    pub music_volume: f32,
+    #[serde(default = "default_true")]
+    pub ui_build_sfx_enabled: bool,
+    #[serde(default = "default_ui_vol")]
+    pub ui_build_sfx_volume: f32,
+    #[serde(default)]
+    pub market_chimes_enabled: bool,
+    #[serde(default = "default_chime_vol")]
+    pub market_chimes_volume: f32,
+    #[serde(default = "default_true")]
+    pub alerts_sfx_enabled: bool,
+    #[serde(default = "default_alert_vol")]
+    pub alerts_sfx_volume: f32,
+    #[serde(default = "default_music_source")]
+    pub music_source: MusicSource,
+    #[serde(default)]
+    pub custom_music_dir: String,
+    #[serde(default = "default_custom_url")]
+    pub custom_radio_url: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_master_vol() -> f32 {
+    0.85
+}
+fn default_ocean_vol() -> f32 {
+    0.55
+}
+fn default_music_vol() -> f32 {
+    0.72
+}
+fn default_ui_vol() -> f32 {
+    0.75
+}
+fn default_chime_vol() -> f32 {
+    0.40
+}
+fn default_alert_vol() -> f32 {
+    0.85
+}
+fn default_music_source() -> MusicSource {
+    MusicSource::BuiltInMedieval
+}
+fn default_custom_url() -> String {
+    OLD_FORGE_RADIO_GLOBAL_STREAM.to_string()
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            master_muted: false,
+            master_volume: default_master_vol(),
+            ocean_enabled: true,
+            ocean_volume: default_ocean_vol(),
+            music_enabled: true,
+            music_volume: default_music_vol(),
+            ui_build_sfx_enabled: true,
+            ui_build_sfx_volume: default_ui_vol(),
+            market_chimes_enabled: false, // Prevents constant stall "bing bing" spam by default!
+            market_chimes_volume: default_chime_vol(),
+            alerts_sfx_enabled: true,
+            alerts_sfx_volume: default_alert_vol(),
+            music_source: MusicSource::BuiltInMedieval,
+            custom_music_dir: String::new(),
+            custom_radio_url: default_custom_url(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct TrackEntry {
+    path: PathBuf,
+    title: String,
 }
 
 struct ActiveSfx {
@@ -37,18 +160,159 @@ struct ActiveSfx {
     gain: f32,
 }
 
+#[derive(Clone, Copy)]
+struct MixerLevels {
+    master_muted: bool,
+    master_vol: f32,
+    ocean_enabled: bool,
+    ocean_vol: f32,
+    music_enabled: bool,
+    music_vol: f32,
+    music_source: MusicSource,
+}
+
 struct AudioSharedState {
-    enabled: AtomicBool,
-    music_enabled: AtomicBool,
+    levels: Mutex<MixerLevels>,
     sfx_queue: Mutex<VecDeque<ActiveSfx>>,
     sfx_banks: [Arc<Vec<i16>>; 6],
+    last_market_chime: Mutex<Option<Instant>>,
+    // Playlist & track state for built-in + custom folders
+    builtin_playlist: Vec<TrackEntry>,
+    custom_playlist: Mutex<Vec<TrackEntry>>,
+    track_skip_delta: Mutex<i32>,
+    track_reload_gen: AtomicU64,
+    // Live radio streaming PCM ring buffer & generation
+    radio_ring: Mutex<VecDeque<i16>>,
+    radio_gen: AtomicU64,
+    // Display telemetry
+    now_playing: Mutex<String>,
+    radio_status: Mutex<String>,
+}
+
+#[derive(Resource)]
+pub struct SoundSystem {
+    pub settings: AudioSettings,
+    shared: Arc<AudioSharedState>,
+    stop_flag: Arc<AtomicBool>,
+    active_radio_key: Option<(MusicSource, String)>,
+}
+
+fn audio_settings_path() -> PathBuf {
+    xdg_app_data_dir().join("audio_settings.json")
+}
+
+fn load_audio_settings() -> AudioSettings {
+    let p = audio_settings_path();
+    if let Ok(text) = fs::read_to_string(p) {
+        if let Ok(cfg) = serde_json::from_str::<AudioSettings>(&text) {
+            return cfg;
+        }
+    }
+    AudioSettings::default()
+}
+
+fn save_audio_settings(settings: &AudioSettings) {
+    let p = audio_settings_path();
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(settings) {
+        let _ = fs::write(p, json);
+    }
+}
+
+fn expand_tilde(path_str: &str) -> PathBuf {
+    let trimmed = path_str.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    } else if trimmed == "~" {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn scan_music_directory(dir: &Path) -> Result<Vec<TrackEntry>, String> {
+    if !dir.exists() {
+        return Err(format!("Folder does not exist: {}", dir.display()));
+    }
+    if !dir.is_dir() {
+        return Err(format!("Path is not a directory: {}", dir.display()));
+    }
+    let mut found = Vec::new();
+    collect_audio_files(dir, 0, &mut found);
+    found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    Ok(found)
+}
+
+fn collect_audio_files(dir: &Path, depth: usize, out: &mut Vec<TrackEntry>) {
+    if depth > 2 || out.len() >= 500 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_audio_files(&path, depth + 1, out);
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+            let ext_low = ext.to_ascii_lowercase();
+            if matches!(ext_low.as_str(), "ogg" | "mp3" | "wav") {
+                let title = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Track")
+                    .replace('_', " ");
+                out.push(TrackEntry { path, title });
+                if out.len() >= 500 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn build_builtin_playlist(sounds_dir: &Path) -> Vec<TrackEntry> {
+    let specs = [
+        ("music_old_tower_inn.ogg", "The Old Tower Inn"),
+        ("music_market_day.ogg", "Market Day"),
+        ("music_minstrel_dance.ogg", "Minstrel Dance"),
+        ("music_bards_tale.ogg", "The Bard's Tale"),
+        ("music_exploration.ogg", "Exploration"),
+        ("music_harvest_season.ogg", "Harvest Season"),
+        ("music_kings_feast.ogg", "King's Feast"),
+    ];
+    let mut out = Vec::new();
+    for (file, title) in specs {
+        let p = sounds_dir.join(file);
+        if p.exists() {
+            out.push(TrackEntry {
+                path: p,
+                title: title.to_string(),
+            });
+        }
+    }
+    out
 }
 
 impl SoundSystem {
     pub fn initialize(assets_dir: &Path) -> Self {
         cleanup_legacy_generated_audio();
 
+        let settings = load_audio_settings();
         let sounds_dir = assets_dir.join("sounds");
+        let builtin_playlist = build_builtin_playlist(&sounds_dir);
+
+        let initial_custom = if !settings.custom_music_dir.trim().is_empty() {
+            scan_music_directory(&expand_tilde(&settings.custom_music_dir)).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
         let sfx_banks = [
             Arc::new(synth_ui_click()),
             Arc::new(synth_build_place()),
@@ -58,50 +322,258 @@ impl SoundSystem {
             Arc::new(synth_raid_horn()),
         ];
 
+        let levels = MixerLevels {
+            master_muted: settings.master_muted,
+            master_vol: settings.master_volume,
+            ocean_enabled: settings.ocean_enabled,
+            ocean_vol: settings.ocean_volume,
+            music_enabled: settings.music_enabled,
+            music_vol: settings.music_volume,
+            music_source: settings.music_source,
+        };
+
         let shared = Arc::new(AudioSharedState {
-            enabled: AtomicBool::new(true),
-            music_enabled: AtomicBool::new(true),
+            levels: Mutex::new(levels),
             sfx_queue: Mutex::new(VecDeque::new()),
             sfx_banks,
+            last_market_chime: Mutex::new(None),
+            builtin_playlist,
+            custom_playlist: Mutex::new(initial_custom),
+            track_skip_delta: Mutex::new(0),
+            track_reload_gen: AtomicU64::new(1),
+            radio_ring: Mutex::new(VecDeque::new()),
+            radio_gen: AtomicU64::new(0),
+            now_playing: Mutex::new("Starting audio...".to_string()),
+            radio_status: Mutex::new("Idle".to_string()),
         });
         let stop_flag = Arc::new(AtomicBool::new(false));
 
         spawn_audio_engine_thread(sounds_dir, Arc::clone(&shared), Arc::clone(&stop_flag));
 
-        Self {
-            enabled: true,
-            music_enabled: true,
+        let mut sys = Self {
+            settings,
             shared,
             stop_flag,
-        }
+            active_radio_key: None,
+        };
+        sys.reconcile_radio_worker();
+        sys
     }
 
     pub fn play(&self, fx: SoundEffect) {
-        if !self.enabled {
+        if self.settings.master_muted || self.settings.master_volume <= 0.001 {
             return;
         }
-        let (idx, gain) = match fx {
-            SoundEffect::UiClick => (0, 0.34),
-            SoundEffect::BuildPlace => (1, 0.52),
-            SoundEffect::Demolish => (2, 0.48),
-            SoundEffect::CoinChime => (3, 0.36),
-            SoundEffect::TierUpgrade => (4, 0.56),
-            SoundEffect::RaidHorn => (5, 0.54),
+        let master = self.settings.master_volume.clamp(0.0, 1.0);
+        let (idx, base_gain) = match fx {
+            SoundEffect::UiClick => {
+                if !self.settings.ui_build_sfx_enabled {
+                    return;
+                }
+                (0, 0.34 * self.settings.ui_build_sfx_volume)
+            }
+            SoundEffect::BuildPlace => {
+                if !self.settings.ui_build_sfx_enabled {
+                    return;
+                }
+                (1, 0.52 * self.settings.ui_build_sfx_volume)
+            }
+            SoundEffect::Demolish => {
+                if !self.settings.ui_build_sfx_enabled {
+                    return;
+                }
+                (2, 0.48 * self.settings.ui_build_sfx_volume)
+            }
+            SoundEffect::CoinChime => {
+                if !self.settings.ui_build_sfx_enabled {
+                    return;
+                }
+                (3, 0.34 * self.settings.ui_build_sfx_volume)
+            }
+            SoundEffect::MarketSaleChime => {
+                if !self.settings.market_chimes_enabled {
+                    return;
+                }
+                // Rate-limit passive stall chimes to at most 1 every 3.5 seconds so big towns never spam
+                if let Ok(mut last) = self.shared.last_market_chime.lock() {
+                    let now = Instant::now();
+                    if let Some(prev) = *last {
+                        if now.duration_since(prev) < Duration::from_millis(3500) {
+                            return;
+                        }
+                    }
+                    *last = Some(now);
+                }
+                (3, 0.28 * self.settings.market_chimes_volume)
+            }
+            SoundEffect::TierUpgrade => {
+                if !self.settings.alerts_sfx_enabled {
+                    return;
+                }
+                (4, 0.56 * self.settings.alerts_sfx_volume)
+            }
+            SoundEffect::RaidHorn => {
+                if !self.settings.alerts_sfx_enabled {
+                    return;
+                }
+                (5, 0.54 * self.settings.alerts_sfx_volume)
+            }
         };
+
+        let gain = (base_gain * master).clamp(0.0, 1.0);
+        if gain <= 0.002 {
+            return;
+        }
         if let Ok(mut q) = self.shared.sfx_queue.lock() {
-            q.push_back(ActiveSfx {
-                samples: Arc::clone(&self.shared.sfx_banks[idx]),
-                cursor: 0,
-                gain,
-            });
+            if q.len() < 16 {
+                q.push_back(ActiveSfx {
+                    samples: Arc::clone(&self.shared.sfx_banks[idx]),
+                    cursor: 0,
+                    gain,
+                });
+            }
         }
     }
 
-    pub fn sync_toggles(&self) {
-        self.shared.enabled.store(self.enabled, Ordering::Relaxed);
+    pub fn sync_toggles(&mut self) {
+        if let Ok(mut lv) = self.shared.levels.lock() {
+            lv.master_muted = self.settings.master_muted;
+            lv.master_vol = self.settings.master_volume.clamp(0.0, 1.0);
+            lv.ocean_enabled = self.settings.ocean_enabled;
+            lv.ocean_vol = self.settings.ocean_volume.clamp(0.0, 1.0);
+            lv.music_enabled = self.settings.music_enabled;
+            lv.music_vol = self.settings.music_volume.clamp(0.0, 1.0);
+            lv.music_source = self.settings.music_source;
+        }
+        self.reconcile_radio_worker();
+    }
+
+    pub fn sync_and_save(&mut self) {
+        self.sync_toggles();
+        save_audio_settings(&self.settings);
+    }
+
+    pub fn set_music_source(&mut self, source: MusicSource) {
+        if self.settings.music_source != source {
+            self.settings.music_source = source;
+            self.shared.track_reload_gen.fetch_add(1, Ordering::Relaxed);
+            self.sync_and_save();
+        }
+    }
+
+    pub fn next_track(&self) {
+        if let Ok(mut d) = self.shared.track_skip_delta.lock() {
+            *d += 1;
+        }
+    }
+
+    pub fn prev_track(&self) {
+        if let Ok(mut d) = self.shared.track_skip_delta.lock() {
+            *d -= 1;
+        }
+    }
+
+    pub fn reload_custom_folder(&mut self) -> Result<usize, String> {
+        let expanded = expand_tilde(&self.settings.custom_music_dir);
+        let tracks = scan_music_directory(&expanded)?;
+        let count = tracks.len();
+        if count == 0 {
+            return Err(format!(
+                "No .ogg, .mp3, or .wav files found in {}",
+                expanded.display()
+            ));
+        }
+        if let Ok(mut guard) = self.shared.custom_playlist.lock() {
+            *guard = tracks;
+        }
+        self.settings.music_source = MusicSource::CustomFolder;
+        self.settings.music_enabled = true;
+        self.shared.track_reload_gen.fetch_add(1, Ordering::Relaxed);
+        self.sync_and_save();
+        Ok(count)
+    }
+
+    pub fn reconnect_radio(&mut self) {
+        self.active_radio_key = None;
+        self.reconcile_radio_worker();
+    }
+
+    pub fn now_playing(&self) -> String {
         self.shared
-            .music_enabled
-            .store(self.music_enabled, Ordering::Relaxed);
+            .now_playing
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn radio_status(&self) -> String {
+        self.shared
+            .radio_status
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn custom_track_count(&self) -> usize {
+        self.shared
+            .custom_playlist
+            .lock()
+            .map(|v| v.len())
+            .unwrap_or(0)
+    }
+
+    pub fn builtin_track_count(&self) -> usize {
+        self.shared.builtin_playlist.len()
+    }
+
+    fn desired_radio_stream(&self) -> Option<(MusicSource, String, Option<String>)> {
+        if self.settings.master_muted || !self.settings.music_enabled {
+            return None;
+        }
+        match self.settings.music_source {
+            MusicSource::OldForgeRadioGlobal => Some((
+                MusicSource::OldForgeRadioGlobal,
+                OLD_FORGE_RADIO_GLOBAL_STREAM.to_string(),
+                Some(OLD_FORGE_RADIO_GLOBAL_API.to_string()),
+            )),
+            MusicSource::OldForgeRadioUk => Some((
+                MusicSource::OldForgeRadioUk,
+                OLD_FORGE_RADIO_UK_STREAM.to_string(),
+                Some(OLD_FORGE_RADIO_UK_API.to_string()),
+            )),
+            MusicSource::CustomRadioUrl => {
+                let url = self.settings.custom_radio_url.trim().to_string();
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    Some((MusicSource::CustomRadioUrl, url, None))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn reconcile_radio_worker(&mut self) {
+        let desired = self.desired_radio_stream();
+        let desired_key = desired.as_ref().map(|(s, u, _)| (*s, u.clone()));
+        if desired_key == self.active_radio_key {
+            return;
+        }
+
+        // Stop any existing radio worker cleanly by bumping generation and flushing ring buffer
+        let new_gen = self.shared.radio_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut ring) = self.shared.radio_ring.lock() {
+            ring.clear();
+        }
+        self.active_radio_key = desired_key;
+
+        if let Some((source, stream_url, api_url)) = desired {
+            let shared = Arc::clone(&self.shared);
+            let stop_flag = Arc::clone(&self.stop_flag);
+            spawn_radio_stream_worker(source, stream_url, api_url, new_gen, shared, stop_flag);
+        } else if let Ok(mut st) = self.shared.radio_status.lock() {
+            *st = "Idle".to_string();
+        }
     }
 }
 
@@ -111,7 +583,7 @@ impl Drop for SoundSystem {
     }
 }
 
-pub fn tick_sound_system(sound: Res<SoundSystem>) {
+pub fn tick_sound_system(mut sound: ResMut<SoundSystem>) {
     sound.sync_toggles();
 }
 
@@ -120,6 +592,184 @@ fn cleanup_legacy_generated_audio() {
     let legacy_dir = xdg_app_data_dir().join("soundpack");
     if legacy_dir.exists() {
         let _ = fs::remove_dir_all(&legacy_dir);
+    }
+}
+
+fn spawn_radio_stream_worker(
+    source: MusicSource,
+    stream_url: String,
+    api_url: Option<String>,
+    my_gen: u64,
+    shared: Arc<AudioSharedState>,
+    stop_flag: Arc<AtomicBool>,
+) {
+    let station_label = match source {
+        MusicSource::OldForgeRadioGlobal => "Old Forge Radio (Global)",
+        MusicSource::OldForgeRadioUk => "Old Forge Radio (UK)",
+        _ => "Custom Radio Stream",
+    };
+
+    // Optional AzuraCast Now-Playing poller thread
+    if let Some(api) = api_url {
+        let shared_meta = Arc::clone(&shared);
+        let stop_meta = Arc::clone(&stop_flag);
+        let label = station_label.to_string();
+        std::thread::Builder::new()
+            .name("archipelago-radio-meta".into())
+            .spawn(move || {
+                while !stop_meta.load(Ordering::Relaxed)
+                    && shared_meta.radio_gen.load(Ordering::Relaxed) == my_gen
+                {
+                    if let Some(track_line) = fetch_azuracast_now_playing(&api) {
+                        if shared_meta.radio_gen.load(Ordering::Relaxed) == my_gen {
+                            if let Ok(mut np) = shared_meta.now_playing.lock() {
+                                *np = format!("{} — {}", label, track_line);
+                            }
+                        }
+                    }
+                    for _ in 0..250 {
+                        if stop_meta.load(Ordering::Relaxed)
+                            || shared_meta.radio_gen.load(Ordering::Relaxed) != my_gen
+                        {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            })
+            .ok();
+    }
+
+    // Live HTTP MP3 stream reader + pure-Rust frame decoder
+    std::thread::Builder::new()
+        .name("archipelago-radio-stream".into())
+        .spawn(move || {
+            let agent = ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(10))
+                .timeout_read(Duration::from_secs(15))
+                .build();
+
+            while !stop_flag.load(Ordering::Relaxed)
+                && shared.radio_gen.load(Ordering::Relaxed) == my_gen
+            {
+                if let Ok(mut st) = shared.radio_status.lock() {
+                    *st = format!("Connecting to {}...", station_label);
+                }
+                if let Ok(mut np) = shared.now_playing.lock() {
+                    if !np.starts_with(station_label) {
+                        *np = format!("{} (buffering...)", station_label);
+                    }
+                }
+
+                match agent
+                    .get(&stream_url)
+                    .set("User-Agent", "Archipelago-1503/0.2")
+                    .call()
+                {
+                    Ok(resp) => {
+                        if let Ok(mut st) = shared.radio_status.lock() {
+                            *st = format!("Streaming live ({})", station_label);
+                        }
+                        let mut reader = resp.into_reader();
+                        let mut decoder = Mp3RawDecoder::new();
+                        let mut pcm_buf = [0i16; MAX_SAMPLES_PER_FRAME];
+                        let mut net_buf: Vec<u8> = Vec::with_capacity(32768);
+                        let mut chunk = [0u8; 8192];
+
+                        while !stop_flag.load(Ordering::Relaxed)
+                            && shared.radio_gen.load(Ordering::Relaxed) == my_gen
+                        {
+                            // Backpressure so the audio ring buffer stays around ~1.5s–2.5s
+                            let buffered = shared.radio_ring.lock().map_or(0, |r| r.len());
+                            if buffered > (SAMPLE_RATE as usize * 2 * 2) {
+                                std::thread::sleep(Duration::from_millis(35));
+                                continue;
+                            }
+
+                            match reader.read(&mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    net_buf.extend_from_slice(&chunk[..n]);
+                                    while net_buf.len() >= 4096 {
+                                        if let Some((frame, consumed)) =
+                                            decoder.next(&net_buf, &mut pcm_buf)
+                                        {
+                                            if let Mp3Frame::Audio(audio) = frame {
+                                                let stereo = normalize_to_stereo_44100(
+                                                    audio.samples(),
+                                                    audio.channels() as usize,
+                                                    audio.sample_rate(),
+                                                );
+                                                if let Ok(mut ring) = shared.radio_ring.lock() {
+                                                    ring.extend(stereo);
+                                                    let max_cap = SAMPLE_RATE as usize * 2 * 4;
+                                                    while ring.len() > max_cap {
+                                                        ring.pop_front();
+                                                    }
+                                                }
+                                            }
+                                            let drain_n = consumed.min(net_buf.len());
+                                            net_buf.drain(..drain_n);
+                                        } else {
+                                            let skip = net_buf.len().min(256);
+                                            net_buf.drain(..skip);
+                                            break;
+                                        }
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                    Err(ureq::Error::Status(451, _)) => {
+                        if let Ok(mut st) = shared.radio_status.lock() {
+                            *st = "UK-only stream (HTTP 451) — switch to Old Forge Radio Global"
+                                .to_string();
+                        }
+                        if let Ok(mut np) = shared.now_playing.lock() {
+                            *np = "Old Forge Radio UK unavailable outside UK (use Global)"
+                                .to_string();
+                        }
+                        return;
+                    }
+                    Err(e) => {
+                        if let Ok(mut st) = shared.radio_status.lock() {
+                            *st = format!("Stream error ({e}) — retrying...");
+                        }
+                    }
+                }
+
+                for _ in 0..30 {
+                    if stop_flag.load(Ordering::Relaxed)
+                        || shared.radio_gen.load(Ordering::Relaxed) != my_gen
+                    {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        })
+        .ok();
+}
+
+fn fetch_azuracast_now_playing(api_url: &str) -> Option<String> {
+    let resp = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(6))
+        .build()
+        .get(api_url)
+        .set("User-Agent", "Archipelago-1503/0.2")
+        .call()
+        .ok()?;
+    let val: serde_json::Value = resp.into_json().ok()?;
+    let song = val.get("now_playing")?.get("song")?;
+    let artist = song.get("artist").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let title = song.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if !artist.is_empty() && !title.is_empty() {
+        Some(format!("{} · {}", artist, title))
+    } else if !title.is_empty() {
+        Some(title.to_string())
+    } else {
+        None
     }
 }
 
@@ -216,104 +866,224 @@ fn run_linux_pcm_stream_loop(
         return;
     };
 
-    // Decode ocean seascape first so serene coastline waves fade in immediately,
-    // then lazily decode the medieval folk playlist on a helper thread.
+    // Decode ocean seascape first so serene coastline waves fade in immediately
     let ocean = decode_ogg_stereo_44100(&sounds_dir.join("ocean_ambience.ogg")).unwrap_or_default();
-    let music_tracks: Arc<Mutex<Vec<Vec<i16>>>> = Arc::new(Mutex::new(Vec::new()));
-    {
-        let tracks_ref = Arc::clone(&music_tracks);
-        let dir = sounds_dir.clone();
+
+    // Async on-demand track loader so we support 7 built-in tracks AND huge custom music folders
+    // without blocking the PCM audio clock or eating gigabytes of RAM.
+    let loaded_track: Arc<Mutex<Option<(u64, String, Vec<i16>)>>> = Arc::new(Mutex::new(None));
+    let load_ticket = Arc::new(AtomicU64::new(0));
+
+    let request_track_decode = |entry: TrackEntry,
+                                ticket_arc: &Arc<AtomicU64>,
+                                slot: &Arc<Mutex<Option<(u64, String, Vec<i16>)>>>,
+                                np_slot: &Arc<AudioSharedState>| {
+        let my_ticket = ticket_arc.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut np) = np_slot.now_playing.lock() {
+            *np = format!("Loading: {}...", entry.title);
+        }
+        let slot_c = Arc::clone(slot);
+        let ticket_c = Arc::clone(ticket_arc);
+        let shared_c = Arc::clone(np_slot);
         std::thread::spawn(move || {
-            for name in [
-                "music_old_tower_inn.ogg",
-                "music_market_day.ogg",
-                "music_minstrel_dance.ogg",
-            ] {
-                if let Ok(pcm) = decode_ogg_stereo_44100(&dir.join(name)) {
-                    if !pcm.is_empty() {
-                        if let Ok(mut guard) = tracks_ref.lock() {
-                            guard.push(pcm);
-                        }
+            if let Ok(pcm) = decode_audio_file_stereo_44100(&entry.path) {
+                if !pcm.is_empty() && ticket_c.load(Ordering::Relaxed) == my_ticket {
+                    if let Ok(mut g) = slot_c.lock() {
+                        *g = Some((my_ticket, entry.title.clone(), pcm));
+                    }
+                    if let Ok(mut np) = shared_c.now_playing.lock() {
+                        *np = entry.title;
                     }
                 }
             }
         });
-    }
+        my_ticket
+    };
 
     let mut ocean_cursor: usize = 0;
-    let mut track_idx: usize = 0;
-    let mut music_cursor: usize = 0;
-    let mut track_plays_left: u8 = 2; // Play each medieval loop cleanly twice, then rotate tracks
     let mut ocean_fade: f32 = 0.0;
+    let mut music_fade: f32 = 0.0;
     let mut active_sfx: Vec<ActiveSfx> = Vec::new();
     let mut byte_buf = vec![0u8; CHUNK_FRAMES * 4];
+
+    let mut cur_source: Option<MusicSource> = None;
+    let mut last_reload_gen: u64 = 0;
+    let mut track_idx: usize = 0;
+    let mut cur_track_pcm: Vec<i16> = Vec::new();
+    let mut cur_track_cursor: usize = 0;
+    let mut pending_ticket: u64 = 0;
 
     let chunk_dur = Duration::from_secs_f64(CHUNK_FRAMES as f64 / SAMPLE_RATE as f64);
     let mut next_deadline = Instant::now();
 
     while !stop_flag.load(Ordering::Relaxed) {
-        let enabled = shared.enabled.load(Ordering::Relaxed);
-        let music_enabled = enabled && shared.music_enabled.load(Ordering::Relaxed);
+        let levels = shared
+            .levels
+            .lock()
+            .map(|g| *g)
+            .unwrap_or(MixerLevels {
+                master_muted: false,
+                master_vol: 0.85,
+                ocean_enabled: true,
+                ocean_vol: 0.55,
+                music_enabled: true,
+                music_vol: 0.72,
+                music_source: MusicSource::BuiltInMedieval,
+            });
 
+        // Pull newly queued SFX
         if let Ok(mut q) = shared.sfx_queue.lock() {
             while let Some(sfx) = q.pop_front() {
                 active_sfx.push(sfx);
             }
         }
 
-        // Pull snapshot length & current track slice inside short lock per chunk
-        let music_guard = music_tracks.lock().ok();
-        let num_tracks = music_guard.as_ref().map_or(0, |v| v.len());
-        let cur_track: Option<&[i16]> = music_guard
-            .as_ref()
-            .and_then(|v| if v.is_empty() { None } else { Some(v[track_idx % v.len()].as_slice()) });
+        // Handle playlist source changes, folder reloads, and manual next/prev track skips
+        let reload_gen = shared.track_reload_gen.load(Ordering::Relaxed);
+        let skip_delta = shared
+            .track_skip_delta
+            .lock()
+            .map(|mut d| {
+                let v = *d;
+                *d = 0;
+                v
+            })
+            .unwrap_or(0);
 
-        let target_ocean_fade = if enabled { 1.0 } else { 0.0 };
+        let source_changed = cur_source != Some(levels.music_source) || reload_gen != last_reload_gen;
+        if source_changed {
+            cur_source = Some(levels.music_source);
+            last_reload_gen = reload_gen;
+            track_idx = 0;
+            cur_track_pcm.clear();
+            cur_track_cursor = 0;
+            pending_ticket = 0;
+        }
+
+        if !levels.music_source.is_radio() && levels.music_enabled && !levels.master_muted {
+            let playlist: Vec<TrackEntry> = match levels.music_source {
+                MusicSource::BuiltInMedieval => shared.builtin_playlist.clone(),
+                MusicSource::CustomFolder => shared
+                    .custom_playlist
+                    .lock()
+                    .map(|v| v.clone())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+
+            if playlist.is_empty() {
+                cur_track_pcm.clear();
+                if let Ok(mut np) = shared.now_playing.lock() {
+                    *np = if levels.music_source == MusicSource::CustomFolder {
+                        "No folder loaded (choose a music folder)".to_string()
+                    } else {
+                        "No built-in tracks found".to_string()
+                    };
+                }
+            } else {
+                if skip_delta != 0 {
+                    let len = playlist.len() as isize;
+                    track_idx = ((track_idx as isize + skip_delta as isize).rem_euclid(len)) as usize;
+                    cur_track_pcm.clear();
+                    cur_track_cursor = 0;
+                    pending_ticket = 0;
+                }
+
+                // Check if our background decode finished
+                if pending_ticket != 0 {
+                    if let Ok(mut slot) = loaded_track.lock() {
+                        if let Some((tkt, _title, pcm)) = slot.take() {
+                            if tkt == pending_ticket {
+                                cur_track_pcm = pcm;
+                                cur_track_cursor = 0;
+                                pending_ticket = 0;
+                            }
+                        }
+                    }
+                }
+
+                // Kick off decode if empty and not already loading
+                if cur_track_pcm.is_empty() && pending_ticket == 0 {
+                    let entry = playlist[track_idx % playlist.len()].clone();
+                    pending_ticket =
+                        request_track_decode(entry, &load_ticket, &loaded_track, &shared);
+                }
+            }
+        }
+
+        // Completely independent category gains!
+        let master = if levels.master_muted {
+            0.0
+        } else {
+            levels.master_vol
+        };
+        let target_ocean = if levels.ocean_enabled {
+            0.30 * levels.ocean_vol * master
+        } else {
+            0.0
+        };
+        let target_music = if levels.music_enabled {
+            0.48 * levels.music_vol * master
+        } else {
+            0.0
+        };
+
+        let mut radio_guard = if levels.music_source.is_radio() {
+            shared.radio_ring.lock().ok()
+        } else {
+            None
+        };
+
+        let mut finished_track = false;
 
         for frame in 0..CHUNK_FRAMES {
-            ocean_fade += (target_ocean_fade - ocean_fade) * 0.0008;
+            ocean_fade += (target_ocean - ocean_fade) * 0.0012;
+            music_fade += (target_music - music_fade) * 0.0015;
 
             let mut l: f32 = 0.0;
             let mut r: f32 = 0.0;
 
-            if ocean.len() >= 2 && ocean_fade > 0.001 {
-                let gain = 0.24 * ocean_fade;
-                l += ocean[ocean_cursor] as f32 * gain;
-                r += ocean[ocean_cursor + 1] as f32 * gain;
+            // 1. Coastal Ocean Ambience (independent!)
+            if ocean.len() >= 2 && ocean_fade > 0.0005 {
+                l += ocean[ocean_cursor] as f32 * ocean_fade;
+                r += ocean[ocean_cursor + 1] as f32 * ocean_fade;
                 ocean_cursor += 2;
                 if ocean_cursor >= ocean.len() {
                     ocean_cursor = 0;
                 }
             }
 
-            if music_enabled {
-                if let Some(track) = cur_track {
-                    if track.len() >= 2 {
-                        let fade_samples = (SAMPLE_RATE as usize * 2) * 2; // ~2s gentle fade when entering/leaving track
-                        let mut track_env = 0.38_f32;
-                        if track_plays_left == 2 && music_cursor < fade_samples {
-                            track_env *= music_cursor as f32 / fade_samples as f32;
-                        } else if track_plays_left <= 1 && music_cursor + fade_samples > track.len() {
-                            let rem = track.len().saturating_sub(music_cursor);
-                            track_env *= rem as f32 / fade_samples as f32;
+            // 2. Music or Live Radio (independent!)
+            if music_fade > 0.0005 {
+                if levels.music_source.is_radio() {
+                    if let Some(ref mut ring) = radio_guard {
+                        if ring.len() >= 2 {
+                            let sl = ring.pop_front().unwrap_or(0) as f32;
+                            let sr = ring.pop_front().unwrap_or(0) as f32;
+                            l += sl * music_fade;
+                            r += sr * music_fade;
                         }
-
-                        l += track[music_cursor] as f32 * track_env;
-                        r += track[music_cursor + 1] as f32 * track_env;
-                        music_cursor += 2;
-                        if music_cursor >= track.len() {
-                            music_cursor = 0;
-                            track_plays_left = track_plays_left.saturating_sub(1);
-                            if track_plays_left == 0 && num_tracks > 0 {
-                                track_idx = (track_idx + 1) % num_tracks;
-                                track_plays_left = 2;
-                            }
-                        }
+                    }
+                } else if cur_track_pcm.len() >= 2 && cur_track_cursor + 1 < cur_track_pcm.len() {
+                    let fade_samples = (SAMPLE_RATE as usize * 2) * 2; // 2s soft fade-in/out
+                    let mut env = music_fade;
+                    if cur_track_cursor < fade_samples {
+                        env *= cur_track_cursor as f32 / fade_samples as f32;
+                    } else if cur_track_cursor + fade_samples > cur_track_pcm.len() {
+                        let rem = cur_track_pcm.len().saturating_sub(cur_track_cursor);
+                        env *= rem as f32 / fade_samples as f32;
+                    }
+                    l += cur_track_pcm[cur_track_cursor] as f32 * env;
+                    r += cur_track_pcm[cur_track_cursor + 1] as f32 * env;
+                    cur_track_cursor += 2;
+                    if cur_track_cursor + 1 >= cur_track_pcm.len() {
+                        finished_track = true;
                     }
                 }
             }
 
-            if enabled && !active_sfx.is_empty() {
+            // 3. Categorised SFX (already weighted by category toggle & volume on enqueue)
+            if !levels.master_muted && !active_sfx.is_empty() {
                 for sfx in &mut active_sfx {
                     if sfx.cursor + 1 < sfx.samples.len() {
                         l += sfx.samples[sfx.cursor] as f32 * sfx.gain;
@@ -323,13 +1093,27 @@ fn run_linux_pcm_stream_loop(
                 }
             }
 
-            let li = (l.clamp(-32767.0, 32767.0)) as i16;
-            let ri = (r.clamp(-32767.0, 32767.0)) as i16;
+            let li = l.clamp(-32767.0, 32767.0) as i16;
+            let ri = r.clamp(-32767.0, 32767.0) as i16;
             let bi = frame * 4;
             byte_buf[bi..bi + 2].copy_from_slice(&li.to_le_bytes());
             byte_buf[bi + 2..bi + 4].copy_from_slice(&ri.to_le_bytes());
         }
-        drop(music_guard);
+        drop(radio_guard);
+
+        if finished_track {
+            let playlist_len = match levels.music_source {
+                MusicSource::BuiltInMedieval => shared.builtin_playlist.len(),
+                MusicSource::CustomFolder => shared.custom_playlist.lock().map_or(0, |v| v.len()),
+                _ => 0,
+            };
+            if playlist_len > 0 {
+                track_idx = (track_idx + 1) % playlist_len;
+            }
+            cur_track_pcm.clear();
+            cur_track_cursor = 0;
+            pending_ticket = 0;
+        }
 
         active_sfx.retain(|s| s.cursor + 1 < s.samples.len());
 
@@ -337,7 +1121,6 @@ fn run_linux_pcm_stream_loop(
             break;
         }
 
-        // PipeWire blocks writes once buffered, so pacing avoids burst CPU wakeups if paused
         next_deadline += chunk_dur;
         let now = Instant::now();
         if now + Duration::from_millis(8) < next_deadline {
@@ -358,7 +1141,6 @@ fn run_fallback_file_loop(
     shared: Arc<AudioSharedState>,
     stop_flag: Arc<AtomicBool>,
 ) {
-    // Non-Linux fallback: decode OGG ocean & first medieval track into temp WAVs in XDG cache
     let cache_dir = xdg_app_data_dir().join("audio_cache");
     let _ = fs::create_dir_all(&cache_dir);
     let ocean_wav = cache_dir.join("ocean_ambience.wav");
@@ -377,20 +1159,36 @@ fn run_fallback_file_loop(
     let mut last_ocean = Instant::now() - Duration::from_secs(60);
     let mut last_music = Instant::now() - Duration::from_secs(60);
     while !stop_flag.load(Ordering::Relaxed) {
-        let enabled = shared.enabled.load(Ordering::Relaxed);
-        let music_enabled = enabled && shared.music_enabled.load(Ordering::Relaxed);
+        let levels = shared.levels.lock().map(|g| *g).unwrap_or(MixerLevels {
+            master_muted: false,
+            master_vol: 0.85,
+            ocean_enabled: true,
+            ocean_vol: 0.55,
+            music_enabled: true,
+            music_vol: 0.72,
+            music_source: MusicSource::BuiltInMedieval,
+        });
 
-        if enabled && ocean_wav.exists() && last_ocean.elapsed() >= Duration::from_secs(41) {
+        // Independent category checks on non-Linux too!
+        if !levels.master_muted
+            && levels.ocean_enabled
+            && ocean_wav.exists()
+            && last_ocean.elapsed() >= Duration::from_secs(41)
+        {
             spawn_simple_file_play(&ocean_wav);
             last_ocean = Instant::now();
         }
-        if music_enabled && music_wav.exists() && last_music.elapsed() >= Duration::from_secs(49) {
+        if !levels.master_muted
+            && levels.music_enabled
+            && music_wav.exists()
+            && last_music.elapsed() >= Duration::from_secs(49)
+        {
             spawn_simple_file_play(&music_wav);
             last_music = Instant::now();
         }
         if let Ok(mut q) = shared.sfx_queue.lock() {
             while let Some(sfx) = q.pop_front() {
-                if enabled {
+                if !levels.master_muted {
                     let tmp = cache_dir.join("sfx_tmp.wav");
                     write_pcm_wav(&tmp, SAMPLE_RATE, &sfx.samples);
                     spawn_simple_file_play(&tmp);
@@ -433,6 +1231,20 @@ fn command_exists(cmd: &str) -> bool {
         .unwrap_or(false)
 }
 
+pub fn decode_audio_file_stereo_44100(path: &Path) -> Result<Vec<i16>, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "ogg" => decode_ogg_stereo_44100(path),
+        "mp3" => decode_mp3_stereo_44100(path),
+        "wav" => decode_wav_stereo_44100(path),
+        _ => Err(format!("unsupported audio format: {}", path.display())),
+    }
+}
+
 pub fn decode_ogg_stereo_44100(path: &Path) -> Result<Vec<i16>, String> {
     let file = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
     let mut reader =
@@ -445,26 +1257,112 @@ pub fn decode_ogg_stereo_44100(path: &Path) -> Result<Vec<i16>, String> {
         .read_dec_packet_itl()
         .map_err(|e| format!("decode {}: {e}", path.display()))?
     {
-        if channels == 2 {
-            raw.extend_from_slice(&pkt);
-        } else if channels == 1 {
-            for s in pkt {
-                raw.push(s);
-                raw.push(s);
-            }
-        } else if channels > 2 {
-            for frame in pkt.chunks_exact(channels) {
-                raw.push(frame[0]);
-                raw.push(frame[1]);
-            }
+        push_interleaved_stereo(&pkt, channels, &mut raw);
+    }
+
+    Ok(resample_stereo(raw, src_rate))
+}
+
+pub fn decode_mp3_stereo_44100(path: &Path) -> Result<Vec<i16>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut decoder = Mp3Decoder::new(&bytes);
+    let mut out = Vec::new();
+    while let Some(frame) = decoder.next() {
+        if let Mp3Frame::Audio(audio) = frame {
+            let chunk = normalize_to_stereo_44100(
+                audio.samples(),
+                audio.channels() as usize,
+                audio.sample_rate(),
+            );
+            out.extend_from_slice(&chunk);
         }
     }
+    if out.is_empty() {
+        return Err(format!("no MP3 audio frames decoded from {}", path.display()));
+    }
+    Ok(out)
+}
 
-    if src_rate == SAMPLE_RATE || raw.len() < 4 {
-        return Ok(raw);
+pub fn decode_wav_stereo_44100(path: &Path) -> Result<Vec<i16>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err(format!("not a RIFF WAVE file: {}", path.display()));
+    }
+    let mut channels = 2usize;
+    let mut src_rate = SAMPLE_RATE;
+    let mut bits_per_sample = 16u16;
+    let mut pos = 12usize;
+    let mut data_slice: Option<&[u8]> = None;
+
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let sz = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let body_start = pos + 8;
+        let body_end = (body_start + sz).min(bytes.len());
+        if id == b"fmt " && body_end - body_start >= 16 {
+            let fmt_tag = u16::from_le_bytes([bytes[body_start], bytes[body_start + 1]]);
+            if fmt_tag != 1 {
+                return Err("only uncompressed PCM WAV is supported".into());
+            }
+            channels = u16::from_le_bytes([bytes[body_start + 2], bytes[body_start + 3]]) as usize;
+            src_rate = u32::from_le_bytes([
+                bytes[body_start + 4],
+                bytes[body_start + 5],
+                bytes[body_start + 6],
+                bytes[body_start + 7],
+            ]);
+            bits_per_sample =
+                u16::from_le_bytes([bytes[body_start + 14], bytes[body_start + 15]]);
+        } else if id == b"data" {
+            data_slice = Some(&bytes[body_start..body_end]);
+            break;
+        }
+        pos = body_end + (sz % 2);
     }
 
-    // Simple linear resampler to 44100 Hz stereo if a custom user OGG differs
+    if bits_per_sample != 16 {
+        return Err(format!("unsupported WAV bit depth: {bits_per_sample}"));
+    }
+    let data = data_slice.ok_or_else(|| "WAV missing data chunk".to_string())?;
+    let mut samples = Vec::with_capacity(data.len() / 2);
+    for pair in data.chunks_exact(2) {
+        samples.push(i16::from_le_bytes([pair[0], pair[1]]));
+    }
+    Ok(normalize_to_stereo_44100(&samples, channels, src_rate))
+}
+
+fn push_interleaved_stereo(pkt: &[i16], channels: usize, out: &mut Vec<i16>) {
+    if channels == 2 {
+        out.extend_from_slice(pkt);
+    } else if channels == 1 {
+        out.reserve(pkt.len() * 2);
+        for &s in pkt {
+            out.push(s);
+            out.push(s);
+        }
+    } else if channels > 2 {
+        for frame in pkt.chunks_exact(channels) {
+            out.push(frame[0]);
+            out.push(frame[1]);
+        }
+    }
+}
+
+fn normalize_to_stereo_44100(pkt: &[i16], channels: usize, src_rate: u32) -> Vec<i16> {
+    let mut stereo = Vec::with_capacity(if channels == 1 { pkt.len() * 2 } else { pkt.len() });
+    push_interleaved_stereo(pkt, channels, &mut stereo);
+    resample_stereo(stereo, src_rate)
+}
+
+fn resample_stereo(raw: Vec<i16>, src_rate: u32) -> Vec<i16> {
+    if src_rate == SAMPLE_RATE || src_rate == 0 || raw.len() < 4 {
+        return raw;
+    }
     let src_frames = raw.len() / 2;
     let dst_frames = ((src_frames as f64) * (SAMPLE_RATE as f64 / src_rate as f64)) as usize;
     let mut out = Vec::with_capacity(dst_frames * 2);
@@ -479,7 +1377,7 @@ pub fn decode_ogg_stereo_44100(path: &Path) -> Result<Vec<i16>, String> {
         out.push((l0 + (l1 - l0) * frac) as i16);
         out.push((r0 + (r1 - r0) * frac) as i16);
     }
-    Ok(out)
+    out
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -604,6 +1502,10 @@ mod tests {
             ("music_old_tower_inn.ogg", 40.0),
             ("music_market_day.ogg", 55.0),
             ("music_minstrel_dance.ogg", 45.0),
+            ("music_bards_tale.ogg", 45.0),
+            ("music_exploration.ogg", 60.0),
+            ("music_harvest_season.ogg", 60.0),
+            ("music_kings_feast.ogg", 45.0),
         ] {
             let pcm = decode_ogg_stereo_44100(&sounds_dir.join(file))
                 .unwrap_or_else(|e| panic!("failed to decode {file}: {e}"));
@@ -617,5 +1519,18 @@ mod tests {
                 .sqrt();
             assert!(rms > 0.01, "{file} RMS too quiet: {rms}");
         }
+    }
+
+    #[test]
+    fn test_audio_settings_defaults_prevent_stall_chime_spam() {
+        let cfg = AudioSettings::default();
+        assert!(cfg.ocean_enabled);
+        assert!(cfg.music_enabled);
+        assert!(cfg.ui_build_sfx_enabled);
+        assert!(cfg.alerts_sfx_enabled);
+        assert!(
+            !cfg.market_chimes_enabled,
+            "Passive market stall coin chimes should default OFF so towns don't bing nonstop"
+        );
     }
 }
