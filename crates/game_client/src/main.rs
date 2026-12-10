@@ -188,10 +188,10 @@ fn setup_scene(
         Camera3d::default(),
         Transform::from_xyz(35.0, 22.0, 42.0).looking_at(Vec3::new(24.0, 0.0, 28.0), Vec3::Y),
         DistanceFog {
-            color: Color::srgba(0.56, 0.74, 0.86, 1.0),
+            color: Color::srgba(0.62, 0.78, 0.88, 1.0),
             falloff: FogFalloff::Linear {
-                start: 36.0,
-                end: 90.0,
+                start: 52.0,
+                end: 138.0,
             },
             ..default()
         },

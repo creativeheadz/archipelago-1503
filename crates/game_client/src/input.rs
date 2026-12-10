@@ -72,7 +72,7 @@ pub fn update_camera_and_cursor(
 
     if !ui.pointer_over_ui {
         for ev in wheel.read() {
-            rig.target_distance = (rig.target_distance - ev.y * 2.4).clamp(7.5, 58.0);
+            rig.target_distance = (rig.target_distance - ev.y * 2.4).clamp(7.5, 88.0);
         }
     } else {
         wheel.clear();

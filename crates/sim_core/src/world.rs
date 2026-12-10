@@ -60,6 +60,73 @@ pub struct Tile {
     pub explored: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapSizePreset {
+    Standard,
+    Large,
+    Huge,
+}
+
+impl MapSizePreset {
+    pub fn dimensions(self) -> (u16, u16) {
+        match self {
+            MapSizePreset::Standard => (72, 56),
+            MapSizePreset::Large => (128, 96),
+            MapSizePreset::Huge => (192, 144),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MapSizePreset::Standard => "Standard (72×56 · 3 Islands)",
+            MapSizePreset::Large => "Large (128×96 · 8 Islands)",
+            MapSizePreset::Huge => "Huge (192×144 · 14 Islands)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretKind {
+    Shipwreck,
+    AncientRuins,
+    SmugglerCove,
+    SunkenTreasure,
+    FertileSpring,
+    HermitObservatory,
+}
+
+impl SecretKind {
+    pub fn is_water_site(self) -> bool {
+        matches!(self, SecretKind::Shipwreck | SecretKind::SunkenTreasure)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SecretKind::Shipwreck => "Shipwreck",
+            SecretKind::AncientRuins => "Ancient Ruins",
+            SecretKind::SmugglerCove => "Smuggler's Cove",
+            SecretKind::SunkenTreasure => "Sunken Treasure",
+            SecretKind::FertileSpring => "Fertile Spring",
+            SecretKind::HermitObservatory => "Hermit's Observatory",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MapSecret {
+    pub id: u32,
+    pub kind: SecretKind,
+    pub x: u16,
+    pub y: u16,
+    pub name: String,
+    pub claimed: bool,
+    pub gold_reward: i32,
+    pub resource_reward: Option<(String, i32)>,
+    pub reveal_radius: f32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorldMap {
     pub width: u16,
@@ -68,6 +135,8 @@ pub struct WorldMap {
     pub starter_hub_tile: (u16, u16),
     pub starter_ship_tile: (u16, u16),
     pub raider_camp_tile: (u16, u16),
+    #[serde(default)]
+    pub secrets: Vec<MapSecret>,
 }
 
 impl WorldMap {
@@ -75,43 +144,168 @@ impl WorldMap {
         let mut rng = StdRng::seed_from_u64(seed);
         let mut tiles = Vec::with_capacity((width as usize) * (height as usize));
 
-        // Three island centers (normalized 0..1)
-        // Island 1: Large starter island (west-south-center)
-        // Island 2: Northern meadow island
-        // Island 3: Eastern iron & corsair island
         let w = width as f32;
         let h = height as f32;
 
-        let i1_cx = w * 0.34;
-        let i1_cy = h * 0.52;
-        let i2_cx = w * 0.42;
-        let i2_cy = h * 0.19;
-        let i3_cx = w * 0.78;
-        let i3_cy = h * 0.48;
+        // Build island seeds: classic 3-island layout for Standard maps (<= 80 wide),
+        // sprawling multi-island archipelagos for Large (128x96) and Huge (192x144) maps!
+        struct IslandSpec {
+            cx: f32,
+            cy: f32,
+            rx: f32,
+            ry: f32,
+            radius: f32,
+            has_bay: bool,
+            mountain_bias: f32,
+        }
+
+        let mut island_specs: Vec<IslandSpec> = Vec::new();
+        let i1_cx;
+        let i1_cy;
+        let far_cx;
+        let far_cy;
+
+        if width <= 80 {
+            i1_cx = w * 0.34;
+            i1_cy = h * 0.52;
+            far_cx = w * 0.78;
+            far_cy = h * 0.48;
+            island_specs.push(IslandSpec {
+                cx: i1_cx,
+                cy: i1_cy,
+                rx: 1.15,
+                ry: 1.0,
+                radius: 17.0,
+                has_bay: true,
+                mountain_bias: 0.0,
+            });
+            island_specs.push(IslandSpec {
+                cx: w * 0.42,
+                cy: h * 0.19,
+                rx: 1.25,
+                ry: 1.0,
+                radius: 9.5,
+                has_bay: false,
+                mountain_bias: 0.0,
+            });
+            island_specs.push(IslandSpec {
+                cx: far_cx,
+                cy: far_cy,
+                rx: 1.0,
+                ry: 1.15,
+                radius: 12.5,
+                has_bay: false,
+                mountain_bias: 0.0,
+            });
+        } else {
+            // Starter island anchored in the south-west quadrant with generous room to grow
+            i1_cx = w * 0.22;
+            i1_cy = h * 0.62;
+            island_specs.push(IslandSpec {
+                cx: i1_cx,
+                cy: i1_cy,
+                rx: 1.18,
+                ry: 1.02,
+                radius: if width >= 180 { 22.0 } else { 19.0 },
+                has_bay: true,
+                mountain_bias: -0.02,
+            });
+
+            // Guaranteed distant Corsair stronghold island in north-east
+            far_cx = w * 0.82;
+            far_cy = h * 0.24;
+            island_specs.push(IslandSpec {
+                cx: far_cx,
+                cy: far_cy,
+                rx: 1.08,
+                ry: 1.15,
+                radius: if width >= 180 { 16.5 } else { 14.0 },
+                has_bay: false,
+                mountain_bias: 0.08,
+            });
+
+            // Scatter additional varied islands across the huge ocean
+            let target_islands = if width >= 180 { 14usize } else { 8usize };
+            for _attempt in 0..420 {
+                if island_specs.len() >= target_islands {
+                    break;
+                }
+                let radius = rng.gen_range(8.5_f32..17.5_f32);
+                let margin = radius + 6.0;
+                if w <= margin * 2.0 || h <= margin * 2.0 {
+                    continue;
+                }
+                let cx = rng.gen_range(margin..(w - margin));
+                let cy = rng.gen_range(margin..(h - margin));
+                let too_close = island_specs.iter().any(|other| {
+                    let dx = other.cx - cx;
+                    let dy = other.cy - cy;
+                    let min_sep = other.radius + radius + 7.5;
+                    dx * dx + dy * dy < min_sep * min_sep
+                });
+                if too_close {
+                    continue;
+                }
+                island_specs.push(IslandSpec {
+                    cx,
+                    cy,
+                    rx: rng.gen_range(0.85..1.35),
+                    ry: rng.gen_range(0.85..1.35),
+                    radius,
+                    has_bay: false,
+                    mountain_bias: rng.gen_range(-0.04..0.10),
+                });
+            }
+        }
+
+        let seed_phase_a = (seed % 997) as f32 * 0.031;
+        let seed_phase_b = ((seed / 997) % 991) as f32 * 0.027;
 
         for y in 0..height {
             for x in 0..width {
                 let fx = x as f32;
                 let fy = y as f32;
 
-                // Subtle deterministic noise for organic coastlines
-                let n = ((fx * 0.21 + (seed as f32) * 0.01).sin() * (fy * 0.19).cos()) * 1.8
-                    + ((fx * 0.09 - fy * 0.11).sin()) * 1.4;
+                // Multi-frequency deterministic coastline noise
+                let n = if width <= 80 {
+                    ((fx * 0.21 + (seed as f32) * 0.01).sin() * (fy * 0.19).cos()) * 1.8
+                        + ((fx * 0.09 - fy * 0.11).sin()) * 1.4
+                } else {
+                    ((fx * 0.19 + seed_phase_a).sin() * (fy * 0.17 + seed_phase_b).cos()) * 2.1
+                        + ((fx * 0.08 - fy * 0.10 + seed_phase_a).sin()) * 1.9
+                        + ((fx * 0.34 + fy * 0.29).cos()) * 0.65
+                };
 
-                let d1 = (((fx - i1_cx) / 1.15).powi(2) + (fy - i1_cy).powi(2)).sqrt() + n;
-                let d2 = (((fx - i2_cx) / 1.25).powi(2) + (fy - i2_cy).powi(2)).sqrt() + n * 0.8;
-                let d3 = ((fx - i3_cx).powi(2) + ((fy - i3_cy) / 1.15).powi(2)).sqrt() + n;
+                let mut elev = 0.0_f32;
+                let mut near_coast_water = false;
+                let mut m_bias = 0.0_f32;
 
-                // Carve a nice coastal bay on the south-west edge of Island 1 for the starter Contor!
-                let bay_dist = ((fx - (i1_cx - 11.5)).powi(2) + (fy - (i1_cy + 10.5)).powi(2)).sqrt();
+                for (idx_i, spec) in island_specs.iter().enumerate() {
+                    let n_scale = if idx_i == 1 && width <= 80 { 0.8 } else { 1.0 };
+                    let d = (((fx - spec.cx) / spec.rx).powi(2)
+                        + ((fy - spec.cy) / spec.ry).powi(2))
+                    .sqrt()
+                        + n * n_scale;
+                    if d < spec.radius + 4.5 {
+                        near_coast_water = true;
+                    }
+                    let mut hi = (spec.radius - d).max(0.0) / spec.radius;
+                    if spec.has_bay {
+                        let bay_dist = ((fx - (spec.cx - spec.radius * 0.68)).powi(2)
+                            + (fy - (spec.cy + spec.radius * 0.62)).powi(2))
+                        .sqrt();
+                        if bay_dist < 4.5 {
+                            hi -= 0.35;
+                        }
+                    }
+                    if hi > elev {
+                        elev = hi;
+                        m_bias = spec.mountain_bias;
+                    }
+                }
 
-                let h1 = (17.0 - d1).max(0.0) / 17.0 - if bay_dist < 4.5 { 0.35 } else { 0.0 };
-                let h2 = (9.5 - d2).max(0.0) / 9.5;
-                let h3 = (12.5 - d3).max(0.0) / 12.5;
-
-                let elev = h1.max(h2).max(h3);
                 let terrain = if elev <= 0.01 {
-                    if d1 < 22.0 || d2 < 13.0 || d3 < 16.0 {
+                    if near_coast_water {
                         TerrainKind::Water
                     } else {
                         TerrainKind::DeepWater
@@ -120,7 +314,7 @@ impl WorldMap {
                     TerrainKind::Water
                 } else if elev < 0.19 {
                     TerrainKind::Sand
-                } else if elev > 0.84 {
+                } else if elev + m_bias > 0.84 {
                     TerrainKind::Mountain
                 } else {
                     TerrainKind::Grass
@@ -151,24 +345,37 @@ impl WorldMap {
             starter_hub_tile: (0, 0),
             starter_ship_tile: (0, 0),
             raider_camp_tile: (0, 0),
+            secrets: Vec::new(),
         };
 
         // Flood-fill island IDs
         map.assign_island_ids();
 
-        // Find starter coastal spot on Island 1 (southern/western coast near bay)
-        let hub_tile = map.find_coastal_site(1, i1_cx - 8.0, i1_cy + 7.0);
+        // Find starter island ID at (i1_cx, i1_cy)
+        let starter_island_id = {
+            let t = map.get(
+                (i1_cx as u16).min(width - 1),
+                (i1_cy as u16).min(height - 1),
+            );
+            if t.island_id > 0 { t.island_id } else { 1 }
+        };
+
+        // Find starter coastal spot on starter island (south-western coast near bay)
+        let hub_tile = map.find_coastal_site(starter_island_id, i1_cx - 8.0, i1_cy + 7.0);
         map.starter_hub_tile = hub_tile;
 
         // Place starter ship in nearby water
         map.starter_ship_tile = map.find_water_near(hub_tile.0, hub_tile.1);
 
-        // Decorate islands with forests, stone outcrops, iron veins, and salt dome
-        map.populate_resources(&mut rng, hub_tile);
+        // Decorate islands with forests, stone outcrops, iron veins, and salt domes
+        map.populate_resources(&mut rng, hub_tile, starter_island_id);
 
-        // Find raider camp on Island 3 (or far side of map if Island 3 is tiny)
-        let camp = map.find_land_site_near(i3_cx as u16, i3_cy as u16);
+        // Find raider camp on the distant stronghold island
+        let camp = map.find_land_site_near(far_cx as u16, far_cy as u16);
         map.raider_camp_tile = camp;
+
+        // Scatter randomised secrets across distant islands and uncharted seas
+        map.populate_secrets(&mut rng, hub_tile, starter_island_id);
 
         // Reveal initial area around starter hub & ship
         map.reveal_radius(hub_tile.0 as f32, hub_tile.1 as f32, 16.0);
@@ -332,7 +539,7 @@ impl WorldMap {
         best
     }
 
-    fn populate_resources(&mut self, rng: &mut StdRng, hub: (u16, u16)) {
+    fn populate_resources(&mut self, rng: &mut StdRng, hub: (u16, u16), starter_island_id: u16) {
         // Clear grass area immediately around starter hub so building is pleasant
         for y in 0..self.height {
             for x in 0..self.width {
@@ -348,19 +555,201 @@ impl WorldMap {
             }
         }
 
-        // Guarantee starter deposits on Island 1 within easy reach of hub!
-        self.place_deposit_cluster(1, TerrainKind::Forest, hub.0 + 6, hub.1.saturating_sub(4), 6, 100);
-        self.place_deposit_cluster(1, TerrainKind::StoneDeposit, hub.0 + 8, hub.1.saturating_sub(8), 3, 250);
-        self.place_deposit_cluster(1, TerrainKind::StoneDeposit, hub.0 + 3, hub.1.saturating_sub(11), 2, 250);
-        self.place_deposit_cluster(1, TerrainKind::IronDeposit, hub.0 + 11, hub.1.saturating_sub(13), 3, 250);
-        self.place_deposit_cluster(1, TerrainKind::SaltDeposit, hub.0 + 7, hub.1.saturating_sub(15), 2, 250);
+        // Guarantee starter deposits on Starter Island within easy reach of hub!
+        self.place_deposit_cluster(starter_island_id, TerrainKind::Forest, hub.0 + 6, hub.1.saturating_sub(4), 6, 100);
+        self.place_deposit_cluster(starter_island_id, TerrainKind::StoneDeposit, hub.0 + 8, hub.1.saturating_sub(8), 3, 250);
+        self.place_deposit_cluster(starter_island_id, TerrainKind::StoneDeposit, hub.0 + 3, hub.1.saturating_sub(11), 2, 250);
+        self.place_deposit_cluster(starter_island_id, TerrainKind::IronDeposit, hub.0 + 11, hub.1.saturating_sub(13), 3, 250);
+        self.place_deposit_cluster(starter_island_id, TerrainKind::SaltDeposit, hub.0 + 7, hub.1.saturating_sub(15), 2, 250);
 
-        // Deposits on Island 2 & 3
-        let w = self.width;
-        let h = self.height;
-        self.place_deposit_cluster(2, TerrainKind::StoneDeposit, (w as f32 * 0.42) as u16, (h as f32 * 0.19) as u16, 3, 300);
-        self.place_deposit_cluster(3, TerrainKind::IronDeposit, (w as f32 * 0.76) as u16, (h as f32 * 0.45) as u16, 4, 400);
-        self.place_deposit_cluster(3, TerrainKind::StoneDeposit, (w as f32 * 0.80) as u16, (h as f32 * 0.52) as u16, 3, 300);
+        if self.width <= 80 {
+            let w = self.width;
+            let h = self.height;
+            self.place_deposit_cluster(2, TerrainKind::StoneDeposit, (w as f32 * 0.42) as u16, (h as f32 * 0.19) as u16, 3, 300);
+            self.place_deposit_cluster(3, TerrainKind::IronDeposit, (w as f32 * 0.76) as u16, (h as f32 * 0.45) as u16, 4, 400);
+            self.place_deposit_cluster(3, TerrainKind::StoneDeposit, (w as f32 * 0.80) as u16, (h as f32 * 0.52) as u16, 3, 300);
+        } else {
+            // Collect centroids for every outer island so each gets distinctive mineral riches
+            let mut sums: std::collections::HashMap<u16, (u64, u64, u64)> = std::collections::HashMap::new();
+            for t in &self.tiles {
+                if t.island_id > 0 && t.island_id != starter_island_id {
+                    let e = sums.entry(t.island_id).or_insert((0, 0, 0));
+                    e.0 += t.x as u64;
+                    e.1 += t.y as u64;
+                    e.2 += 1;
+                }
+            }
+            let mut ids: Vec<u16> = sums.keys().copied().collect();
+            ids.sort_unstable();
+            for (rank, iid) in ids.into_iter().enumerate() {
+                let (sx, sy, cnt) = sums[&iid];
+                if cnt < 24 {
+                    continue;
+                }
+                let cx = (sx / cnt) as u16;
+                let cy = (sy / cnt) as u16;
+                match rank % 3 {
+                    0 => {
+                        self.place_deposit_cluster(iid, TerrainKind::IronDeposit, cx, cy, 5, 450);
+                        self.place_deposit_cluster(iid, TerrainKind::StoneDeposit, cx.saturating_add(4), cy.saturating_sub(3), 3, 350);
+                    }
+                    1 => {
+                        self.place_deposit_cluster(iid, TerrainKind::SaltDeposit, cx, cy, 4, 420);
+                        self.place_deposit_cluster(iid, TerrainKind::StoneDeposit, cx.saturating_sub(3), cy.saturating_add(3), 3, 320);
+                    }
+                    _ => {
+                        self.place_deposit_cluster(iid, TerrainKind::StoneDeposit, cx, cy, 4, 380);
+                        self.place_deposit_cluster(iid, TerrainKind::IronDeposit, cx.saturating_add(3), cy.saturating_add(2), 3, 350);
+                        self.place_deposit_cluster(iid, TerrainKind::SaltDeposit, cx.saturating_sub(3), cy.saturating_sub(2), 2, 320);
+                    }
+                }
+            }
+        }
+    }
+
+    fn populate_secrets(&mut self, rng: &mut StdRng, hub: (u16, u16), _starter_island_id: u16) {
+        let target_count: usize = if self.width >= 180 {
+            24
+        } else if self.width >= 110 {
+            14
+        } else {
+            6
+        };
+
+        const SHIPWRECK_NAMES: &[&str] = &[
+            "Wreck of the Santa Clara",
+            "Gilded Carrack Hulk",
+            "Shattered Spice Galleon",
+            "Barnacled Hanseatic Cog",
+            "Driftwood Charter Vessel",
+        ];
+        const RUIN_NAMES: &[&str] = &[
+            "Mossy Stone Obelisk",
+            "Sunken Astrolabe Arch",
+            "Forgotten Watchman's Shrine",
+            "Weathered Navigator's Cairn",
+            "Old Basalt Sanctuary",
+        ];
+        const COVE_NAMES: &[&str] = &[
+            "Corsair Smuggler's Cache",
+            "Hidden Rum Barrel Stash",
+            "Freebooter's Supply Cave",
+            "Tidepool Salvage Crate",
+        ];
+        const TREASURE_NAMES: &[&str] = &[
+            "Gilded Amber Reef",
+            "Sunken Doubloon Chest",
+            "Lost Guild Strongbox",
+            "Coral-Crusted Coffer",
+        ];
+        const SPRING_NAMES: &[&str] = &[
+            "Crystal Mountain Spring",
+            "Ancient Orchard Glade",
+            "Emerald Salt Grotto",
+        ];
+        const OBSERVATORY_NAMES: &[&str] = &[
+            "Hermit's Brass Observatory",
+            "Old Cartographer's Spire",
+            "Abandoned Chart Room",
+        ];
+
+        let kinds = [
+            SecretKind::Shipwreck,
+            SecretKind::AncientRuins,
+            SecretKind::SmugglerCove,
+            SecretKind::SunkenTreasure,
+            SecretKind::FertileSpring,
+            SecretKind::HermitObservatory,
+        ];
+
+        let mut next_id = 1u32;
+        for attempt in 0..(target_count * 60) {
+            if self.secrets.len() >= target_count {
+                break;
+            }
+            let kind = kinds[(self.secrets.len() + attempt) % kinds.len()];
+            let x = rng.gen_range(3..(self.width - 3));
+            let y = rng.gen_range(3..(self.height - 3));
+
+            // Keep secrets away from the immediate starting hamlet so players explore for them
+            let dh2 = (x as f32 - hub.0 as f32).powi(2) + (y as f32 - hub.1 as f32).powi(2);
+            if dh2 < 14.0 * 14.0 {
+                continue;
+            }
+
+            let t = self.get(x, y);
+            let terrain_ok = if kind.is_water_site() {
+                t.terrain == TerrainKind::Water || t.terrain == TerrainKind::DeepWater
+            } else {
+                t.terrain.is_buildable_land() && t.building_id.is_none()
+            };
+            if !terrain_ok {
+                continue;
+            }
+
+            // Keep secrets spaced out across the archipelago
+            let min_sep = if self.width >= 180 { 16.0 } else { 11.0 };
+            let too_close = self.secrets.iter().any(|s| {
+                let dx = s.x as f32 - x as f32;
+                let dy = s.y as f32 - y as f32;
+                dx * dx + dy * dy < min_sep * min_sep
+            });
+            if too_close {
+                continue;
+            }
+
+            let (name, gold_reward, resource_reward, reveal_radius) = match kind {
+                SecretKind::Shipwreck => (
+                    SHIPWRECK_NAMES[rng.gen_range(0..SHIPWRECK_NAMES.len())].to_string(),
+                    rng.gen_range(260..520),
+                    Some(("tools".to_string(), rng.gen_range(12..24))),
+                    13.0,
+                ),
+                SecretKind::SunkenTreasure => (
+                    TREASURE_NAMES[rng.gen_range(0..TREASURE_NAMES.len())].to_string(),
+                    rng.gen_range(450..850),
+                    Some(("steel".to_string(), rng.gen_range(8..18))),
+                    11.0,
+                ),
+                SecretKind::AncientRuins => (
+                    RUIN_NAMES[rng.gen_range(0..RUIN_NAMES.len())].to_string(),
+                    rng.gen_range(220..420),
+                    Some(("bricks".to_string(), rng.gen_range(18..36))),
+                    18.0,
+                ),
+                SecretKind::SmugglerCove => (
+                    COVE_NAMES[rng.gen_range(0..COVE_NAMES.len())].to_string(),
+                    rng.gen_range(300..560),
+                    Some(("alcohol".to_string(), rng.gen_range(14..28))),
+                    12.0,
+                ),
+                SecretKind::FertileSpring => (
+                    SPRING_NAMES[rng.gen_range(0..SPRING_NAMES.len())].to_string(),
+                    rng.gen_range(180..340),
+                    Some(("salt".to_string(), rng.gen_range(14..28))),
+                    14.0,
+                ),
+                SecretKind::HermitObservatory => (
+                    OBSERVATORY_NAMES[rng.gen_range(0..OBSERVATORY_NAMES.len())].to_string(),
+                    rng.gen_range(200..360),
+                    Some(("manuscripts".to_string(), rng.gen_range(6..14))),
+                    26.0,
+                ),
+            };
+
+            self.secrets.push(MapSecret {
+                id: next_id,
+                kind,
+                x,
+                y,
+                name,
+                claimed: false,
+                gold_reward,
+                resource_reward,
+                reveal_radius,
+            });
+            next_id += 1;
+        }
     }
 
     fn place_deposit_cluster(

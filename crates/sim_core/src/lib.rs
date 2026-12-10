@@ -21,4 +21,4 @@ pub use registry::{
 };
 pub use sim::{PlacementResult, SimCommand, Simulation};
 pub use units::{UnitEntity, UnitFaction, UnitOrder};
-pub use world::{TerrainKind, Tile, WorldMap};
+pub use world::{MapSecret, MapSizePreset, SecretKind, TerrainKind, Tile, WorldMap};

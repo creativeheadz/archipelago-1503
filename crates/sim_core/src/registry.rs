@@ -234,6 +234,8 @@ pub struct BuildingDef {
     pub model_yaw_deg: f32,
     #[serde(default)]
     pub model_offset: [f32; 3],
+    #[serde(default)]
+    pub smoke_offset: Option<[f32; 3]>,
     #[serde(default = "default_color")]
     pub color: [f32; 3],
     #[serde(default)]

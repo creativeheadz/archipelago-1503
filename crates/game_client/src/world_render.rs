@@ -53,7 +53,7 @@ pub fn init_asset_bank(
     rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
     rig.target_focus = rig.focus;
 
-    let tex = build_procedural_textures(&mut images);
+    let tex = build_procedural_textures(&mut images, &game.assets_dir);
 
     let bank = AssetBank {
         cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
@@ -182,43 +182,77 @@ pub fn init_asset_bank(
         TerrainMeshMarker,
     ));
 
-    // Drifting fluffy sky clouds above the archipelago (non-shadow-casting so no dark blobs hit terrain)
-    let cloud_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.98, 0.99, 1.0, 0.88),
+    // Soft layered alpha-feathered cumulus cloud decks high above the archipelago
+    let cloud_mat_top = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.99, 0.96, 0.72),
+        base_color_texture: Some(tex.cloud_albedo.clone()),
         alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.95,
+        double_sided: true,
+        cull_mode: None,
         unlit: true,
         ..default()
     });
-    for ci in 0..6 {
-        let cx = ((ci * 19 + 7) % 66) as f32;
-        let cz = ((ci * 23 + 6) % 50) as f32;
-        let cy = 12.2 + (ci % 3) as f32 * 1.4;
-        let cloud_scale = 1.15 + (ci % 2) as f32 * 0.35;
+    let cloud_mat_under = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.84, 0.90, 0.96, 0.42),
+        base_color_texture: Some(tex.cloud_albedo.clone()),
+        alpha_mode: AlphaMode::Blend,
+        double_sided: true,
+        cull_mode: None,
+        unlit: true,
+        ..default()
+    });
+    for ci in 0..14 {
+        let cx = ((ci * 29 + 7) as f32) % (w.max(72.0) + 18.0) - 8.0;
+        let cz = ((ci * 37 + 11) as f32) % (h.max(56.0) + 12.0) - 6.0;
+        let cy = 15.5 + (ci % 4) as f32 * 1.45;
+        let cloud_scale = 1.05 + (ci % 3) as f32 * 0.38;
+        let yaw = (ci as f32 * 1.13).sin() * 0.45;
         commands
             .spawn((
-                Transform::from_xyz(cx, cy, cz).with_scale(Vec3::splat(cloud_scale)),
+                Transform::from_xyz(cx, cy, cz)
+                    .with_rotation(Quat::from_rotation_y(yaw))
+                    .with_scale(Vec3::splat(cloud_scale)),
                 Visibility::default(),
                 SkyCloud {
-                    speed: 0.38 + (ci % 3) as f32 * 0.14,
+                    speed: 0.42 + (ci % 4) as f32 * 0.12,
                     base_y: cy,
                     seed: ci as f32 * 1.7,
                 },
             ))
             .with_children(|p| {
-                for &(ox, oy, oz, sx, sy, sz) in &[
-                    (0.0, 0.12, 0.0, 2.3, 1.05, 1.6),
-                    (-1.1, -0.05, 0.18, 1.65, 0.85, 1.35),
-                    (1.15, -0.04, -0.14, 1.75, 0.9, 1.4),
-                    (0.25, 0.35, 0.1, 1.4, 0.95, 1.2),
-                ] {
-                    p.spawn((
-                        Mesh3d(bank.sphere.clone()),
-                        MeshMaterial3d(cloud_mat.clone()),
-                        Transform::from_xyz(ox, oy, oz).with_scale(Vec3::new(sx, sy, sz)),
-                        NotShadowCaster,
-                    ));
-                }
+                // Soft cool underside deck
+                p.spawn((
+                    Mesh3d(bank.plane.clone()),
+                    MeshMaterial3d(cloud_mat_under.clone()),
+                    Transform::from_xyz(0.35, -0.32, 0.25)
+                        .with_scale(Vec3::new(9.2, 1.0, 6.2)),
+                    NotShadowCaster,
+                ));
+                // Main sunlit mid-layer puff deck
+                p.spawn((
+                    Mesh3d(bank.plane.clone()),
+                    MeshMaterial3d(cloud_mat_top.clone()),
+                    Transform::from_xyz(0.0, 0.0, 0.0)
+                        .with_scale(Vec3::new(8.6, 1.0, 5.8)),
+                    NotShadowCaster,
+                ));
+                // Secondary offset upper wisp layer for soft 3D parallax depth
+                p.spawn((
+                    Mesh3d(bank.plane.clone()),
+                    MeshMaterial3d(cloud_mat_top.clone()),
+                    Transform::from_xyz(-0.95, 0.42, -0.45)
+                        .with_rotation(Quat::from_rotation_y(0.38))
+                        .with_scale(Vec3::new(6.2, 1.0, 4.4)),
+                    NotShadowCaster,
+                ));
+                p.spawn((
+                    Mesh3d(bank.plane.clone()),
+                    MeshMaterial3d(cloud_mat_top.clone()),
+                    Transform::from_xyz(1.35, 0.28, 0.35)
+                        .with_rotation(Quat::from_rotation_y(-0.32))
+                        .with_scale(Vec3::new(5.6, 1.0, 4.0)),
+                    NotShadowCaster,
+                ));
             });
     }
 
@@ -302,25 +336,32 @@ pub fn sync_world_visuals(
     let t_sec = time.elapsed_secs();
     let dt = time.delta_secs();
 
-    // Gentle ocean breathing tide + scrolling normal ripples
+    // Gentle ocean breathing tide + auto-scaled expanse for Standard/Large/Huge maps
+    let map_w = game.sim.map.width as f32;
+    let map_h = game.sim.map.height as f32;
     for mut wt in &mut water_q {
+        wt.translation.x = map_w * 0.5;
         wt.translation.y = -0.02 + (t_sec * 1.1).sin() * 0.022;
+        wt.translation.z = map_h * 0.5;
+        wt.scale = Vec3::new(map_w + 180.0, 1.0, map_h + 180.0);
     }
     if let Some(mut water_mat) = materials.get_mut(&bank.mat_water) {
+        let tile_rep = ((map_w + 180.0) / 8.0).max(26.0);
         water_mat.uv_transform = Affine2::from_scale_angle_translation(
-            Vec2::splat(26.0),
+            Vec2::splat(tile_rep),
             0.0,
             Vec2::new(t_sec * 0.024, t_sec * 0.016),
         );
     }
 
-    // Drift clouds gently across the archipelago
-    let max_x = game.sim.map.width as f32 + 16.0;
+    // Drift clouds gently across the archipelago (dynamically wraps to any map size)
+    let max_x = map_w + 22.0;
     for (mut tf, c) in &mut cloud_q {
         tf.translation.x += c.speed * dt;
-        tf.translation.y = c.base_y + (t_sec * 0.4 + c.seed).sin() * 0.25;
+        tf.translation.y = c.base_y + (t_sec * 0.35 + c.seed).sin() * 0.22;
         if tf.translation.x > max_x {
-            tf.translation.x = -14.0;
+            tf.translation.x = -18.0;
+            tf.translation.z = ((c.seed * 31.7 + t_sec * 0.9).abs()) % (map_h + 10.0) - 5.0;
         }
     }
 
@@ -342,13 +383,17 @@ pub fn sync_world_visuals(
         }
     }
 
-    // Checksum terrain/roads/fog changes
+    // Checksum terrain/roads/fog/secrets changes
     let mut sum: u64 = game.sim.map.tiles.len() as u64;
     for (i, t) in game.sim.map.tiles.iter().enumerate() {
         let code = (t.terrain as u64)
             | ((t.has_road as u64) << 4)
             | ((t.explored as u64) << 5);
         sum = sum.wrapping_add(code.wrapping_mul((i as u64).wrapping_add(13)));
+    }
+    for s in &game.sim.map.secrets {
+        let scode = (s.id as u64) * 31 + (s.claimed as u64) * 997 + (s.x as u64) * 7 + (s.y as u64) * 19;
+        sum = sum.wrapping_add(scode);
     }
     if sum == cache.last_checksum {
         return;
@@ -361,10 +406,37 @@ pub fn sync_world_visuals(
         }
     }
 
-    // Sync props (trees, rocks, mountains, iron veins, salt crystals, cobble roads, coastal reeds)
+    // Index secrets by tile for fast lookup during prop sync
+    let mut secret_by_idx: HashMap<usize, (bool, bool)> = HashMap::new();
+    for s in &game.sim.map.secrets {
+        if game.sim.map.in_bounds(s.x as i32, s.y as i32) {
+            secret_by_idx.insert(game.sim.map.idx(s.x, s.y), (s.claimed, s.kind.is_water_site()));
+        }
+    }
+    let beacon_mat = if !secret_by_idx.is_empty() {
+        Some(materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.86, 0.30),
+            emissive: LinearRgba::new(2.2, 1.65, 0.25, 1.0),
+            metallic: 0.55,
+            perceptual_roughness: 0.22,
+            ..default()
+        }))
+    } else {
+        None
+    };
+
+    // Sync props (trees, rocks, mountains, iron veins, salt crystals, cobble roads, coastal reeds, secrets)
     for (idx, tile) in game.sim.map.tiles.iter().enumerate() {
         let desired_kind: u8 = if !tile.explored {
             0
+        } else if let Some(&(claimed, is_water_secret)) = secret_by_idx.get(&idx) {
+            if claimed {
+                12
+            } else if is_water_secret {
+                10
+            } else {
+                11
+            }
         } else if tile.has_road && tile.building_id.is_none() {
             1
         } else if tile.building_id.is_some() {
@@ -632,6 +704,96 @@ pub fn sync_world_visuals(
                         ))
                         .id()
                 }
+            }
+            10 => {
+                // Unclaimed Water Secret: Tilted Shipwreck hull + mast + glowing treasure beacon
+                let gold_m = beacon_mat.clone().unwrap_or_else(|| bank.mat_salt.clone());
+                commands
+                    .spawn((
+                        Transform::from_xyz(wx, 0.04, wz),
+                        Visibility::default(),
+                        TileProp,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(bank.mat_trunk.clone()),
+                            Transform::from_xyz(0.0, 0.06, 0.0)
+                                .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.65, 0.14, 0.28))
+                                .with_scale(Vec3::new(0.46, 0.22, 0.96)),
+                        ));
+                        p.spawn((
+                            Mesh3d(bank.cylinder.clone()),
+                            MeshMaterial3d(bank.mat_trunk.clone()),
+                            Transform::from_xyz(-0.08, 0.42, 0.05)
+                                .with_rotation(Quat::from_rotation_z(0.36))
+                                .with_scale(Vec3::new(0.07, 0.88, 0.07)),
+                        ));
+                        p.spawn((
+                            Mesh3d(bank.sphere.clone()),
+                            MeshMaterial3d(gold_m),
+                            Transform::from_xyz(0.0, 0.88, 0.0).with_scale(Vec3::splat(0.28)),
+                            NotShadowCaster,
+                        ));
+                    })
+                    .id()
+            }
+            11 => {
+                // Unclaimed Land Secret: Ancient Mossy Ruins / Obelisk + glowing astrolabe beacon
+                let gold_m = beacon_mat.clone().unwrap_or_else(|| bank.mat_salt.clone());
+                commands
+                    .spawn((
+                        Transform::from_xyz(wx, wy, wz),
+                        Visibility::default(),
+                        TileProp,
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(bank.mat_stone.clone()),
+                            Transform::from_xyz(-0.24, 0.44, 0.0)
+                                .with_scale(Vec3::new(0.22, 0.88, 0.22)),
+                        ));
+                        p.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(bank.mat_stone.clone()),
+                            Transform::from_xyz(0.24, 0.36, 0.06)
+                                .with_rotation(Quat::from_rotation_z(-0.12))
+                                .with_scale(Vec3::new(0.22, 0.72, 0.22)),
+                        ));
+                        p.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(bank.mat_stone.clone()),
+                            Transform::from_xyz(0.0, 0.86, 0.0)
+                                .with_rotation(Quat::from_rotation_z(-0.06))
+                                .with_scale(Vec3::new(0.76, 0.16, 0.24)),
+                        ));
+                        p.spawn((
+                            Mesh3d(bank.sphere.clone()),
+                            MeshMaterial3d(gold_m),
+                            Transform::from_xyz(0.0, 1.24, 0.0).with_scale(Vec3::splat(0.26)),
+                            NotShadowCaster,
+                        ));
+                    })
+                    .id()
+            }
+            12 => {
+                // Claimed Secret: quiet weathered stone/timber marker
+                let base_y = if tile.terrain.is_water() { 0.02 } else { wy };
+                commands
+                    .spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(if tile.terrain.is_water() {
+                            bank.mat_trunk.clone()
+                        } else {
+                            bank.mat_stone.clone()
+                        }),
+                        Transform::from_xyz(wx, base_y + 0.12, wz)
+                            .with_rotation(Quat::from_rotation_y(0.4))
+                            .with_scale(Vec3::new(0.38, 0.24, 0.38)),
+                        TileProp,
+                    ))
+                    .id()
             }
             _ => {
                 // Subtle coastal fish shoal shimmer

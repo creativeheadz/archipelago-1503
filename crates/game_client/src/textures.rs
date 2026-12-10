@@ -1,7 +1,11 @@
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageSampler,
+    ImageSamplerDescriptor, ImageType,
+};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use std::path::{Path, PathBuf};
 
 #[derive(Resource)]
 pub struct ProceduralTextures {
@@ -20,6 +24,98 @@ pub struct ProceduralTextures {
     pub mountain_normal: Handle<Image>,
     pub cobble_albedo: Handle<Image>,
     pub cobble_normal: Handle<Image>,
+    pub cloud_albedo: Handle<Image>,
+    pub villager_skin: Option<Handle<Image>>,
+    pub sail_emblem: Option<Handle<Image>>,
+}
+
+/// Writable user custom texture directory (`~/.local/share/archipelago-1503/custom_textures`),
+/// so AppImage players and Academy students can drop painted PNGs without unpacking the binary.
+pub fn user_custom_textures_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|h| h.join(".local/share/archipelago-1503/custom_textures"))
+}
+
+fn load_custom_png(assets_dir: &Path, filename: &str, repeat: bool) -> Option<(Image, Vec<f32>, u32)> {
+    let mut candidates = Vec::new();
+    if let Some(udir) = user_custom_textures_dir() {
+        candidates.push(udir.join(filename));
+    }
+    candidates.push(assets_dir.join("custom_textures").join(filename));
+
+    for path in candidates {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let address = if repeat {
+            ImageAddressMode::Repeat
+        } else {
+            ImageAddressMode::ClampToEdge
+        };
+        let sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: address,
+            address_mode_v: address,
+            mag_filter: ImageFilterMode::Linear,
+            min_filter: ImageFilterMode::Linear,
+            mipmap_filter: ImageFilterMode::Linear,
+            ..default()
+        });
+        let Ok(img) = Image::from_buffer(
+            &bytes,
+            ImageType::Extension("png"),
+            CompressedImageFormats::NONE,
+            true,
+            sampler,
+            RenderAssetUsages::default(),
+        ) else {
+            continue;
+        };
+        let w = img.texture_descriptor.size.width;
+        let h = img.texture_descriptor.size.height;
+        let mut heights = Vec::new();
+        if w == h && w >= 16 {
+            if let Some(ref raw) = img.data {
+                if raw.len() >= (w * h * 4) as usize {
+                    heights.reserve((w * h) as usize);
+                    for px in raw.chunks_exact(4).take((w * h) as usize) {
+                        let lum = (0.299 * px[0] as f32
+                            + 0.587 * px[1] as f32
+                            + 0.114 * px[2] as f32)
+                            / 255.0;
+                        heights.push(lum);
+                    }
+                }
+            }
+        }
+        return Some((img, heights, w));
+    }
+    None
+}
+
+fn load_surface_or_procedural(
+    images: &mut Assets<Image>,
+    assets_dir: &Path,
+    filename: &str,
+    size: u32,
+    proc_rgb: Vec<u8>,
+    proc_h: &[f32],
+    normal_strength: f32,
+) -> (Handle<Image>, Handle<Image>) {
+    if let Some((img, custom_h, cw)) = load_custom_png(assets_dir, filename, true) {
+        let albedo = images.add(img);
+        let normal = if !custom_h.is_empty() && custom_h.len() == (cw * cw) as usize {
+            images.add(height_to_normal_map(cw, &custom_h, normal_strength))
+        } else {
+            images.add(height_to_normal_map(size, proc_h, normal_strength))
+        };
+        (albedo, normal)
+    } else {
+        (
+            images.add(make_image(size, proc_rgb, true)),
+            images.add(height_to_normal_map(size, proc_h, normal_strength)),
+        )
+    }
 }
 
 fn hash2(x: i32, y: i32, seed: u32) -> f32 {
@@ -117,7 +213,10 @@ fn height_to_normal_map(size: u32, heights: &[f32], strength: f32) -> Image {
     make_image(size, data, false)
 }
 
-pub fn build_procedural_textures(images: &mut Assets<Image>) -> ProceduralTextures {
+pub fn build_procedural_textures(
+    images: &mut Assets<Image>,
+    assets_dir: &Path,
+) -> ProceduralTextures {
     let size = 128_u32;
     let s = size as usize;
 
@@ -304,21 +403,88 @@ pub fn build_procedural_textures(images: &mut Assets<Image>) -> ProceduralTextur
         }
     }
 
+    // 8. Soft alpha-feathered cumulus cloud sprite (replaces hard solid white spheres!)
+    let mut cloud_rgb = Vec::with_capacity(s * s * 4);
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            // Multi-lobe soft silhouette so every cloud looks organic and airy
+            let mut density = 0.0_f32;
+            for &(lx, ly, rx, ry, w) in &[
+                (0.50_f32, 0.52_f32, 0.34_f32, 0.25_f32, 1.00_f32),
+                (0.32, 0.56, 0.24, 0.20, 0.86),
+                (0.68, 0.55, 0.25, 0.21, 0.88),
+                (0.46, 0.40, 0.23, 0.20, 0.80),
+                (0.58, 0.43, 0.21, 0.18, 0.74),
+            ] {
+                let dx = (u - lx) / rx;
+                let dy = (v - ly) / ry;
+                let d = (dx * dx + dy * dy).sqrt();
+                let lobe = (1.0 - d).max(0.0);
+                let smooth = lobe * lobe * (3.0 - 2.0 * lobe) * w;
+                if smooth > density {
+                    density = smooth;
+                }
+            }
+            let wispy = fbm_tile(u, v, 4, 941);
+            let alpha_f = ((density * 1.18 + (wispy - 0.5) * 0.42).clamp(0.0, 1.0)).powf(1.25);
+            // Warm sunlit top fading into soft cool-blue underside shading
+            let shade = (1.0 - v * 0.14 + wispy * 0.06).clamp(0.84, 1.0);
+            let r = (255.0 * shade).min(255.0) as u8;
+            let g = (252.0 * shade).min(255.0) as u8;
+            let b = (248.0 * (shade + 0.03).min(1.0)) as u8;
+            let a = (alpha_f * 230.0).clamp(0.0, 230.0) as u8;
+            cloud_rgb.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    let mut cloud_img = make_image(size, cloud_rgb, true);
+    cloud_img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+
+    let (terrain_albedo, terrain_normal) =
+        load_surface_or_procedural(images, assets_dir, "terrain.png", size, terrain_rgb, &terrain_h, 2.4);
+    let (fachwerk_albedo, fachwerk_normal) =
+        load_surface_or_procedural(images, assets_dir, "fachwerk.png", size, fach_rgb, &fach_h, 4.2);
+    let (timber_albedo, timber_normal) =
+        load_surface_or_procedural(images, assets_dir, "timber.png", size, timb_rgb, &timb_h, 3.6);
+    let (shingle_albedo, shingle_normal) =
+        load_surface_or_procedural(images, assets_dir, "shingle.png", size, shin_rgb, &shin_h, 4.5);
+    let (stone_albedo, stone_normal) =
+        load_surface_or_procedural(images, assets_dir, "stone.png", size, stn_rgb, &stn_h, 4.2);
+    let (mountain_albedo, mountain_normal) =
+        load_surface_or_procedural(images, assets_dir, "mountain_rock.png", size, mtn_rgb, &mtn_h, 5.2);
+    let (cobble_albedo, cobble_normal) =
+        load_surface_or_procedural(images, assets_dir, "cobble.png", size, cob_rgb, &cob_h, 4.5);
+
+    let villager_skin = load_custom_png(assets_dir, "villager_skin.png", false)
+        .map(|(img, _, _)| images.add(img));
+    let sail_emblem = load_custom_png(assets_dir, "sail_emblem.png", false)
+        .map(|(img, _, _)| images.add(img));
+
     ProceduralTextures {
-        terrain_albedo: images.add(make_image(size, terrain_rgb, true)),
-        terrain_normal: images.add(height_to_normal_map(size, &terrain_h, 2.4)),
+        terrain_albedo,
+        terrain_normal,
         water_normal: images.add(height_to_normal_map(size, &water_h, 2.2)),
-        fachwerk_albedo: images.add(make_image(size, fach_rgb, true)),
-        fachwerk_normal: images.add(height_to_normal_map(size, &fach_h, 4.2)),
-        timber_albedo: images.add(make_image(size, timb_rgb, true)),
-        timber_normal: images.add(height_to_normal_map(size, &timb_h, 3.6)),
-        shingle_albedo: images.add(make_image(size, shin_rgb, true)),
-        shingle_normal: images.add(height_to_normal_map(size, &shin_h, 4.5)),
-        stone_albedo: images.add(make_image(size, stn_rgb, true)),
-        stone_normal: images.add(height_to_normal_map(size, &stn_h, 4.2)),
-        mountain_albedo: images.add(make_image(size, mtn_rgb, true)),
-        mountain_normal: images.add(height_to_normal_map(size, &mtn_h, 5.2)),
-        cobble_albedo: images.add(make_image(size, cob_rgb, true)),
-        cobble_normal: images.add(height_to_normal_map(size, &cob_h, 4.5)),
+        fachwerk_albedo,
+        fachwerk_normal,
+        timber_albedo,
+        timber_normal,
+        shingle_albedo,
+        shingle_normal,
+        stone_albedo,
+        stone_normal,
+        mountain_albedo,
+        mountain_normal,
+        cobble_albedo,
+        cobble_normal,
+        cloud_albedo: images.add(cloud_img),
+        villager_skin,
+        sail_emblem,
     }
 }

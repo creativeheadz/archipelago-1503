@@ -543,3 +543,56 @@ fn test_npc_micro_profiles_and_partial_freewill() {
     assert!(up.memories.iter().any(|m| m.contains("supply ships")));
 }
 
+#[test]
+fn test_huge_archipelago_and_secret_discovery() {
+    let (w, h) = crate::world::MapSizePreset::Huge.dimensions();
+    let mut sim = Simulation::new_with_size(packs_path(), None, 777, true, w, h).unwrap();
+
+    assert_eq!(sim.map.width, 192);
+    assert_eq!(sim.map.height, 144);
+    assert!(
+        sim.map.secrets.len() >= 12,
+        "Huge archipelago should spawn many hidden secrets, got {}",
+        sim.map.secrets.len()
+    );
+
+    // Distinct islands across the huge archipelago
+    let unique_islands: std::collections::HashSet<u16> = sim
+        .map
+        .tiles
+        .iter()
+        .filter(|t| t.island_id > 0)
+        .map(|t| t.island_id)
+        .collect();
+    assert!(
+        unique_islands.len() >= 6,
+        "Huge map should generate many islands, got {}",
+        unique_islands.len()
+    );
+
+    // Move a player unit right next to the first unclaimed secret and step once
+    let sec = sim.map.secrets[0].clone();
+    assert!(!sec.claimed);
+    let gold_before = sim.economy.gold;
+    let unit = sim
+        .units
+        .iter_mut()
+        .find(|u| u.faction == crate::units::UnitFaction::Player)
+        .unwrap();
+    unit.x = sec.x as f32 + 0.5;
+    unit.y = sec.y as f32 + 0.5;
+
+    sim.step(0.5);
+
+    assert!(sim.map.secrets[0].claimed, "Player unit should claim nearby secret");
+    assert!(
+        sim.economy.gold >= gold_before + sec.gold_reward as f32 - 20.0,
+        "Claiming secret should grant gold reward"
+    );
+    assert!(
+        sim.map.get(sec.x, sec.y).explored,
+        "Claiming secret should reveal surrounding area"
+    );
+}
+
+

@@ -9,7 +9,7 @@ use crate::registry::{
     TechEffect,
 };
 use crate::units::{UnitEntity, UnitFaction, UnitOrder};
-use crate::world::{TerrainKind, WorldMap};
+use crate::world::{MapSecret, SecretKind, TerrainKind, WorldMap};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -76,6 +76,10 @@ pub enum PlacementResult {
     OutOfMarketTerritory,
 }
 
+fn default_random_event_timer() -> f32 {
+    110.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Simulation {
     pub packs_dir: PathBuf,
@@ -94,6 +98,8 @@ pub struct Simulation {
     pub consumption_accum: BTreeMap<String, f32>,
     pub next_entity_id: u32,
     pub raider_wave_timer: f32,
+    #[serde(default = "default_random_event_timer")]
+    pub random_event_timer: f32,
     pub pending_events: Vec<SimEvent>,
     #[serde(skip)]
     pub behaviors: BehaviorRegistry,
@@ -106,8 +112,19 @@ impl Simulation {
         seed: u64,
         peaceful_mode: bool,
     ) -> Result<Self, RegistryError> {
+        Self::new_with_size(packs_dir, enabled_packs, seed, peaceful_mode, 72, 56)
+    }
+
+    pub fn new_with_size(
+        packs_dir: PathBuf,
+        enabled_packs: Option<&[String]>,
+        seed: u64,
+        peaceful_mode: bool,
+        width: u16,
+        height: u16,
+    ) -> Result<Self, RegistryError> {
         let registry = ContentRegistry::load_from_dir(&packs_dir, enabled_packs)?;
-        let map = WorldMap::generate(72, 56, seed);
+        let map = WorldMap::generate(width, height, seed);
 
         let mut stockpile = BTreeMap::new();
         for (id, res) in &registry.resources {
@@ -136,6 +153,7 @@ impl Simulation {
             consumption_accum: BTreeMap::new(),
             next_entity_id: 1,
             raider_wave_timer: 140.0,
+            random_event_timer: 110.0,
             pending_events: Vec::new(),
             behaviors: BehaviorRegistry::with_defaults(),
         };
@@ -1027,6 +1045,9 @@ impl Simulation {
 
         // 5b. Step NPC micro character moods & partial freewill intentions
         self.step_npc_minds(dt);
+
+        // 5c. Check map secret discoveries & periodic randomised world events
+        self.step_secrets_and_world_events(dt);
 
         // 6. Regrow harvested forest tiles slowly
         for tile in &mut self.map.tiles {
@@ -2741,5 +2762,164 @@ impl Simulation {
         }
 
         None
+    }
+
+    fn step_secrets_and_world_events(&mut self, dt: f32) {
+        // 1. Check if any player unit or building has reached an unclaimed MapSecret
+        let player_probes: Vec<(f32, f32)> = self
+            .units
+            .iter()
+            .filter(|u| u.faction == UnitFaction::Player && u.hp > 0)
+            .map(|u| (u.x, u.y))
+            .chain(self.buildings.iter().map(|b| b.center()))
+            .collect();
+
+        let mut claimed_indices = Vec::new();
+        for (idx, secret) in self.map.secrets.iter().enumerate() {
+            if secret.claimed {
+                continue;
+            }
+            let sx = secret.x as f32 + 0.5;
+            let sy = secret.y as f32 + 0.5;
+            if player_probes.iter().any(|&(px, py)| {
+                let dx = px - sx;
+                let dy = py - sy;
+                dx * dx + dy * dy <= 3.6 * 3.6
+            }) {
+                claimed_indices.push(idx);
+            }
+        }
+
+        for idx in claimed_indices {
+            let (sx, sy, name, gold, res_reward, rev_rad) = {
+                let s = &mut self.map.secrets[idx];
+                s.claimed = true;
+                (
+                    s.x as f32 + 0.5,
+                    s.y as f32 + 0.5,
+                    s.name.clone(),
+                    s.gold_reward,
+                    s.resource_reward.clone(),
+                    s.reveal_radius,
+                )
+            };
+
+            self.economy.gold += gold as f32;
+            let mut reward_parts = vec![format!("+{} Gold", gold)];
+            if let Some((res_id, amt)) = res_reward {
+                if self.registry.resources.contains_key(&res_id) {
+                    *self.stockpile.entry(res_id.clone()).or_insert(0) += amt;
+                    let rname = self
+                        .registry
+                        .resources
+                        .get(&res_id)
+                        .map(|r| r.name.as_str())
+                        .unwrap_or(res_id.as_str());
+                    reward_parts.push(format!("+{} {}", amt, rname));
+                }
+            }
+            if rev_rad > 0.0 {
+                self.map.reveal_radius(sx, sy, rev_rad);
+            }
+            let summary = reward_parts.join(", ");
+            self.pending_events.push(SimEvent::FloatingText {
+                x: sx,
+                y: sy,
+                text: format!("{} ({})", name, summary),
+                color: [1.0, 0.88, 0.34],
+            });
+            self.pending_events.push(SimEvent::BannerNotice {
+                text: format!("Secret Discovered — {}: {}!", name, summary),
+            });
+        }
+
+        // 2. Periodic randomised archipelago world events (flotsam, trade winds, bounties)
+        self.random_event_timer -= dt;
+        if self.random_event_timer <= 0.0 {
+            let h = self
+                .seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add((self.sim_time as u64).wrapping_mul(1442695040888963407));
+            self.random_event_timer = 155.0 + (h % 95) as f32;
+
+            let (hx, hy) = self.map.starter_hub_tile;
+            match (h >> 12) % 5 {
+                0 => {
+                    // Spawn a fresh drifting flotsam/shipwreck secret in explored or coastal water
+                    let unclaimed = self.map.secrets.iter().filter(|s| !s.claimed).count();
+                    if unclaimed < 28 {
+                        let mut placed = None;
+                        for step in 0..48u64 {
+                            let rx = (((h.wrapping_add(step * 73)) % (self.map.width as u64 - 6)) + 3) as u16;
+                            let ry = (((h.wrapping_add(step * 137)) % (self.map.height as u64 - 6)) + 3) as u16;
+                            let t = self.map.get(rx, ry);
+                            if t.terrain.is_water() && t.explored {
+                                placed = Some((rx, ry));
+                                break;
+                            }
+                        }
+                        if let Some((rx, ry)) = placed {
+                            let next_id = self.map.secrets.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+                            self.map.secrets.push(MapSecret {
+                                id: next_id,
+                                kind: SecretKind::Shipwreck,
+                                x: rx,
+                                y: ry,
+                                name: "Drifting Merchant Flotsam".to_string(),
+                                claimed: false,
+                                gold_reward: 320,
+                                resource_reward: Some(("tools".to_string(), 14)),
+                                reveal_radius: 10.0,
+                            });
+                            self.pending_events.push(SimEvent::BannerNotice {
+                                text: format!(
+                                    "Lookout Report: Drifting Merchant Flotsam spotted at ({}, {}) — send a ship to salvage it!",
+                                    rx, ry
+                                ),
+                            });
+                        }
+                    }
+                }
+                1 => {
+                    // Favourable Trade Winds
+                    let bonus = 240 + ((h >> 20) % 220) as i32;
+                    self.economy.gold += bonus as f32;
+                    self.pending_events.push(SimEvent::FloatingText {
+                        x: hx as f32 + 1.5,
+                        y: hy as f32 + 1.0,
+                        text: format!("Trade Winds +{}g", bonus),
+                        color: [1.0, 0.90, 0.35],
+                    });
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: format!(
+                            "Favourable Trade Winds: A passing Hanseatic convoy paid +{} Gold in harbour duties!",
+                            bonus
+                        ),
+                    });
+                }
+                2 => {
+                    // Bountiful Fish Run
+                    *self.stockpile.entry("fish".to_string()).or_insert(0) += 22;
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: "Bountiful Fish Run: Silver herring flooded the bay (+22 Fish delivered to Contor)!".to_string(),
+                    });
+                }
+                3 => {
+                    // Travelling Guild Artisans
+                    *self.stockpile.entry("tools".to_string()).or_insert(0) += 10;
+                    *self.stockpile.entry("bricks".to_string()).or_insert(0) += 14;
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: "Travelling Guild Artisans docked at your harbour (+10 Tools, +14 Bricks)!".to_string(),
+                    });
+                }
+                _ => {
+                    // Drift Timber & Salvage
+                    *self.stockpile.entry("wood".to_string()).or_insert(0) += 30;
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: "Storm Salvage: Seasoned oak timbers washed ashore (+30 Wood)!".to_string(),
+                    });
+                }
+            }
+        }
     }
 }

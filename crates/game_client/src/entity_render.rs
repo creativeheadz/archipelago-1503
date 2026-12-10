@@ -217,13 +217,26 @@ fn spawn_articulated_person(
     scale: f32,
     carried_color: Option<[f32; 3]>,
 ) -> Entity {
-    let tunic_mat = get_or_make_pbr_mat(
-        &mut vis_map.mat_cache,
-        materials,
-        tex,
-        MatKind::Plain,
-        appearance.tunic_tint,
-    );
+    let tunic_mat = if let Some(ref skin_tex) = tex.villager_skin {
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(
+                0.78 + appearance.tunic_tint[0] * 0.22,
+                0.78 + appearance.tunic_tint[1] * 0.22,
+                0.78 + appearance.tunic_tint[2] * 0.22,
+            ),
+            base_color_texture: Some(skin_tex.clone()),
+            perceptual_roughness: 0.82,
+            ..default()
+        })
+    } else {
+        get_or_make_pbr_mat(
+            &mut vis_map.mat_cache,
+            materials,
+            tex,
+            MatKind::Plain,
+            appearance.tunic_tint,
+        )
+    };
     let collar_mat = get_or_make_pbr_mat(
         &mut vis_map.mat_cache,
         materials,
@@ -1215,6 +1228,15 @@ pub fn sync_entities_and_fx(
                                 d * 0.78,
                                 0.58,
                             );
+                            if def.archetype == "workshop" {
+                                // Neat stone workshop chimney aligned with our smoke emitter
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(stone_mat.clone()),
+                                    Transform::from_xyz(w * 0.24, 0.92, -d * 0.18)
+                                        .with_scale(Vec3::new(0.22, 1.15, 0.22)),
+                                ));
+                            }
                         }
                     }
                 })
@@ -1224,7 +1246,7 @@ pub fn sync_entities_and_fx(
         }
     }
 
-    // 1b. Soft billowing smoke on chimneys, active forges/kilns, campfires & alpine mountain peaks
+    // 1b. Soft billowing smoke aligned accurately to each building's real chimney flue
     vis_map.ensure_smoke_mats(&mut materials);
     vis_map.smoke_timer += dt;
     vis_map.mountain_smoke_timer += dt;
@@ -1257,17 +1279,63 @@ pub fn sync_entities_and_fx(
             let (cx, cz) = b.center();
             let t = game.sim.map.get(b.tile_x, b.tile_y);
             let ground_y = tile_surface_y(t.terrain, t.elevation);
-            let chimney_y = if def.model.is_some() {
-                ground_y + 2.20
-            } else if matches!(def.archetype.as_str(), "forge" | "kiln") {
-                ground_y + 1.95
+
+            // Resolve exact local-space chimney offset (from TOML override, measured GLTF flue, or procedural cylinder)
+            let local_off: Option<Vec3> = if let Some(ov) = def.smoke_offset {
+                Some(Vec3::new(ov[0], ov[1], ov[2]))
             } else {
-                ground_y + 1.65
+                let tier_model = if b.def_id == "pioneer_house" {
+                    match b.house.as_ref().map(|h| h.tier_id.as_str()) {
+                        Some("settlers") => Some("building_home_B_red"),
+                        Some("citizens") => Some("building_home_B_blue"),
+                        Some("merchants") => Some("building_castle_blue"),
+                        _ => def.model.as_deref(),
+                    }
+                } else {
+                    def.model.as_deref()
+                };
+
+                if let Some(m) = tier_model {
+                    let s = def.model_scale.max(0.01);
+                    let base = if m.contains("building_home_A") {
+                        Some(Vec3::new(0.00, 0.95, -0.35) * s)
+                    } else if m.contains("building_home_B") {
+                        Some(Vec3::new(0.14, 1.30, -0.42) * s)
+                    } else if m.contains("building_blacksmith") {
+                        Some(Vec3::new(0.22, 1.00, -0.14) * s)
+                    } else if m.contains("building_tavern") {
+                        Some(Vec3::new(-0.14, 1.41, -0.29) * s)
+                    } else if m.contains("building_castle") {
+                        // Stone castles/keeps have turrets, not cottage chimneys
+                        None
+                    } else {
+                        Some(Vec3::new(0.0, 1.35, -0.15) * s)
+                    };
+                    base.map(|v| {
+                        let mo = def.model_offset;
+                        v + Vec3::new(mo[0], mo[1], mo[2])
+                    })
+                } else {
+                    let bw = b.width as f32 * 0.88;
+                    let bd = b.height as f32 * 0.88;
+                    if matches!(def.archetype.as_str(), "forge" | "kiln") {
+                        Some(Vec3::new(bw * 0.28, 1.80, -bd * 0.16))
+                    } else if def.archetype == "workshop" {
+                        Some(Vec3::new(bw * 0.24, 1.52, -bd * 0.18))
+                    } else {
+                        Some(Vec3::new(bw * 0.18, 1.45, -bd * 0.14))
+                    }
+                }
             };
+
+            let Some(local_v) = local_off else {
+                continue;
+            };
+            let rotated = Quat::from_rotation_y(def.model_yaw_deg.to_radians()) * local_v;
             let is_dark = is_industry && active_craft;
             let seed = b.id as f32 * 1.7 + elapsed;
-            let jitter_x = (seed * 3.1).sin() * 0.08;
-            let jitter_z = (seed * 2.7).cos() * 0.08;
+            let jitter_x = (seed * 3.1).sin() * 0.035;
+            let jitter_z = (seed * 2.7).cos() * 0.035;
 
             commands.spawn((
                 Mesh3d(bank.sphere.clone()),
@@ -1276,15 +1344,19 @@ pub fn sync_entities_and_fx(
                 } else {
                     light_mat.clone()
                 }),
-                Transform::from_xyz(cx + 0.24 + jitter_x, chimney_y, cz - 0.14 + jitter_z)
-                    .with_scale(Vec3::splat(if is_dark { 0.24 } else { 0.17 })),
+                Transform::from_xyz(
+                    cx + rotated.x + jitter_x,
+                    ground_y + rotated.y,
+                    cz + rotated.z + jitter_z,
+                )
+                .with_scale(Vec3::splat(if is_dark { 0.18 } else { 0.13 })),
                 NotShadowCaster,
                 SmokePuff {
-                    vel: Vec3::new(0.22, if is_dark { 0.85 } else { 0.62 }, -0.09),
+                    vel: Vec3::new(0.20, if is_dark { 0.82 } else { 0.58 }, -0.08),
                     age: 0.0,
                     lifetime: if is_dark { 2.4 } else { 2.0 },
-                    start_scale: if is_dark { 0.22 } else { 0.16 },
-                    end_scale: if is_dark { 0.72 } else { 0.48 },
+                    start_scale: if is_dark { 0.18 } else { 0.13 },
+                    end_scale: if is_dark { 0.68 } else { 0.44 },
                     seed,
                     is_dark,
                 },
@@ -1666,13 +1738,22 @@ pub fn sync_entities_and_fx(
                     MatKind::Timber,
                     u.color,
                 );
-                let sail_mat = get_or_make_pbr_mat(
-                    &mut vis_map.mat_cache,
-                    &mut materials,
-                    &tex,
-                    MatKind::Plain,
-                    [0.96, 0.94, 0.86],
-                );
+                let sail_mat = if let Some(ref emblem) = tex.sail_emblem {
+                    materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        base_color_texture: Some(emblem.clone()),
+                        perceptual_roughness: 0.85,
+                        ..default()
+                    })
+                } else {
+                    get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        &mut materials,
+                        &tex,
+                        MatKind::Plain,
+                        [0.96, 0.94, 0.86],
+                    )
+                };
                 commands
                     .spawn((
                         Transform::from_xyz(u.x, y, u.y),

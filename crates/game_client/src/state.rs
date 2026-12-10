@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use sim_core::{BuildingCategory, Simulation};
+use sim_core::{BuildingCategory, MapSizePreset, Simulation};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -56,6 +56,7 @@ pub struct UiState {
     pub show_npc_panel: bool,
     pub resource_guide_id: Option<String>,
     pub space_pan_active: bool,
+    pub new_map_size: MapSizePreset,
     pub pending_pack_selection: HashSet<String>,
     pub status_banner: Option<(String, f32)>,
     pub popups: Vec<FloatingPopup>,
@@ -83,6 +84,7 @@ impl Default for UiState {
             show_npc_panel: false,
             resource_guide_id: None,
             space_pan_active: false,
+            new_map_size: MapSizePreset::Large,
             pending_pack_selection: HashSet::new(),
             status_banner: Some((
                 "Welcome Governor! Your Pioneer Hamlet awaits — add a Fisher's Hut, Toolmaker & upgrade Houses!".into(),

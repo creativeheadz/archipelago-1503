@@ -12,8 +12,8 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{
-    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, NpcProfile, PlacementResult,
-    ResourceCategory, SimCommand, Simulation, TerrainKind, UnitFaction,
+    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, MapSizePreset, NpcProfile,
+    PlacementResult, ResourceCategory, SimCommand, Simulation, TerrainKind, UnitFaction,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -354,42 +354,64 @@ pub fn draw_hud(
         .frame(oak_frame())
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // Clickable Minimap with brass frame
-                let mw = game.sim.map.width as f32 * 2.2;
-                let mh = game.sim.map.height as f32 * 2.2;
+                // Clickable Minimap with brass frame (auto-scales cleanly from 72x56 up to Huge 192x144!)
+                let tile_px = (184.0 / game.sim.map.width as f32)
+                    .min(144.0 / game.sim.map.height as f32)
+                    .clamp(0.92, 2.2);
+                let mw = game.sim.map.width as f32 * tile_px;
+                let mh = game.sim.map.height as f32 * tile_px;
                 let (rect, resp) =
                     ui.allocate_exact_size(egui::vec2(mw, mh), egui::Sense::click_and_drag());
                 let mp = ui.painter_at(rect);
-                mp.rect_filled(rect, 3.0, egui::Color32::from_rgb(12, 28, 46));
+                // Dark fog base so unexplored tiles cost zero draw calls on Huge maps
+                mp.rect_filled(rect, 3.0, egui::Color32::from_rgb(10, 14, 20));
 
-                for t in &game.sim.map.tiles {
-                    if t.terrain.is_water() && t.explored {
+                let step: usize = if game.sim.map.width >= 160 { 2 } else { 1 };
+                let cell = (tile_px * step as f32 + 0.35).max(1.4);
+                for y in (0..game.sim.map.height as usize).step_by(step) {
+                    for x in (0..game.sim.map.width as usize).step_by(step) {
+                        let t = game.sim.map.get(x as u16, y as u16);
+                        if !t.explored {
+                            continue;
+                        }
+                        let col = if t.building_id.is_some() {
+                            egui::Color32::from_rgb(235, 195, 95)
+                        } else if t.has_road {
+                            egui::Color32::from_rgb(175, 145, 100)
+                        } else {
+                            match t.terrain {
+                                TerrainKind::Sand => egui::Color32::from_rgb(200, 180, 130),
+                                TerrainKind::Grass => egui::Color32::from_rgb(76, 132, 58),
+                                TerrainKind::Forest => egui::Color32::from_rgb(44, 96, 42),
+                                TerrainKind::StoneDeposit => egui::Color32::from_rgb(130, 134, 136),
+                                TerrainKind::IronDeposit => egui::Color32::from_rgb(120, 82, 72),
+                                TerrainKind::SaltDeposit => egui::Color32::from_rgb(220, 230, 235),
+                                TerrainKind::Mountain => egui::Color32::from_rgb(110, 106, 112),
+                                TerrainKind::Water => egui::Color32::from_rgb(22, 62, 102),
+                                TerrainKind::DeepWater => egui::Color32::from_rgb(13, 34, 58),
+                            }
+                        };
+                        let px = rect.left() + x as f32 * tile_px;
+                        let py = rect.top() + y as f32 * tile_px;
+                        mp.rect_filled(
+                            egui::Rect::from_min_size(egui::pos2(px, py), egui::vec2(cell, cell)),
+                            0.0,
+                            col,
+                        );
+                    }
+                }
+
+                // Bright golden markers for discovered unclaimed secrets on the minimap
+                for sec in &game.sim.map.secrets {
+                    if sec.claimed || !game.sim.map.get(sec.x, sec.y).explored {
                         continue;
                     }
-                    let col = if !t.explored {
-                        egui::Color32::from_rgb(10, 14, 20)
-                    } else if t.building_id.is_some() {
-                        egui::Color32::from_rgb(235, 195, 95)
-                    } else if t.has_road {
-                        egui::Color32::from_rgb(175, 145, 100)
-                    } else {
-                        match t.terrain {
-                            TerrainKind::Sand => egui::Color32::from_rgb(200, 180, 130),
-                            TerrainKind::Grass => egui::Color32::from_rgb(76, 132, 58),
-                            TerrainKind::Forest => egui::Color32::from_rgb(44, 96, 42),
-                            TerrainKind::StoneDeposit => egui::Color32::from_rgb(130, 134, 136),
-                            TerrainKind::IronDeposit => egui::Color32::from_rgb(120, 82, 72),
-                            TerrainKind::SaltDeposit => egui::Color32::from_rgb(220, 230, 235),
-                            TerrainKind::Mountain => egui::Color32::from_rgb(110, 106, 112),
-                            _ => egui::Color32::from_rgb(20, 56, 92),
-                        }
-                    };
-                    let px = rect.left() + t.x as f32 * 2.2;
-                    let py = rect.top() + t.y as f32 * 2.2;
-                    mp.rect_filled(
-                        egui::Rect::from_min_size(egui::pos2(px, py), egui::vec2(2.4, 2.4)),
-                        0.0,
-                        col,
+                    let sx = rect.left() + (sec.x as f32 + 0.5) * tile_px;
+                    let sy = rect.top() + (sec.y as f32 + 0.5) * tile_px;
+                    mp.circle_filled(
+                        egui::pos2(sx, sy),
+                        3.0,
+                        egui::Color32::from_rgb(255, 222, 72),
                     );
                 }
 
@@ -400,7 +422,7 @@ pub fn draw_hud(
                         egui::Color32::from_rgb(245, 65, 65)
                     };
                     mp.circle_filled(
-                        egui::pos2(rect.left() + u.x * 2.2, rect.top() + u.y * 2.2),
+                        egui::pos2(rect.left() + u.x * tile_px, rect.top() + u.y * tile_px),
                         2.5,
                         col,
                     );
@@ -408,8 +430,8 @@ pub fn draw_hud(
 
                 mp.circle_stroke(
                     egui::pos2(
-                        rect.left() + rig.focus.x * 2.2,
-                        rect.top() + rig.focus.z * 2.2,
+                        rect.left() + rig.focus.x * tile_px,
+                        rect.top() + rig.focus.z * tile_px,
                     ),
                     5.5,
                     egui::Stroke::new(1.4, egui::Color32::WHITE),
@@ -423,9 +445,9 @@ pub fn draw_hud(
 
                 if resp.clicked() || resp.dragged() {
                     if let Some(pos) = resp.interact_pointer_pos() {
-                        let nx = ((pos.x - rect.left()) / 2.2)
+                        let nx = ((pos.x - rect.left()) / tile_px)
                             .clamp(2.0, game.sim.map.width as f32 - 2.0);
-                        let nz = ((pos.y - rect.top()) / 2.2)
+                        let nz = ((pos.y - rect.top()) / tile_px)
                             .clamp(2.0, game.sim.map.height as f32 - 2.0);
                         rig.target_focus.x = nx;
                         rig.target_focus.z = nz;
@@ -975,21 +997,66 @@ pub fn draw_hud(
                         let _ = game.sim.issue_command(SimCommand::SpawnRaiderWave);
                         ui_state.show_game_menu = false;
                     }
-                    if ui.button("New Random Archipelago").clicked() {
-                        let new_seed = game.sim.seed.wrapping_add(17);
-                        if let Ok(new_sim) = Simulation::new(
+                    ui.separator();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Current Map: {}×{} · Secrets Found: {}/{}",
+                            game.sim.map.width,
+                            game.sim.map.height,
+                            game.sim.map.secrets.iter().filter(|s| s.claimed).count(),
+                            game.sim.map.secrets.len()
+                        ))
+                        .small()
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.horizontal(|ui| {
+                        for preset in [
+                            MapSizePreset::Standard,
+                            MapSizePreset::Large,
+                            MapSizePreset::Huge,
+                        ] {
+                            let short = match preset {
+                                MapSizePreset::Standard => "Standard",
+                                MapSizePreset::Large => "Large",
+                                MapSizePreset::Huge => "Huge",
+                            };
+                            ui.selectable_value(&mut ui_state.new_map_size, preset, short);
+                        }
+                    });
+                    if ui
+                        .button(format!(
+                            "New Random Archipelago ({})",
+                            ui_state.new_map_size.label()
+                        ))
+                        .clicked()
+                    {
+                        let new_seed = game.sim.seed.wrapping_mul(31).wrapping_add(17);
+                        let (mw, mh) = ui_state.new_map_size.dimensions();
+                        if let Ok(new_sim) = Simulation::new_with_size(
                             game.packs_dir.clone(),
                             Some(&game.enabled_pack_ids),
                             new_seed,
                             game.sim.peaceful_mode,
+                            mw,
+                            mh,
                         ) {
+                            let (hx, hy) = new_sim.map.starter_hub_tile;
+                            let secret_count = new_sim.map.secrets.len();
                             game.sim = new_sim;
                             clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                            rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
+                            rig.target_focus = rig.focus;
                             ui_state.selected_building_id = None;
+                            ui_state.selected_actor_id = None;
                             ui_state.selected_unit_ids.clear();
                             ui_state.show_game_menu = false;
-                            ui_state.status_banner =
-                                Some((format!("Generated archipelago seed {}", new_seed), 4.0));
+                            ui_state.status_banner = Some((
+                                format!(
+                                    "Generated {}×{} archipelago (seed {}, {} secrets hidden across the seas)!",
+                                    mw, mh, new_seed, secret_count
+                                ),
+                                6.0,
+                            ));
                         }
                     }
 
