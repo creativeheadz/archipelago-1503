@@ -25,6 +25,8 @@ pub struct ProceduralTextures {
     pub cobble_albedo: Handle<Image>,
     pub cobble_normal: Handle<Image>,
     pub cloud_albedo: Handle<Image>,
+    pub warning_sign_road: Handle<Image>,
+    pub warning_sign_territory: Handle<Image>,
     pub villager_skin: Option<Handle<Image>>,
     pub sail_emblem: Option<Handle<Image>>,
 }
@@ -447,6 +449,10 @@ pub fn build_procedural_textures(
         ..default()
     });
 
+    // 9. Crisp 2x2 supersampled floating Warning Sign icons (amber for missing road, crimson for territory/no marketplace)
+    let warning_sign_road = images.add(build_warning_sign_image(128, false));
+    let warning_sign_territory = images.add(build_warning_sign_image(128, true));
+
     let (terrain_albedo, terrain_normal) =
         load_surface_or_procedural(images, assets_dir, "terrain.png", size, terrain_rgb, &terrain_h, 2.4);
     let (fachwerk_albedo, fachwerk_normal) =
@@ -484,7 +490,243 @@ pub fn build_procedural_textures(
         cobble_albedo,
         cobble_normal,
         cloud_albedo: images.add(cloud_img),
+        warning_sign_road,
+        warning_sign_territory,
         villager_skin,
         sail_emblem,
+    }
+}
+
+fn sd_triangle_2d(p: [f32; 2], p0: [f32; 2], p1: [f32; 2], p2: [f32; 2]) -> f32 {
+    let dot = |a: [f32; 2], b: [f32; 2]| a[0] * b[0] + a[1] * b[1];
+    let e0 = [p1[0] - p0[0], p1[1] - p0[1]];
+    let e1 = [p2[0] - p1[0], p2[1] - p1[1]];
+    let e2 = [p0[0] - p2[0], p0[1] - p2[1]];
+    let v0 = [p[0] - p0[0], p[1] - p0[1]];
+    let v1 = [p[0] - p1[0], p[1] - p1[1]];
+    let v2 = [p[0] - p2[0], p[1] - p2[1]];
+
+    let t0 = (dot(v0, e0) / dot(e0, e0)).clamp(0.0, 1.0);
+    let t1 = (dot(v1, e1) / dot(e1, e1)).clamp(0.0, 1.0);
+    let t2 = (dot(v2, e2) / dot(e2, e2)).clamp(0.0, 1.0);
+
+    let pq0 = [v0[0] - e0[0] * t0, v0[1] - e0[1] * t0];
+    let pq1 = [v1[0] - e1[0] * t1, v1[1] - e1[1] * t1];
+    let pq2 = [v2[0] - e2[0] * t2, v2[1] - e2[1] * t2];
+
+    let s = (e0[0] * e2[1] - e0[1] * e2[0]).signum();
+    let d0_x = dot(pq0, pq0);
+    let d0_y = s * (v0[0] * e0[1] - v0[1] * e0[0]);
+    let d1_x = dot(pq1, pq1);
+    let d1_y = s * (v1[0] * e1[1] - v1[1] * e1[0]);
+    let d2_x = dot(pq2, pq2);
+    let d2_y = s * (v2[0] * e2[1] - v2[1] * e2[0]);
+
+    let min_x = d0_x.min(d1_x).min(d2_x);
+    let min_y = d0_y.min(d1_y).min(d2_y);
+    -min_x.sqrt() * min_y.signum()
+}
+
+fn build_warning_sign_image(size: u32, is_territory: bool) -> Image {
+    let s = size as usize;
+    let mut rgba = Vec::with_capacity(s * s * 4);
+    let p0 = [0.50_f32, 0.16_f32];
+    let p1 = [0.16_f32, 0.80_f32];
+    let p2 = [0.84_f32, 0.80_f32];
+    let corner_r = 0.048_f32;
+
+    let sample_uv = |u: f32, v: f32| -> [f32; 4] {
+        let sd_tri = sd_triangle_2d([u, v], p0, p1, p2);
+        let sd_outer = sd_tri - corner_r;
+
+        // Soft drop shadow offset slightly downward
+        let sd_shadow = sd_triangle_2d([u, v - 0.026], p0, p1, p2) - corner_r - 0.018;
+
+        // Outer dark edge border + soft glow/drop shadow
+        if sd_outer > 0.020 {
+            let shadow_a = if sd_shadow < 0.068 {
+                let k = (1.0 - (sd_shadow.max(0.0) / 0.068)).powf(1.8);
+                k * 0.48
+            } else {
+                0.0
+            };
+            let glow_a = if sd_outer < 0.095 {
+                let k = (1.0 - ((sd_outer - 0.020) / 0.075)).clamp(0.0, 1.0).powf(2.1);
+                k * 0.42
+            } else {
+                0.0
+            };
+            let a = (shadow_a + glow_a).clamp(0.0, 1.0);
+            if a <= 0.001 {
+                return [0.0, 0.0, 0.0, 0.0];
+            }
+            let glow_col = if is_territory {
+                [0.98, 0.34, 0.24]
+            } else {
+                [1.00, 0.72, 0.18]
+            };
+            let w_glow = glow_a / (shadow_a + glow_a);
+            return [
+                glow_col[0] * w_glow + 0.08 * (1.0 - w_glow),
+                glow_col[1] * w_glow + 0.05 * (1.0 - w_glow),
+                glow_col[2] * w_glow + 0.03 * (1.0 - w_glow),
+                a,
+            ];
+        }
+
+        // Crisp dark oak / iron outline for instant readability over any terrain or roof
+        if sd_outer > 0.0 {
+            return [0.18, 0.09, 0.05, 1.0];
+        }
+
+        // Thick outer warning rim
+        if sd_outer > -0.068 {
+            let grad = ((v - 0.12) / 0.72).clamp(0.0, 1.0);
+            let bevel = ((sd_outer + 0.034).abs() / 0.034).clamp(0.0, 1.0);
+            let lift = (1.0 - bevel) * 0.12;
+            if is_territory {
+                // Gleaming golden-brass rim around crimson warning sign
+                return [
+                    (0.95 - grad * 0.16 + lift).clamp(0.0, 1.0),
+                    (0.76 - grad * 0.22 + lift).clamp(0.0, 1.0),
+                    (0.24 - grad * 0.10 + lift * 0.5).clamp(0.0, 1.0),
+                    1.0,
+                ];
+            } else {
+                // Vivid vermilion-crimson rim around amber road warning sign
+                return [
+                    (0.88 - grad * 0.16 + lift).clamp(0.0, 1.0),
+                    (0.18 - grad * 0.07 + lift * 0.4).clamp(0.0, 1.0),
+                    (0.13 - grad * 0.05 + lift * 0.3).clamp(0.0, 1.0),
+                    1.0,
+                ];
+            }
+        }
+
+        // Thin inner highlight hairline separating rim and face
+        let mut col = if is_territory {
+            let grad = ((v - 0.20) / 0.58).clamp(0.0, 1.0);
+            [
+                (0.90 - grad * 0.20).clamp(0.0, 1.0),
+                (0.20 - grad * 0.09).clamp(0.0, 1.0),
+                (0.16 - grad * 0.06).clamp(0.0, 1.0),
+            ]
+        } else {
+            let grad = ((v - 0.20) / 0.58).clamp(0.0, 1.0);
+            [
+                (1.00 - grad * 0.04).clamp(0.0, 1.0),
+                (0.88 - grad * 0.22).clamp(0.0, 1.0),
+                (0.26 - grad * 0.14).clamp(0.0, 1.0),
+            ]
+        };
+
+        if sd_outer > -0.080 {
+            // Subtle warm inner bevel
+            col[0] = (col[0] * 0.82).clamp(0.0, 1.0);
+            col[1] = (col[1] * 0.80).clamp(0.0, 1.0);
+            col[2] = (col[2] * 0.78).clamp(0.0, 1.0);
+        }
+
+        // Bold Exclamation Mark "!" centered inside the triangle
+        // Tapered vertical stem from v = 0.38..0.57
+        let stem_t = ((v - 0.38) / (0.57 - 0.38)).clamp(0.0, 1.0);
+        let stem_y = 0.38 + stem_t * (0.57 - 0.38);
+        let stem_r = 0.041 * (1.0 - stem_t) + 0.027 * stem_t;
+        let sd_stem = ((u - 0.50).powi(2) + (v - stem_y).powi(2)).sqrt() - stem_r;
+
+        // Crisp circular dot at (0.50, 0.695)
+        let sd_dot = ((u - 0.50).powi(2) + (v - 0.695).powi(2)).sqrt() - 0.042;
+        let sd_bang = sd_stem.min(sd_dot);
+
+        if sd_bang < 0.0 {
+            if is_territory {
+                return [0.99, 0.96, 0.88, 1.0];
+            } else {
+                return [0.15, 0.08, 0.04, 1.0];
+            }
+        } else if sd_bang < 0.012 {
+            // Subtle crisp halo around "!"
+            let k = 1.0 - sd_bang / 0.012;
+            if is_territory {
+                col[0] = (col[0] * (1.0 - k * 0.45)).clamp(0.0, 1.0);
+                col[1] = (col[1] * (1.0 - k * 0.45)).clamp(0.0, 1.0);
+                col[2] = (col[2] * (1.0 - k * 0.45)).clamp(0.0, 1.0);
+            } else {
+                col[0] = (col[0] + k * 0.12).clamp(0.0, 1.0);
+                col[1] = (col[1] + k * 0.10).clamp(0.0, 1.0);
+                col[2] = (col[2] + k * 0.08).clamp(0.0, 1.0);
+            }
+        }
+
+        [col[0], col[1], col[2], 1.0]
+    };
+
+    // 2x2 supersampling for silky-smooth anti-aliased silhouette
+    for y in 0..s {
+        for x in 0..s {
+            let mut acc = [0.0_f32; 4];
+            let mut alpha_sum = 0.0_f32;
+            for sy in [0.25_f32, 0.75] {
+                for sx in [0.25_f32, 0.75] {
+                    let u = (x as f32 + sx) / size as f32;
+                    let v = (y as f32 + sy) / size as f32;
+                    let c = sample_uv(u, v);
+                    acc[0] += c[0] * c[3];
+                    acc[1] += c[1] * c[3];
+                    acc[2] += c[2] * c[3];
+                    alpha_sum += c[3];
+                }
+            }
+            let a = (alpha_sum * 0.25).clamp(0.0, 1.0);
+            let (r, g, b) = if alpha_sum > 0.0001 {
+                (
+                    (acc[0] / alpha_sum).clamp(0.0, 1.0),
+                    (acc[1] / alpha_sum).clamp(0.0, 1.0),
+                    (acc[2] / alpha_sum).clamp(0.0, 1.0),
+                )
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+            rgba.extend_from_slice(&[
+                (r * 255.0) as u8,
+                (g * 255.0) as u8,
+                (b * 255.0) as u8,
+                (a * 255.0) as u8,
+            ]);
+        }
+    }
+
+    let mut img = make_image(size, rgba, true);
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    img
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_warning_sign_textures_have_clear_corners_and_opaque_symbol() {
+        for is_territory in [false, true] {
+            let img = build_warning_sign_image(128, is_territory);
+            let data = img.data.as_ref().expect("image bytes");
+            assert_eq!(data.len(), 128 * 128 * 4);
+            // Top-left corner must be completely transparent
+            assert_eq!(data[3], 0, "corner alpha should be 0");
+            // Center of exclamation stem (64, 60) must be fully opaque
+            let stem_idx = (60 * 128 + 64) * 4;
+            assert_eq!(data[stem_idx + 3], 255, "exclamation stem should be opaque");
+            if is_territory {
+                assert!(data[stem_idx] > 220, "territory sign ! should be bright cream");
+            } else {
+                assert!(data[stem_idx] < 60, "road sign ! should be dark high-contrast");
+            }
+        }
     }
 }

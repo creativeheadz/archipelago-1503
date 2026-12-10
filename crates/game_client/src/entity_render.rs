@@ -5,8 +5,8 @@ use crate::world_render::tile_surface_y;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use sim_core::{
-    ActorKind, ActorTask, HairStyle, HatStyle, NpcAccessory, NpcAppearance, PlacementResult,
-    TerrainKind, UnitFaction, UnitOrder,
+    ActorKind, ActorTask, BuildingDef, BuildingEntity, ConnectivityWarning, HairStyle, HatStyle,
+    NpcAccessory, NpcAppearance, PlacementResult, TerrainKind, UnitFaction, UnitOrder,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -52,9 +52,16 @@ pub struct SmokePuff {
     pub is_dark: bool,
 }
 
+#[derive(Component)]
+pub struct WarningSignBadge {
+    pub base_pos: Vec3,
+    pub phase: f32,
+}
+
 #[derive(Resource, Default)]
 pub struct EntityVisualMap {
     pub buildings: HashMap<u32, (Entity, String)>,
+    pub warning_badges: HashMap<u32, (Entity, ConnectivityWarning, String)>,
     pub actors: HashMap<u32, (Entity, bool)>,
     pub units: HashMap<u32, Entity>,
     pub ruins_landmark: Option<(Entity, (u16, u16))>,
@@ -63,10 +70,43 @@ pub struct EntityVisualMap {
     pub mountain_smoke_timer: f32,
     smoke_light_mats: Vec<Handle<StandardMaterial>>,
     smoke_dark_mats: Vec<Handle<StandardMaterial>>,
+    warning_road_mat: Option<Handle<StandardMaterial>>,
+    warning_territory_mat: Option<Handle<StandardMaterial>>,
     mat_cache: HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
 }
 
 impl EntityVisualMap {
+    fn ensure_warning_mats(
+        &mut self,
+        materials: &mut Assets<StandardMaterial>,
+        tex: &ProceduralTextures,
+    ) {
+        if self.warning_road_mat.is_none() {
+            self.warning_road_mat = Some(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                base_color_texture: Some(tex.warning_sign_road.clone()),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                unlit: true,
+                fog_enabled: false,
+                ..default()
+            }));
+        }
+        if self.warning_territory_mat.is_none() {
+            self.warning_territory_mat = Some(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                base_color_texture: Some(tex.warning_sign_territory.clone()),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                unlit: true,
+                fog_enabled: false,
+                ..default()
+            }));
+        }
+    }
+
     fn ensure_smoke_mats(&mut self, materials: &mut Assets<StandardMaterial>) {
         if !self.smoke_light_mats.is_empty() {
             return;
@@ -760,6 +800,27 @@ fn spawn_articulated_person(
     root
 }
 
+/// Height above ground surface where a floating warning decorator clears a building's roof peak.
+pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
+    if b.def_id == "pioneer_house" {
+        return match b.house.as_ref().map(|h| h.tier_id.as_str()) {
+            Some("merchants") => 3.20,
+            Some("citizens") | Some("settlers") => 3.10,
+            _ => 2.55,
+        };
+    }
+    match def.archetype.as_str() {
+        "academy" => 3.60,
+        "farm" => 3.25,
+        "chapel" => 3.05,
+        "tavern" => 2.85,
+        "forge" | "barracks" | "warehouse" | "marketplace" => 2.55,
+        "stall" => 1.75,
+        _ => 2.40,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn sync_entities_and_fx(
     mut commands: Commands,
     game: Res<GameSim>,
@@ -769,10 +830,15 @@ pub fn sync_entities_and_fx(
     asset_server: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut vis_map: ResMut<EntityVisualMap>,
-    mut transforms: Query<&mut Transform, Without<SmokePuff>>,
+    cam_q: Query<&GlobalTransform, With<Camera3d>>,
+    mut transforms: Query<&mut Transform, (Without<SmokePuff>, Without<WarningSignBadge>)>,
     mut char_rigs: Query<(Entity, &mut CharacterRig)>,
     mut veh_rigs: Query<(Entity, &mut VehicleRig)>,
-    mut smoke_q: Query<(Entity, &mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut SmokePuff)>,
+    mut smoke_q: Query<
+        (Entity, &mut Transform, &mut MeshMaterial3d<StandardMaterial>, &mut SmokePuff),
+        Without<WarningSignBadge>,
+    >,
+    mut warning_q: Query<(&mut Transform, &WarningSignBadge), Without<SmokePuff>>,
     mut gizmos: Gizmos,
     time: Res<Time>,
 ) {
@@ -1243,6 +1309,94 @@ pub fn sync_entities_and_fx(
                 .id();
 
             vis_map.buildings.insert(b.id, (ent, tier_tag));
+        }
+    }
+
+    // 1a. Floating Warning Sign Decorators above houses without Dirt Road to Marketplace
+    //     or industries failing due to lack of connectivity!
+    vis_map.ensure_warning_mats(&mut materials, &tex);
+    let active_warn_ids: HashSet<u32> = game
+        .sim
+        .buildings
+        .iter()
+        .filter(|b| b.connectivity_warning.is_some())
+        .map(|b| b.id)
+        .collect();
+    let stale_warns: Vec<u32> = vis_map
+        .warning_badges
+        .keys()
+        .filter(|id| !active_warn_ids.contains(id))
+        .copied()
+        .collect();
+    for id in stale_warns {
+        if let Some((ent, _, _)) = vis_map.warning_badges.remove(&id) {
+            commands.entity(ent).despawn();
+        }
+    }
+
+    let cam_info = cam_q.single().ok().map(|gt| (gt.translation(), gt.rotation()));
+    for b in &game.sim.buildings {
+        let Some(warn) = b.connectivity_warning else {
+            continue;
+        };
+        let Some(def) = game.sim.registry.buildings.get(&b.def_id) else {
+            continue;
+        };
+        let tier_tag = b
+            .house
+            .as_ref()
+            .map(|h| h.tier_id.clone())
+            .unwrap_or_else(|| b.def_id.clone());
+        let needs_spawn = match vis_map.warning_badges.get(&b.id) {
+            None => true,
+            Some((_, old_warn, old_tag)) => *old_warn != warn || old_tag != &tier_tag,
+        };
+        if needs_spawn {
+            if let Some((old_ent, _, _)) = vis_map.warning_badges.remove(&b.id) {
+                commands.entity(old_ent).despawn();
+            }
+            let (cx, cz) = b.center();
+            let t = game.sim.map.get(b.tile_x, b.tile_y);
+            let ground_y = tile_surface_y(t.terrain, t.elevation);
+            let base_y = ground_y + building_warning_height(b, def);
+            let base_pos = Vec3::new(cx, base_y, cz);
+            let mat = if warn.is_territory_issue() {
+                vis_map.warning_territory_mat.as_ref().unwrap().clone()
+            } else {
+                vis_map.warning_road_mat.as_ref().unwrap().clone()
+            };
+            let phase = (b.id as f32 * 1.618_034) % std::f32::consts::TAU;
+            let init_rot = cam_info.map(|(_, r)| r).unwrap_or(Quat::IDENTITY);
+            let init_scale = cam_info
+                .map(|(cp, _)| (cp.distance(base_pos) * 0.042).clamp(0.72, 1.95))
+                .unwrap_or(0.92);
+            let ent = commands
+                .spawn((
+                    Mesh3d(bank.quad.clone()),
+                    MeshMaterial3d(mat),
+                    Transform::from_translation(base_pos)
+                        .with_rotation(init_rot)
+                        .with_scale(Vec3::splat(init_scale)),
+                    NotShadowCaster,
+                    WarningSignBadge { base_pos, phase },
+                ))
+                .id();
+            vis_map.warning_badges.insert(b.id, (ent, warn, tier_tag));
+        }
+    }
+
+    // Smooth vertical float + subtle pulse + camera billboarding (keeps floating gently even while paused!)
+    for (mut tf, badge) in &mut warning_q {
+        let bob = (elapsed * 2.8 + badge.phase).sin() * 0.16;
+        let pulse = 1.0 + (elapsed * 3.4 + badge.phase).sin() * 0.055;
+        tf.translation = badge.base_pos + Vec3::Y * bob;
+        if let Some((cam_pos, cam_rot)) = cam_info {
+            tf.rotation = cam_rot;
+            let dist = cam_pos.distance(tf.translation);
+            let size = (dist * 0.042).clamp(0.72, 1.95) * pulse;
+            tf.scale = Vec3::splat(size);
+        } else {
+            tf.scale = Vec3::splat(0.92 * pulse);
         }
     }
 

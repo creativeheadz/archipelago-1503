@@ -61,6 +61,7 @@ pub fn init_asset_bank(
         cone: meshes.add(Cone::new(0.5, 1.0)),
         sphere: meshes.add(Sphere::new(0.5)),
         plane: meshes.add(Plane3d::default().mesh().size(1.0, 1.0)),
+        quad: meshes.add(Rectangle::new(1.0, 1.0)),
         mountain_meshes: vec![
             meshes.add(build_craggy_mountain_mesh(0, true)),
             meshes.add(build_craggy_mountain_mesh(1, true)),

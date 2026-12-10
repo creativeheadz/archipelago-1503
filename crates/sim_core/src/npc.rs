@@ -90,6 +90,10 @@ pub struct NpcAppearance {
     pub accessory: NpcAccessory,
 }
 
+fn default_loneliness() -> f32 {
+    0.18
+}
+
 /// Micro character JSON object attached to each townsfolk/worker/unit for partial freewill & optional Mini-LLM mind.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NpcProfile {
@@ -98,14 +102,22 @@ pub struct NpcProfile {
     pub traits: Vec<String>,
     pub mood: String,
     pub energy: f32,
+    #[serde(default = "default_loneliness")]
+    pub loneliness: f32,
     pub intent: FreewillIntent,
     pub thought: String,
+    #[serde(default)]
+    pub complaints: Vec<String>,
+    #[serde(default)]
+    pub nearby_people: u8,
     pub memories: Vec<String>,
     pub appearance: NpcAppearance,
     #[serde(default)]
     pub llm_driven: bool,
     #[serde(default)]
     pub last_thought_sim_time: f32,
+    #[serde(default)]
+    pub state_revision: u64,
 }
 
 impl NpcProfile {
@@ -254,14 +266,19 @@ impl NpcProfile {
             role_title.to_string()
         };
 
+        let starter_loneliness = 0.10 + (((h >> 24) & 0x0F) as f32 / 15.0) * 0.18;
+
         Self {
             name,
             role_title: resolved_role,
             traits: vec![t1, t2],
             mood: "content".to_string(),
             energy: 0.85,
+            loneliness: starter_loneliness,
             intent: FreewillIntent::DutyFirst,
             thought: starter_thought.to_string(),
+            complaints: Vec::new(),
+            nearby_people: 0,
             memories: vec![format!("Settled on the island as {}", if is_shopper { "a resident" } else { role_title })],
             appearance: NpcAppearance {
                 skin_tone,
@@ -273,7 +290,43 @@ impl NpcProfile {
             },
             llm_driven: false,
             last_thought_sim_time: 0.0,
+            state_revision: 0,
         }
+    }
+
+    pub fn is_lonely(&self) -> bool {
+        self.loneliness >= 0.58
+    }
+
+    pub fn is_very_lonely(&self) -> bool {
+        self.loneliness >= 0.78
+    }
+
+    /// Priority score for Spotlight Mini-LLM selection: lonely / complaining / fatigued NPCs surface first.
+    pub fn urgency_score(&self) -> f32 {
+        let mut score = (self.complaints.len() as f32) * 3.0;
+        if self.loneliness >= 0.58 {
+            score += self.loneliness * 3.0;
+        }
+        if self.energy < 0.38 {
+            score += (1.0 - self.energy) * 1.5;
+        }
+        if !self.llm_driven {
+            score += 0.5;
+        }
+        score
+    }
+
+    /// Relief applied when completing a freewill social/leisure stroll.
+    pub fn relieve_loneliness_for_intent(&mut self, intent: FreewillIntent) {
+        let delta = match intent {
+            FreewillIntent::VisitTavern => 0.45,
+            FreewillIntent::Socialize => 0.38,
+            FreewillIntent::BrowseMarket | FreewillIntent::VisitChapel => 0.24,
+            FreewillIntent::StrollCoast => 0.12,
+            FreewillIntent::DutyFirst => 0.0,
+        };
+        self.loneliness = (self.loneliness - delta).clamp(0.0, 1.0);
     }
 
     pub fn push_memory(&mut self, note: String) {

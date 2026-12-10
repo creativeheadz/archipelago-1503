@@ -10,7 +10,7 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
-pub use economy::{ActiveResearch, BuildingEntity, EconomyStats, HouseState};
+pub use economy::{ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState};
 pub use logistics::{ActorKind, ActorTask, WuselActor};
 pub use npc::{FreewillIntent, HairStyle, HatStyle, NpcAccessory, NpcAppearance, NpcProfile};
 pub use plugin::{BehaviorRegistry, BuildingBehavior, SimEvent};

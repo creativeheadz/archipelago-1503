@@ -136,6 +136,7 @@ pub struct AssetBank {
     pub cone: Handle<Mesh>,
     pub sphere: Handle<Mesh>,
     pub plane: Handle<Mesh>,
+    pub quad: Handle<Mesh>,
     pub mountain_meshes: Vec<Handle<Mesh>>,
     pub mat_trunk: Handle<StandardMaterial>,
     pub mat_foliage_pine: Handle<StandardMaterial>,

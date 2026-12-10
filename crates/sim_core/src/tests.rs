@@ -727,5 +727,304 @@ fn test_strict_roads_no_underwater_walking_and_balanced_food() {
     );
 }
 
+#[test]
+fn test_starter_settlement_has_no_connectivity_warnings_across_seeds() {
+    for &seed in &[1503_u64, 42, 7, 99, 777] {
+        let sim = Simulation::new(packs_path(), None, seed, true).unwrap();
+        for b in &sim.buildings {
+            assert_eq!(
+                b.connectivity_warning, None,
+                "Starter building '{}' (id={}, seed={}) should be road-connected from Frame 1, got {:?}",
+                b.def_id, b.id, seed, b.connectivity_warning
+            );
+        }
+    }
+}
 
+#[test]
+fn test_house_and_industry_connectivity_warnings_update_live() {
+    use crate::economy::ConnectivityWarning;
 
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    sim.economy.gold = 2000.0;
+    *sim.stockpile.entry("wood".into()).or_insert(0) += 100;
+    *sim.stockpile.entry("tools".into()).or_insert(0) += 20;
+    // Pause simulation to verify connectivity warnings update immediately even while paused!
+    sim.paused = true;
+
+    let market = sim
+        .buildings
+        .iter()
+        .find(|b| b.def_id == "marketplace")
+        .expect("Starter marketplace should exist")
+        .clone();
+    let (mx, my) = market.center();
+
+    // 1. Place an isolated Citizen House inside Marketplace range without touching roads/buildings
+    let mut house_id = None;
+    'find_house: for dy in -9_i32..=9 {
+        for dx in -9_i32..=9 {
+            let tx = (mx as i32 + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+            let ty = (my as i32 + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+            if sim.can_place_building("pioneer_house", tx, ty) != PlacementResult::Ok {
+                continue;
+            }
+            let dist2 = (tx as f32 + 1.0 - mx).powi(2) + (ty as f32 + 1.0 - my).powi(2);
+            if dist2 > 11.0 * 11.0 {
+                continue;
+            }
+            let touches_road_or_bld = (-1..=2).any(|oy| {
+                (-1..=2).any(|ox| {
+                    let nx = (tx as i32 + ox).clamp(0, sim.map.width as i32 - 1) as u16;
+                    let ny = (ty as i32 + oy).clamp(0, sim.map.height as i32 - 1) as u16;
+                    let tt = sim.map.get(nx, ny);
+                    tt.has_road || tt.building_id.is_some()
+                })
+            });
+            if !touches_road_or_bld {
+                sim.issue_command(SimCommand::PlaceBuilding {
+                    def_id: "pioneer_house".into(),
+                    tile_x: tx,
+                    tile_y: ty,
+                })
+                .unwrap();
+                house_id = sim.buildings.last().map(|b| b.id);
+                break 'find_house;
+            }
+        }
+    }
+    let house_id = house_id.expect("Should find isolated house spot within Marketplace range");
+
+    let h = sim.buildings.iter().find(|b| b.id == house_id).unwrap();
+    assert_eq!(
+        h.connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToMarketplace),
+        "Isolated house inside Marketplace range must warn NoRoadToMarketplace"
+    );
+    let (h_diag, h_warn) = sim.building_diagnostic(h).unwrap();
+    assert!(h_warn && h_diag.contains("No Dirt Road to Marketplace"));
+
+    // 2. Connect the isolated house to the Marketplace with Dirt Roads (while still paused!)
+    let house_clone = h.clone();
+    let starts = market.adjacent_open_tiles(&sim.map);
+    let goals = house_clone.adjacent_open_tiles(&sim.map);
+    let path = crate::logistics::find_land_path_to_any(&sim.map, starts[0], &goals)
+        .expect("Should find land path from Marketplace to isolated house");
+    let mut laid_roads = Vec::new();
+    for (px, py) in path
+        .into_iter()
+        .chain(std::iter::once((starts[0].0 as f32 + 0.5, starts[0].1 as f32 + 0.5)))
+    {
+        let rx = px as u16;
+        let ry = py as u16;
+        if sim.can_place_building("road", rx, ry) == PlacementResult::Ok {
+            sim.issue_command(SimCommand::PlaceBuilding {
+                def_id: "road".into(),
+                tile_x: rx,
+                tile_y: ry,
+            })
+            .unwrap();
+            laid_roads.push((rx, ry));
+        }
+    }
+    assert!(!laid_roads.is_empty(), "Should have laid at least one road tile");
+    let h_conn = sim.buildings.iter().find(|b| b.id == house_id).unwrap();
+    assert_eq!(
+        h_conn.connectivity_warning, None,
+        "House connected by Dirt Road to Marketplace should clear warning immediately"
+    );
+
+    // 3. Demolishing the road tile adjacent to the house restores the warning immediately
+    let adj_road = h_conn.adjacent_road_tiles(&sim.map)[0];
+    sim.issue_command(SimCommand::DemolishBuilding {
+        tile_x: adj_road.0,
+        tile_y: adj_road.1,
+    })
+    .unwrap();
+    let h_broken = sim.buildings.iter().find(|b| b.id == house_id).unwrap();
+    assert_eq!(
+        h_broken.connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToMarketplace),
+        "Breaking the house's Dirt Road should re-trigger NoRoadToMarketplace"
+    );
+
+    // 4. Isolated industry warns NoRoadToHub under strict_roads, clears when paused or relaxed off-road
+    let mut ind_id = None;
+    'find_ind: for dy in -10_i32..=10 {
+        for dx in -10_i32..=10 {
+            let tx = (mx as i32 + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+            let ty = (my as i32 + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+            if sim.can_place_building("woodcutter", tx, ty) != PlacementResult::Ok {
+                continue;
+            }
+            let touches = (-1..=2).any(|oy| {
+                (-1..=2).any(|ox| {
+                    let nx = (tx as i32 + ox).clamp(0, sim.map.width as i32 - 1) as u16;
+                    let ny = (ty as i32 + oy).clamp(0, sim.map.height as i32 - 1) as u16;
+                    let tt = sim.map.get(nx, ny);
+                    tt.has_road || tt.building_id.is_some()
+                })
+            });
+            if !touches {
+                sim.issue_command(SimCommand::PlaceBuilding {
+                    def_id: "woodcutter".into(),
+                    tile_x: tx,
+                    tile_y: ty,
+                })
+                .unwrap();
+                ind_id = sim.buildings.last().map(|b| b.id);
+                break 'find_ind;
+            }
+        }
+    }
+    let ind_id = ind_id.expect("Should find isolated woodcutter spot");
+    assert_eq!(
+        sim.buildings.iter().find(|b| b.id == ind_id).unwrap().connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToHub)
+    );
+
+    // Pausing industry clears active failure warning
+    sim.issue_command(SimCommand::TogglePauseBuilding {
+        building_id: ind_id,
+    })
+    .unwrap();
+    assert_eq!(
+        sim.buildings.iter().find(|b| b.id == ind_id).unwrap().connectivity_warning,
+        None
+    );
+
+    // Unpausing restores warning
+    sim.issue_command(SimCommand::TogglePauseBuilding {
+        building_id: ind_id,
+    })
+    .unwrap();
+    assert_eq!(
+        sim.buildings.iter().find(|b| b.id == ind_id).unwrap().connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToHub)
+    );
+
+    // Turning off strict roads clears industry road warning, while house STILL warns for no road to Marketplace
+    sim.issue_command(SimCommand::SetStrictRoads(false)).unwrap();
+    assert_eq!(
+        sim.buildings.iter().find(|b| b.id == ind_id).unwrap().connectivity_warning,
+        None
+    );
+    assert_eq!(
+        sim.buildings.iter().find(|b| b.id == house_id).unwrap().connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToMarketplace)
+    );
+
+    // Turning strict roads back on restores industry warning, and save/load roundtrip keeps warnings intact
+    sim.issue_command(SimCommand::SetStrictRoads(true)).unwrap();
+    let json = sim.save_json().unwrap();
+    let loaded = Simulation::load_json(&json).unwrap();
+    assert_eq!(
+        loaded.buildings.iter().find(|b| b.id == ind_id).unwrap().connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToHub)
+    );
+    assert_eq!(
+        loaded.buildings.iter().find(|b| b.id == house_id).unwrap().connectivity_warning,
+        Some(ConnectivityWarning::NoRoadToMarketplace)
+    );
+
+    // 5. Demolishing the Marketplace triggers NoMarketplaceInRange on houses still inside Contor territory
+    sim.issue_command(SimCommand::DemolishBuilding {
+        tile_x: market.tile_x,
+        tile_y: market.tile_y,
+    })
+    .unwrap();
+    let h_no_mkt = sim.buildings.iter().find(|b| b.id == house_id).unwrap();
+    assert!(
+        matches!(
+            h_no_mkt.connectivity_warning,
+            Some(ConnectivityWarning::NoMarketplaceInRange)
+                | Some(ConnectivityWarning::OutsideTerritory)
+        ),
+        "Without a Marketplace in range, house should warn NoMarketplaceInRange or OutsideTerritory, got {:?}",
+        h_no_mkt.connectivity_warning
+    );
+}
+
+#[test]
+fn test_npc_loneliness_complaints_and_llm_thought_persistence() {
+    let mut sim = Simulation::new(packs_path(), None, 1337, true).unwrap();
+    let shopper_idx = sim
+        .actors
+        .iter()
+        .position(|a| a.kind == crate::logistics::ActorKind::Shopper && a.profile.is_some())
+        .expect("Starter hamlet should have a shopper");
+    let sid = sim.actors[shopper_idx].id;
+
+    // 1. Apply an LLM thought and verify stepping 25s does NOT clobber it (120s TTL)
+    sim.issue_command(SimCommand::ApplyNpcFreewill {
+        is_unit: false,
+        entity_id: sid,
+        intent: crate::npc::FreewillIntent::Socialize,
+        mood: "lonely".into(),
+        thought: "Nobody to share a story with near the square.".into(),
+    })
+    .unwrap();
+
+    for _ in 0..100 {
+        sim.step(0.25); // 25.0 sim seconds
+    }
+    let after_25s = sim
+        .actors
+        .iter()
+        .find(|a| a.id == sid)
+        .unwrap()
+        .profile
+        .as_ref()
+        .unwrap();
+    assert!(
+        after_25s.llm_driven,
+        "LLM-driven thought should persist past 25s (120s TTL)"
+    );
+    assert_eq!(
+        after_25s.thought,
+        "Nobody to share a story with near the square."
+    );
+
+    // 2. Drain food & make shopper isolated -> complaints should reflect both food shortage and loneliness
+    sim.stockpile.insert("fish".into(), 0);
+    sim.stockpile.insert("meat".into(), 0);
+    let rev_before = after_25s.state_revision;
+    if let Some(a) = sim.actors.iter_mut().find(|a| a.id == sid) {
+        a.x = 1.0;
+        a.y = 1.0;
+        if let Some(p) = &mut a.profile {
+            p.loneliness = 0.72;
+        }
+    }
+    sim.step(0.25);
+    let updated = sim
+        .actors
+        .iter()
+        .find(|a| a.id == sid)
+        .unwrap()
+        .profile
+        .as_ref()
+        .unwrap();
+    assert!(
+        updated.complaints.iter().any(|c| c.contains("food")),
+        "Expected food complaint, got {:?}",
+        updated.complaints
+    );
+    assert!(
+        updated.complaints.iter().any(|c| c.contains("lonely")),
+        "Expected loneliness complaint, got {:?}",
+        updated.complaints
+    );
+    assert_ne!(
+        updated.state_revision, rev_before,
+        "state_revision should change when complaints appear"
+    );
+
+    // 3. Relieving loneliness via VisitTavern drops loneliness substantially
+    let mut prof_clone = updated.clone();
+    prof_clone.relieve_loneliness_for_intent(crate::npc::FreewillIntent::VisitTavern);
+    assert!(
+        prof_clone.loneliness < updated.loneliness - 0.35,
+        "VisitTavern should strongly relieve loneliness"
+    );
+}

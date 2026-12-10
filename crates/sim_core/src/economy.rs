@@ -1,6 +1,66 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectivityWarning {
+    /// Building is outside any Marketplace / Coastal Contor territory radius.
+    OutsideTerritory,
+    /// House has no Marketplace within range.
+    NoMarketplaceInRange,
+    /// House is within Marketplace range but lacks a Dirt Road connection to a Marketplace.
+    NoRoadToMarketplace,
+    /// Industry / producer lacks a Dirt Road to a Warehouse / Marketplace (strict roads ON).
+    NoRoadToHub,
+    /// Industry / producer is completely walled off with no walkable land path to a Warehouse / Marketplace.
+    NoPathToHub,
+}
+
+impl ConnectivityWarning {
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            ConnectivityWarning::OutsideTerritory => "Outside Market Territory",
+            ConnectivityWarning::NoMarketplaceInRange => "No Marketplace in Range",
+            ConnectivityWarning::NoRoadToMarketplace => "No Dirt Road to Marketplace",
+            ConnectivityWarning::NoRoadToHub => "No Dirt Road to Warehouse / Marketplace",
+            ConnectivityWarning::NoPathToHub => "No Path to Warehouse / Marketplace",
+        }
+    }
+
+    pub fn message(&self) -> &'static str {
+        match self {
+            ConnectivityWarning::OutsideTerritory => {
+                "Outside Marketplace / Contor radius — build a Marketplace or Contor nearby!"
+            }
+            ConnectivityWarning::NoMarketplaceInRange => {
+                "No Marketplace in range — build a Marketplace nearby & connect Dirt Roads!"
+            }
+            ConnectivityWarning::NoRoadToMarketplace => {
+                "No Dirt Road to Marketplace — connect with Dirt Roads!"
+            }
+            ConnectivityWarning::NoRoadToHub => {
+                "No Dirt Road to Warehouse / Marketplace — connect with Dirt Roads!"
+            }
+            ConnectivityWarning::NoPathToHub => {
+                "Blocked — clear a walkable path to your Warehouse / Marketplace!"
+            }
+        }
+    }
+
+    /// True for territory / missing-marketplace issues (rendered in crimson);
+    /// false for missing Dirt Road / path issues (rendered in warning amber).
+    pub fn is_territory_issue(&self) -> bool {
+        matches!(
+            self,
+            ConnectivityWarning::OutsideTerritory | ConnectivityWarning::NoMarketplaceInRange
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HouseState {
     pub tier_id: String,
@@ -25,6 +85,12 @@ pub struct BuildingEntity {
     pub max_hp: i32,
     pub paused: bool,
     pub connected_to_market: bool,
+    #[serde(default = "default_true")]
+    pub road_connected_to_marketplace: bool,
+    #[serde(default = "default_true")]
+    pub road_connected_to_hub: bool,
+    #[serde(default)]
+    pub connectivity_warning: Option<ConnectivityWarning>,
     pub work_progress: f32,
     pub speed_multiplier: f32,
     pub output_buffer: BTreeMap<String, i32>,

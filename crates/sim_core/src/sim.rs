@@ -1,4 +1,6 @@
-use crate::economy::{ActiveResearch, BuildingEntity, EconomyStats, HouseState};
+use crate::economy::{
+    ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState,
+};
 use crate::logistics::{
     ActorKind, ActorTask, WuselActor, find_land_path, find_land_path_to_any, find_road_path_multi,
     find_water_path,
@@ -14,7 +16,7 @@ use crate::registry::{
 use crate::units::{UnitEntity, UnitFaction, UnitOrder};
 use crate::world::{MapSecret, SecretKind, TerrainKind, WorldMap};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,6 +129,12 @@ pub struct Simulation {
     pub pending_events: Vec<SimEvent>,
     #[serde(skip)]
     pub behaviors: BehaviorRegistry,
+    #[serde(skip)]
+    connectivity_valid: bool,
+    #[serde(skip)]
+    last_connectivity_strict_roads: bool,
+    #[serde(skip)]
+    last_connectivity_building_count: usize,
 }
 
 impl Simulation {
@@ -184,9 +192,13 @@ impl Simulation {
             random_event_timer: 110.0,
             pending_events: Vec::new(),
             behaviors: BehaviorRegistry::with_defaults(),
+            connectivity_valid: false,
+            last_connectivity_strict_roads: true,
+            last_connectivity_building_count: 0,
         };
 
         sim.setup_starter_settlement();
+        sim.refresh_connectivity();
         sim.refresh_economy_summary();
         Ok(sim)
     }
@@ -252,39 +264,40 @@ impl Simulation {
         try_starter("food_stall", 3, -4);
         try_starter("woodcutter", 7, -6);
 
-        // Automatically lay Dirt Road connectors from the starter Contor to every starter building
-        // so strict-road Market Carts roll cleanly on Dirt Roads from Frame 1!
-        let hub_b = self.buildings.iter().find(|b| b.def_id == "warehouse").cloned();
-        let starter_others: Vec<BuildingEntity> = self
+        // Automatically lay Dirt Road connectors from the starter Contor & Marketplace to every starter building
+        // so strict-road Market Carts and Citizen Houses are cleanly connected from Frame 1!
+        let hub_id = self
+            .buildings
+            .iter()
+            .find(|b| b.def_id == "warehouse")
+            .map(|b| b.id);
+        let market_id = self
+            .buildings
+            .iter()
+            .find(|b| b.def_id == "marketplace")
+            .map(|b| b.id);
+        let starter_other_ids: Vec<u32> = self
             .buildings
             .iter()
             .filter(|b| b.def_id != "warehouse")
-            .cloned()
+            .map(|b| b.id)
             .collect();
-        if let Some(hub) = hub_b {
-            for b in &starter_others {
-                let starts = hub.adjacent_open_tiles(&self.map);
-                let goals = b.adjacent_open_tiles(&self.map);
-                if let Some(&start_t) = starts.first() {
-                    if let Some(path) = find_land_path_to_any(&self.map, start_t, &goals) {
-                        for (px, py) in path.into_iter().chain(std::iter::once((
-                            start_t.0 as f32 + 0.5,
-                            start_t.1 as f32 + 0.5,
-                        ))) {
-                            let rx = px as u16;
-                            let ry = py as u16;
-                            if self.map.in_bounds(rx as i32, ry as i32) {
-                                let t = self.map.get(rx, ry);
-                                if t.terrain.is_buildable_land()
-                                    && t.building_id.is_none()
-                                    && !t.has_road
-                                {
-                                    let _ = self.force_place_building("road", rx, ry);
-                                }
-                            }
-                        }
-                    }
-                }
+        if let Some(hid) = hub_id {
+            for bid in &starter_other_ids {
+                self.lay_starter_road_between(hid, *bid);
+            }
+        }
+        // Guarantee every starter house & building is road-connected directly to the starter Marketplace
+        if let Some(mid) = market_id {
+            self.refresh_connectivity();
+            let disconnected: Vec<u32> = self
+                .buildings
+                .iter()
+                .filter(|b| b.id != mid && b.connectivity_warning.is_some())
+                .map(|b| b.id)
+                .collect();
+            for bid in disconnected {
+                self.lay_starter_road_between(mid, bid);
             }
         }
 
@@ -519,6 +532,7 @@ impl Simulation {
                 t.terrain = TerrainKind::Grass;
                 t.resource_remaining = 0;
             }
+            self.connectivity_valid = false;
             return Some(id);
         }
 
@@ -563,6 +577,9 @@ impl Simulation {
             max_hp: 250,
             paused: false,
             connected_to_market: true,
+            road_connected_to_marketplace: true,
+            road_connected_to_hub: true,
+            connectivity_warning: None,
             work_progress: 0.0,
             speed_multiplier: 1.0,
             output_buffer: BTreeMap::new(),
@@ -575,6 +592,7 @@ impl Simulation {
         let (ex, ey) = entity.access_tile(&self.map);
         self.map.reveal_radius(cx, cy, 9.0);
         self.buildings.push(entity);
+        self.connectivity_valid = false;
 
         // Relocate any actors/units caught inside the newly placed footprint so they never get trapped
         let footprint_contains = |px: f32, py: f32| -> bool {
@@ -736,6 +754,7 @@ impl Simulation {
                     *self.stockpile.entry(res.clone()).or_insert(0) -= *amt;
                 }
                 self.force_place_building(&def_id, tile_x, tile_y);
+                self.refresh_connectivity();
                 self.refresh_economy_summary();
                 Ok(())
             }
@@ -752,6 +771,7 @@ impl Simulation {
                             self.economy.gold += gold_back as f32;
                         }
                     }
+                    self.refresh_connectivity();
                     return Ok(());
                 }
                 if let Some(bid) = t.building_id {
@@ -807,6 +827,7 @@ impl Simulation {
                                 color: [0.95, 0.88, 0.45],
                             });
                         }
+                        self.refresh_connectivity();
                         self.refresh_economy_summary();
                     }
                 }
@@ -816,6 +837,7 @@ impl Simulation {
                 if let Some(b) = self.buildings.iter_mut().find(|b| b.id == building_id) {
                     b.paused = !b.paused;
                 }
+                self.refresh_connectivity();
                 Ok(())
             }
             SimCommand::TrainUnit {
@@ -1022,6 +1044,7 @@ impl Simulation {
             }
             SimCommand::SetStrictRoads(s) => {
                 self.strict_roads = s;
+                self.refresh_connectivity();
                 Ok(())
             }
             SimCommand::TradeResource { resource_id, delta } => {
@@ -1201,21 +1224,14 @@ impl Simulation {
     }
 
     fn evaluate_services_and_behaviors(&mut self, dt: f32) -> f32 {
-        // Collect hubs & service providers
-        let hubs: Vec<(u16, f32, f32, f32)> = self
-            .buildings
-            .iter()
-            .filter_map(|b| {
-                let def = self.registry.buildings.get(&b.def_id)?;
-                if b.def_id == "warehouse" || b.def_id == "marketplace" {
-                    let (cx, cy) = b.center();
-                    Some((b.island_id, cx, cy, def.influence_radius))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        if !self.connectivity_valid
+            || self.last_connectivity_strict_roads != self.strict_roads
+            || self.last_connectivity_building_count != self.buildings.len()
+        {
+            self.refresh_connectivity();
+        }
 
+        // Collect service providers
         let service_providers: Vec<(u16, f32, f32, f32, Vec<String>, Vec<String>)> = self
             .buildings
             .iter()
@@ -1239,20 +1255,22 @@ impl Simulation {
             })
             .collect();
 
-        // Update connection & house services
+        // Update house services & reset speed multipliers
         for b in &mut self.buildings {
             let (cx, cy) = b.center();
-            b.connected_to_market = hubs.iter().any(|&(isl, hx, hy, rad)| {
-                isl == b.island_id && (hx - cx).powi(2) + (hy - cy).powi(2) <= (rad + 1.5).powi(2)
-            });
             b.speed_multiplier = 1.0;
 
             if let Some(house) = &mut b.house {
                 let mut services = HashSet::new();
                 let mut sells = HashSet::new();
                 for (isl, sx, sy, rad, tags, goods) in &service_providers {
+                    let pad = if tags.iter().any(|t| t == "market") {
+                        1.5
+                    } else {
+                        1.0
+                    };
                     if *isl == b.island_id
-                        && (sx - cx).powi(2) + (sy - cy).powi(2) <= (rad + 1.0).powi(2)
+                        && (sx - cx).powi(2) + (sy - cy).powi(2) <= (rad + pad).powi(2)
                     {
                         for t in tags {
                             services.insert(t.clone());
@@ -1733,6 +1751,8 @@ impl Simulation {
                 }
                 if let Some(prof) = &mut self.actors[i].profile {
                     prof.energy = (prof.energy + 0.45).min(1.0);
+                    let intent = prof.intent;
+                    prof.relieve_loneliness_for_intent(intent);
                 }
                 let home_id = self.actors[i].home_building_id;
                 if let Some(home) = self.buildings.iter().find(|b| b.id == home_id) {
@@ -1768,12 +1788,12 @@ impl Simulation {
                 if self.actors[i].idle_timer > 0.0 {
                     return;
                 }
-                // Partial freewill: when tired between shifts and buffer isn't backed up, take a brief break
+                // Partial freewill: when tired or lonely between shifts and buffer isn't backed up, take a brief break
                 let wants_break = self
                     .actors[i]
                     .profile
                     .as_ref()
-                    .is_some_and(|p| p.energy < 0.40 && p.intent != FreewillIntent::DutyFirst);
+                    .is_some_and(|p| (p.energy < 0.40 || p.loneliness > 0.68) && p.intent != FreewillIntent::DutyFirst);
                 if wants_break && home.total_buffered_output() < 4 {
                     if let Some((gx, gy)) = self.pick_freewill_destination(
                         home.island_id,
@@ -2016,6 +2036,10 @@ impl Simulation {
                             arriving: true,
                         };
                         return;
+                    }
+                    if let Some(prof) = &mut self.actors[i].profile {
+                        let intent = prof.intent;
+                        prof.relieve_loneliness_for_intent(intent);
                     }
                     let home_id = self.actors[i].home_building_id;
                     if let Some(h) = self.buildings.iter().find(|b| b.id == home_id) {
@@ -2764,6 +2788,7 @@ impl Simulation {
         let mut sim: Self = serde_json::from_str(json)?;
         sim.behaviors = BehaviorRegistry::with_defaults();
         sim.ensure_npc_profiles();
+        sim.refresh_connectivity();
         Ok(sim)
     }
 
@@ -2850,13 +2875,42 @@ impl Simulation {
     fn step_npc_minds(&mut self, dt: f32) {
         let has_tavern = self.buildings.iter().any(|b| b.def_id == "tavern");
         let has_chapel = self.buildings.iter().any(|b| b.def_id == "chapel");
+        let has_houses = self.buildings.iter().any(|b| b.house.is_some());
+        let food_amt: i32 = self
+            .registry
+            .resources
+            .iter()
+            .filter(|(_, def)| def.category == crate::registry::ResourceCategory::Food)
+            .map(|(id, _)| *self.stockpile.get(id).unwrap_or(&0))
+            .sum();
         let tools_amt = *self.stockpile.get("tools").unwrap_or(&0);
         let charcoal_amt = *self.stockpile.get("charcoal").unwrap_or(&0);
-        let raiders_alive = self
-            .units
-            .iter()
-            .any(|u| u.faction == UnitFaction::Raider && u.hp > 0);
+        let raiders_alive = !self.peaceful_mode
+            && self
+                .units
+                .iter()
+                .any(|u| u.faction == UnitFaction::Raider && u.hp > 0);
         let sim_t = self.sim_time;
+
+        // Snapshot friendly positions for lightweight proximity / loneliness relief
+        let mut friendly_positions: Vec<(f32, f32)> = Vec::with_capacity(self.actors.len() + self.units.len());
+        for a in &self.actors {
+            if a.kind != ActorKind::MarketCart && a.profile.is_some() {
+                friendly_positions.push((a.x, a.y));
+            }
+        }
+        for u in &self.units {
+            if !u.is_ship && u.faction == UnitFaction::Player && u.hp > 0 && u.profile.is_some() {
+                friendly_positions.push((u.x, u.y));
+            }
+        }
+
+        // Snapshot home/workplace connectivity warnings by building id
+        let bld_warnings: HashMap<u32, ConnectivityWarning> = self
+            .buildings
+            .iter()
+            .filter_map(|b| b.connectivity_warning.map(|w| (b.id, w)))
+            .collect();
 
         for a in &mut self.actors {
             let Some(prof) = &mut a.profile else {
@@ -2869,7 +2923,101 @@ impl Simulation {
                     prof.energy = (prof.energy + dt * 0.010).min(1.0);
                 }
             }
-            if sim_t - prof.last_thought_sim_time < 18.0 {
+
+            // Count nearby friendly people within ~3.2 tiles (excluding self)
+            let nearby = friendly_positions
+                .iter()
+                .filter(|&&(px, py)| {
+                    let dx = px - a.x;
+                    let dy = py - a.y;
+                    let d2 = dx * dx + dy * dy;
+                    d2 > 0.0004 && d2 <= 3.2 * 3.2
+                })
+                .count()
+                .min(255) as u8;
+            prof.nearby_people = nearby;
+
+            let trait_social_mult = if prof.traits.iter().any(|t| t == "chatty" || t == "jovial") {
+                1.25
+            } else if prof.traits.iter().any(|t| t == "cautious" || t == "industrious") {
+                0.80
+            } else {
+                1.0
+            };
+            if nearby >= 2 {
+                prof.loneliness = (prof.loneliness - dt * 0.020).max(0.0);
+            } else if nearby == 1 {
+                prof.loneliness = (prof.loneliness - dt * 0.008).max(0.0);
+            } else {
+                let rate = if has_tavern { 0.0045 } else { 0.0070 };
+                prof.loneliness = (prof.loneliness + dt * rate * trait_social_mult).min(1.0);
+            }
+
+            // Build grounded complaints directly from real simulation state (max 3)
+            let mut complaints: Vec<String> = Vec::new();
+            if let Some(warn) = bld_warnings.get(&a.home_building_id) {
+                let msg = match warn {
+                    ConnectivityWarning::NoRoadToMarketplace => {
+                        "house has no Dirt Road to the Marketplace"
+                    }
+                    ConnectivityWarning::NoMarketplaceInRange => {
+                        "house has no Marketplace nearby"
+                    }
+                    ConnectivityWarning::OutsideTerritory => {
+                        "home is outside Marketplace territory"
+                    }
+                    ConnectivityWarning::NoRoadToHub => {
+                        "workplace has no Dirt Road to the Warehouse"
+                    }
+                    ConnectivityWarning::NoPathToHub => {
+                        "workplace path to the Warehouse is blocked"
+                    }
+                };
+                complaints.push(msg.to_string());
+            }
+            if raiders_alive {
+                complaints.push("Corsair raiders are prowling the island".to_string());
+            }
+            if has_houses && food_amt == 0 {
+                complaints.push("food stores are empty at the market".to_string());
+            } else if has_houses && food_amt <= 2 {
+                complaints.push("food supplies are running very low".to_string());
+            }
+            if prof.loneliness >= 0.58 && !has_tavern {
+                complaints.push("feeling lonely with no Tavern in town".to_string());
+            } else if prof.loneliness >= 0.65 && has_tavern {
+                complaints.push("feeling lonely and hoping to share a drink at the Tavern".to_string());
+            }
+            if tools_amt == 0
+                && matches!(
+                    a.profession_id.as_str(),
+                    "ore_miner" | "woodcutter" | "stonecutter" | "toolsmith"
+                )
+            {
+                complaints.push("stockpile is out of Tools".to_string());
+            } else if charcoal_amt == 0 && a.profession_id == "ore_miner" {
+                complaints.push("smelter is waiting on Charcoal".to_string());
+            }
+            if !has_chapel && prof.traits.iter().any(|t| t == "pious") {
+                complaints.push("wishing for a Chapel in the settlement".to_string());
+            }
+            if prof.energy < 0.34 {
+                complaints.push("exhausted from long shifts".to_string());
+            }
+            complaints.truncate(3);
+            prof.complaints = complaints;
+            prof.state_revision = compute_npc_state_revision(
+                &prof.complaints,
+                prof.loneliness,
+                prof.energy,
+                has_tavern,
+                has_chapel,
+                raiders_alive,
+            );
+
+            // Preserve Mini-LLM thoughts for 120s instead of clobbering them after 18s
+            let thought_ttl = if prof.llm_driven { 120.0 } else { 18.0 };
+            if sim_t - prof.last_thought_sim_time < thought_ttl {
                 continue;
             }
             prof.last_thought_sim_time = sim_t;
@@ -2877,25 +3025,62 @@ impl Simulation {
 
             let trait0 = prof.traits.first().map(|s| s.as_str()).unwrap_or("curious");
             let phase = (a.id as usize + (sim_t as usize / 18)) % 4;
-            let (new_intent, new_mood, new_thought) = if tools_amt == 0
+            let home_warn = bld_warnings.get(&a.home_building_id).copied();
+            let (new_intent, new_mood, new_thought) = if let Some(warn) = home_warn {
+                match warn {
+                    ConnectivityWarning::NoRoadToMarketplace | ConnectivityWarning::NoRoadToHub => (
+                        FreewillIntent::BrowseMarket,
+                        "grumbling",
+                        "We need a proper Dirt Road linking us to the market!",
+                    ),
+                    ConnectivityWarning::NoMarketplaceInRange | ConnectivityWarning::OutsideTerritory => (
+                        FreewillIntent::Socialize,
+                        "worried",
+                        "Too far from any Marketplace stall out here.",
+                    ),
+                    ConnectivityWarning::NoPathToHub => (
+                        FreewillIntent::DutyFirst,
+                        "grumbling",
+                        "Our way to the Warehouse is blocked off.",
+                    ),
+                }
+            } else if raiders_alive {
+                (
+                    FreewillIntent::Socialize,
+                    "alert",
+                    "Keep an eye on the shore; Corsair sails were spotted!",
+                )
+            } else if has_houses && food_amt == 0 {
+                (
+                    FreewillIntent::BrowseMarket,
+                    "worried",
+                    "Market food stalls are bare; hope the fishers bring a catch soon.",
+                )
+            } else if prof.loneliness >= 0.58 && !has_tavern {
+                (
+                    FreewillIntent::Socialize,
+                    "lonely",
+                    "Awfully quiet out here; wish the Governor would build a Tavern.",
+                )
+            } else if prof.loneliness >= 0.62 && has_tavern {
+                (
+                    FreewillIntent::VisitTavern,
+                    "lonely",
+                    "Been on my own all day; time to find company at the Tavern.",
+                )
+            } else if tools_amt == 0
                 && matches!(a.profession_id.as_str(), "ore_miner" | "woodcutter")
             {
                 (
                     FreewillIntent::BrowseMarket,
                     "worried",
-                    "Tools are scarce — hope the smelter and charcoal kiln catch up soon.",
+                    "Tools are scarce; hope the smelter and kiln catch up soon.",
                 )
             } else if charcoal_amt == 0 && a.profession_id == "ore_miner" {
                 (
                     FreewillIntent::DutyFirst,
                     "focused",
                     "Pulling ore from the vein; the smelter will need charcoal next.",
-                )
-            } else if raiders_alive && !self.peaceful_mode {
-                (
-                    FreewillIntent::Socialize,
-                    "cautious",
-                    "Keep an eye on the eastern shore — heard Corsair sails were spotted.",
                 )
             } else if has_tavern && (trait0 == "jovial" || prof.energy < 0.42 || phase == 1) {
                 (
@@ -2931,7 +3116,51 @@ impl Simulation {
             let Some(prof) = &mut u.profile else {
                 continue;
             };
-            if sim_t - prof.last_thought_sim_time < 20.0 {
+            if u.faction == UnitFaction::Player && !u.is_ship {
+                let nearby = friendly_positions
+                    .iter()
+                    .filter(|&&(px, py)| {
+                        let dx = px - u.x;
+                        let dy = py - u.y;
+                        let d2 = dx * dx + dy * dy;
+                        d2 > 0.0004 && d2 <= 3.2 * 3.2
+                    })
+                    .count()
+                    .min(255) as u8;
+                prof.nearby_people = nearby;
+                if nearby >= 1 {
+                    prof.loneliness = (prof.loneliness - dt * 0.015).max(0.0);
+                } else {
+                    prof.loneliness = (prof.loneliness + dt * 0.0040).min(1.0);
+                }
+
+                let mut complaints = Vec::new();
+                if raiders_alive {
+                    complaints.push("Corsair raiders are prowling the island".to_string());
+                }
+                if has_houses && food_amt == 0 {
+                    complaints.push("food stores are empty".to_string());
+                }
+                if tools_amt == 0 && u.profession_id == "villager" {
+                    complaints.push("stockpile is out of Tools".to_string());
+                }
+                if prof.loneliness >= 0.65 && !has_tavern {
+                    complaints.push("long solitary watch with no Tavern to unwind".to_string());
+                }
+                complaints.truncate(3);
+                prof.complaints = complaints;
+                prof.state_revision = compute_npc_state_revision(
+                    &prof.complaints,
+                    prof.loneliness,
+                    prof.energy,
+                    has_tavern,
+                    has_chapel,
+                    raiders_alive,
+                );
+            }
+
+            let thought_ttl = if prof.llm_driven { 120.0 } else { 20.0 };
+            if sim_t - prof.last_thought_sim_time < thought_ttl {
                 continue;
             }
             prof.last_thought_sim_time = sim_t;
@@ -2939,10 +3168,18 @@ impl Simulation {
             let (mood, thought) = match u.faction {
                 UnitFaction::Raider => ("restless", "Waiting for an unguarded cove to plunder."),
                 UnitFaction::Player => match u.profession_id.as_str() {
-                    "scout" => ("observant", "Scanning the ridges and bays for resources."),
+                    "scout" => {
+                        if prof.loneliness >= 0.65 {
+                            ("lonely", "Quiet out on the ridges; haven't seen a soul for hours.")
+                        } else {
+                            ("observant", "Scanning the ridges and bays for resources.")
+                        }
+                    }
                     "militiaman" | "crossbowman" => {
-                        if raiders_alive && !self.peaceful_mode {
-                            ("alert", "Weapons ready — raiders are prowling the islands.")
+                        if raiders_alive {
+                            ("alert", "Weapons ready; raiders are prowling the islands.")
+                        } else if prof.loneliness >= 0.65 && !has_tavern {
+                            ("lonely", "Long quiet patrol; a Tavern would lift the garrison's spirits.")
                         } else {
                             ("steady", "Patrolling the settlement perimeter.")
                         }
@@ -2950,6 +3187,8 @@ impl Simulation {
                     _ => {
                         if tools_amt == 0 {
                             ("concerned", "Stockpile is out of Tools; gathering raw materials.")
+                        } else if has_houses && food_amt == 0 {
+                            ("worried", "Food stores are empty; we should expand fishing or hunting.")
                         } else {
                             ("industrious", "Ready for your orders, Governor.")
                         }
@@ -2987,12 +3226,385 @@ impl Simulation {
     }
 
     /// True if `b` is directly adjacent to a Warehouse/Marketplace on its island OR linked by a Dirt Road.
+    fn is_hub_def(&self, def_id: &str) -> bool {
+        def_id == "warehouse" || def_id == "marketplace"
+    }
+
+    fn is_marketplace_def(&self, def_id: &str) -> bool {
+        def_id == "marketplace"
+            || self
+                .registry
+                .buildings
+                .get(def_id)
+                .is_some_and(|d| d.service_tags.iter().any(|t| t == "market"))
+    }
+
+    /// Lays a continuous Dirt Road over buildable land between two starter buildings (preferring existing roads).
+    fn lay_starter_road_between(&mut self, from_id: u32, to_id: u32) {
+        let Some(from_b) = self.buildings.iter().find(|b| b.id == from_id).cloned() else {
+            return;
+        };
+        let Some(to_b) = self.buildings.iter().find(|b| b.id == to_id).cloned() else {
+            return;
+        };
+        if from_b.is_adjacent_to(&to_b) {
+            return;
+        }
+        let starts: Vec<(u16, u16)> = from_b
+            .adjacent_open_tiles(&self.map)
+            .into_iter()
+            .filter(|&(x, y)| {
+                let t = self.map.get(x, y);
+                t.has_road || t.terrain.is_buildable_land()
+            })
+            .collect();
+        let goal_set: HashSet<(u16, u16)> = to_b
+            .adjacent_open_tiles(&self.map)
+            .into_iter()
+            .filter(|&(x, y)| {
+                let t = self.map.get(x, y);
+                t.has_road || t.terrain.is_buildable_land()
+            })
+            .collect();
+        if starts.is_empty() || goal_set.is_empty() {
+            return;
+        }
+
+        // 0-1 BFS: existing road tiles cost 0, empty buildable tiles cost 1
+        let mut dist: HashMap<(u16, u16), u32> = HashMap::new();
+        let mut prev: HashMap<(u16, u16), (u16, u16)> = HashMap::new();
+        let mut deque: VecDeque<(u16, u16)> = VecDeque::new();
+        let start_set: HashSet<(u16, u16)> = starts.iter().copied().collect();
+
+        for &s in &starts {
+            let c = if self.map.get(s.0, s.1).has_road { 0 } else { 1 };
+            dist.insert(s, c);
+            if c == 0 {
+                deque.push_front(s);
+            } else {
+                deque.push_back(s);
+            }
+        }
+
+        let mut found_goal = None;
+        let mut visited = 0usize;
+        while let Some((x, y)) = deque.pop_front() {
+            visited += 1;
+            if visited > 4500 {
+                break;
+            }
+            if goal_set.contains(&(x, y)) {
+                found_goal = Some((x, y));
+                break;
+            }
+            let cur_d = *dist.get(&(x, y)).unwrap_or(&u32::MAX);
+            for (nx, ny) in self.map.neighbors4(x, y) {
+                let t = self.map.get(nx, ny);
+                if t.building_id.is_some() {
+                    continue;
+                }
+                if !t.has_road && !t.terrain.is_buildable_land() {
+                    continue;
+                }
+                let step = if t.has_road { 0 } else { 1 };
+                let nd = cur_d.saturating_add(step);
+                if nd < *dist.get(&(nx, ny)).unwrap_or(&u32::MAX) {
+                    dist.insert((nx, ny), nd);
+                    prev.insert((nx, ny), (x, y));
+                    if step == 0 {
+                        deque.push_front((nx, ny));
+                    } else {
+                        deque.push_back((nx, ny));
+                    }
+                }
+            }
+        }
+
+        if let Some(mut cur) = found_goal {
+            let mut tiles_to_pave = Vec::new();
+            loop {
+                tiles_to_pave.push(cur);
+                if start_set.contains(&cur) {
+                    break;
+                }
+                if let Some(&p) = prev.get(&cur) {
+                    cur = p;
+                } else {
+                    break;
+                }
+            }
+            for (rx, ry) in tiles_to_pave {
+                let t = self.map.get(rx, ry);
+                if t.terrain.is_buildable_land() && t.building_id.is_none() && !t.has_road {
+                    let _ = self.force_place_building("road", rx, ry);
+                }
+            }
+        }
+    }
+
+    /// Recomputes territory & Dirt Road connectivity for all buildings in O(R + B) via road-component BFS.
+    pub fn refresh_connectivity(&mut self) {
+        struct HubInfo {
+            id: u32,
+            island_id: u16,
+            cx: f32,
+            cy: f32,
+            tile_x: u16,
+            tile_y: u16,
+            width: u8,
+            height: u8,
+            influence_radius: f32,
+            is_hub: bool,
+            is_marketplace: bool,
+            road_comps: Vec<u32>,
+            open_tiles: Vec<(u16, u16)>,
+        }
+
+        let footprints_adjacent =
+            |ax: u16, ay: u16, aw: u8, ah: u8, bx: u16, by: u16, bw: u8, bh: u8| -> bool {
+                let ax0 = ax as i32;
+                let ay0 = ay as i32;
+                let ax1 = ax0 + aw as i32 - 1;
+                let ay1 = ay0 + ah as i32 - 1;
+                let bx0 = bx as i32;
+                let by0 = by as i32;
+                let bx1 = bx0 + bw as i32 - 1;
+                let by1 = by0 + bh as i32 - 1;
+                let dx = if ax1 < bx0 {
+                    bx0 - ax1
+                } else if bx1 < ax0 {
+                    ax0 - bx1
+                } else {
+                    0
+                };
+                let dy = if ay1 < by0 {
+                    by0 - ay1
+                } else if by1 < ay0 {
+                    ay0 - by1
+                } else {
+                    0
+                };
+                dx + dy <= 1
+            };
+
+        // 1. Collect all active hubs (Warehouse / Marketplace) & Marketplaces
+        let mut road_comp: HashMap<(u16, u16), u32> = HashMap::new();
+        let mut next_comp: u32 = 1;
+        let mut queue: VecDeque<(u16, u16)> = VecDeque::new();
+        let mut hubs: Vec<HubInfo> = Vec::new();
+
+        for b in &self.buildings {
+            if b.paused {
+                continue;
+            }
+            let is_hub = self.is_hub_def(&b.def_id);
+            let is_marketplace = self.is_marketplace_def(&b.def_id);
+            if !is_hub && !is_marketplace {
+                continue;
+            }
+            let rad = self
+                .registry
+                .buildings
+                .get(&b.def_id)
+                .map(|d| d.influence_radius)
+                .unwrap_or(12.0);
+            let (cx, cy) = b.center();
+            let adj_roads = b.adjacent_road_tiles(&self.map);
+            let mut comps = Vec::new();
+
+            for &(rx, ry) in &adj_roads {
+                let cid = if let Some(&existing) = road_comp.get(&(rx, ry)) {
+                    existing
+                } else {
+                    let c = next_comp;
+                    next_comp += 1;
+                    road_comp.insert((rx, ry), c);
+                    queue.push_back((rx, ry));
+                    while let Some((qx, qy)) = queue.pop_front() {
+                        for (nx, ny) in self.map.neighbors4(qx, qy) {
+                            let nt = self.map.get(nx, ny);
+                            if nt.has_road
+                                && nt.terrain.is_walkable_land()
+                                && !road_comp.contains_key(&(nx, ny))
+                            {
+                                road_comp.insert((nx, ny), c);
+                                queue.push_back((nx, ny));
+                            }
+                        }
+                    }
+                    c
+                };
+                if !comps.contains(&cid) {
+                    comps.push(cid);
+                }
+            }
+
+            let open_tiles = if self.strict_roads {
+                Vec::new()
+            } else {
+                b.adjacent_open_tiles(&self.map)
+            };
+
+            hubs.push(HubInfo {
+                id: b.id,
+                island_id: b.island_id,
+                cx,
+                cy,
+                tile_x: b.tile_x,
+                tile_y: b.tile_y,
+                width: b.width,
+                height: b.height,
+                influence_radius: rad,
+                is_hub,
+                is_marketplace,
+                road_comps: comps,
+                open_tiles,
+            });
+        }
+
+        // 2. Evaluate connectivity & warning state for every building
+        let strict_roads = self.strict_roads;
+        let len = self.buildings.len();
+        for i in 0..len {
+            let (bx, by) = self.buildings[i].center();
+            let b_id = self.buildings[i].id;
+            let b_isl = self.buildings[i].island_id;
+            let b_tx = self.buildings[i].tile_x;
+            let b_ty = self.buildings[i].tile_y;
+            let b_w = self.buildings[i].width;
+            let b_h = self.buildings[i].height;
+            let b_paused = self.buildings[i].paused;
+            let is_house = self.buildings[i].house.is_some();
+            let def_id = self.buildings[i].def_id.clone();
+
+            let b_road_comps: Vec<u32> = self.buildings[i]
+                .adjacent_road_tiles(&self.map)
+                .into_iter()
+                .filter_map(|p| road_comp.get(&p).copied())
+                .collect();
+
+            let connected_to_market = hubs.iter().any(|h| {
+                h.is_hub
+                    && h.island_id == b_isl
+                    && (h.cx - bx).powi(2) + (h.cy - by).powi(2) <= (h.influence_radius + 1.5).powi(2)
+            });
+
+            let road_connected_to_hub = hubs.iter().any(|h| {
+                if !h.is_hub || h.island_id != b_isl {
+                    return false;
+                }
+                let r = h.influence_radius + 3.0;
+                if (h.cx - bx).powi(2) + (h.cy - by).powi(2) > r * r {
+                    return false;
+                }
+                h.id == b_id
+                    || footprints_adjacent(
+                        h.tile_x, h.tile_y, h.width, h.height, b_tx, b_ty, b_w, b_h,
+                    )
+                    || b_road_comps.iter().any(|c| h.road_comps.contains(c))
+            });
+
+            let in_marketplace_range = hubs.iter().any(|h| {
+                h.is_marketplace
+                    && h.island_id == b_isl
+                    && (h.cx - bx).powi(2) + (h.cy - by).powi(2) <= (h.influence_radius + 1.5).powi(2)
+            });
+
+            let road_connected_to_marketplace = hubs.iter().any(|h| {
+                if !h.is_marketplace || h.island_id != b_isl {
+                    return false;
+                }
+                let r = h.influence_radius + 1.5;
+                if (h.cx - bx).powi(2) + (h.cy - by).powi(2) > r * r {
+                    return false;
+                }
+                h.id == b_id
+                    || footprints_adjacent(
+                        h.tile_x, h.tile_y, h.width, h.height, b_tx, b_ty, b_w, b_h,
+                    )
+                    || b_road_comps.iter().any(|c| h.road_comps.contains(c))
+            });
+
+            let warning = if is_house {
+                if !connected_to_market {
+                    Some(ConnectivityWarning::OutsideTerritory)
+                } else if !in_marketplace_range {
+                    Some(ConnectivityWarning::NoMarketplaceInRange)
+                } else if !road_connected_to_marketplace {
+                    Some(ConnectivityWarning::NoRoadToMarketplace)
+                } else {
+                    None
+                }
+            } else if b_paused || self.is_hub_def(&def_id) || self.is_marketplace_def(&def_id) {
+                None
+            } else if let Some(def) = self.registry.buildings.get(&def_id) {
+                if !def.outputs.is_empty() {
+                    if !connected_to_market {
+                        Some(ConnectivityWarning::OutsideTerritory)
+                    } else if strict_roads {
+                        if !road_connected_to_hub {
+                            Some(ConnectivityWarning::NoRoadToHub)
+                        } else {
+                            None
+                        }
+                    } else {
+                        // Relaxed off-road mode: warn only if completely walled off with no walkable land path to any hub
+                        let b_open = self.buildings[i].adjacent_open_tiles(&self.map);
+                        let reachable = hubs.iter().any(|h| {
+                            if !h.is_hub || h.island_id != b_isl {
+                                return false;
+                            }
+                            let r = h.influence_radius + 3.0;
+                            if (h.cx - bx).powi(2) + (h.cy - by).powi(2) > r * r {
+                                return false;
+                            }
+                            if footprints_adjacent(
+                                h.tile_x, h.tile_y, h.width, h.height, b_tx, b_ty, b_w, b_h,
+                            ) {
+                                return true;
+                            }
+                            if h.open_tiles.is_empty() || b_open.is_empty() {
+                                return false;
+                            }
+                            b_open.iter().take(4).any(|&start| {
+                                find_land_path_to_any(&self.map, start, &h.open_tiles).is_some()
+                            })
+                        });
+                        if reachable {
+                            None
+                        } else {
+                            Some(ConnectivityWarning::NoPathToHub)
+                        }
+                    }
+                } else if !def.sells_resources.is_empty() || !def.service_tags.is_empty() {
+                    if !connected_to_market {
+                        Some(ConnectivityWarning::OutsideTerritory)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            self.buildings[i].connected_to_market = connected_to_market;
+            self.buildings[i].road_connected_to_hub = road_connected_to_hub;
+            self.buildings[i].road_connected_to_marketplace = road_connected_to_marketplace;
+            self.buildings[i].connectivity_warning = warning;
+        }
+
+        self.connectivity_valid = true;
+        self.last_connectivity_strict_roads = self.strict_roads;
+        self.last_connectivity_building_count = self.buildings.len();
+    }
+
+    /// True if `b` is directly adjacent to a Warehouse/Marketplace on its island OR linked by a Dirt Road.
     pub fn building_has_road_to_hub(&self, b: &BuildingEntity) -> bool {
         let prod_roads = b.adjacent_road_tiles(&self.map);
         for hub in &self.buildings {
-            if hub.island_id != b.island_id
-                || (hub.def_id != "warehouse" && hub.def_id != "marketplace")
-            {
+            if hub.paused || hub.island_id != b.island_id || !self.is_hub_def(&hub.def_id) {
                 continue;
             }
             let (hx, hy) = hub.center();
@@ -3019,10 +3631,46 @@ impl Simulation {
         false
     }
 
-    /// Returns a human-readable production/stall status line and whether it indicates a blocker.
+    /// True if `b` is within range of an active Marketplace on its island AND directly adjacent or linked by Dirt Roads.
+    pub fn house_has_road_to_marketplace(&self, b: &BuildingEntity) -> bool {
+        let house_roads = b.adjacent_road_tiles(&self.map);
+        for hub in &self.buildings {
+            if hub.paused
+                || hub.island_id != b.island_id
+                || !self.is_marketplace_def(&hub.def_id)
+            {
+                continue;
+            }
+            let (hx, hy) = hub.center();
+            let (bx, by) = b.center();
+            let rad = self
+                .registry
+                .buildings
+                .get(&hub.def_id)
+                .map(|d| d.influence_radius + 1.5)
+                .unwrap_or(13.5);
+            if (bx - hx).powi(2) + (by - hy).powi(2) > rad * rad {
+                continue;
+            }
+            if hub.is_adjacent_to(b) {
+                return true;
+            }
+            if !house_roads.is_empty() {
+                let hub_roads = hub.adjacent_road_tiles(&self.map);
+                if find_road_path_multi(&self.map, &hub_roads, &house_roads).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Returns a human-readable production/stall/housing status line and whether it indicates a blocker.
     pub fn building_diagnostic(&self, b: &BuildingEntity) -> Option<(String, bool)> {
         if b.house.is_some() {
-            return None;
+            return b
+                .connectivity_warning
+                .map(|w| (w.message().to_string(), true));
         }
         let def = self.registry.buildings.get(&b.def_id)?;
         if def.outputs.is_empty() && def.sells_resources.is_empty() {
@@ -3036,11 +3684,20 @@ impl Simulation {
         }
 
         if !def.outputs.is_empty() {
-            if self.strict_roads && !self.building_has_road_to_hub(b) {
-                return Some((
-                    "No Dirt Road to Warehouse / Marketplace — connect with Dirt Roads!".into(),
-                    true,
-                ));
+            if self.strict_roads {
+                let has_road = if self.connectivity_valid {
+                    b.road_connected_to_hub
+                } else {
+                    self.building_has_road_to_hub(b)
+                };
+                if !has_road {
+                    return Some((
+                        "No Dirt Road to Warehouse / Marketplace — connect with Dirt Roads!".into(),
+                        true,
+                    ));
+                }
+            } else if b.connectivity_warning == Some(ConnectivityWarning::NoPathToHub) {
+                return Some((ConnectivityWarning::NoPathToHub.message().into(), true));
             }
             if b.total_buffered_output() >= 8 {
                 return Some(("Output full (8/8) — awaiting Market Cart".into(), true));
@@ -3283,4 +3940,32 @@ impl Simulation {
             }
         }
     }
+}
+
+fn compute_npc_state_revision(
+    complaints: &[String],
+    loneliness: f32,
+    energy: f32,
+    has_tavern: bool,
+    has_chapel: bool,
+    raiders_alive: bool,
+) -> u64 {
+    let mut h: u64 = 14695981039346656037;
+    let mix = |h: &mut u64, byte: u8| {
+        *h ^= byte as u64;
+        *h = h.wrapping_mul(1099511628211);
+    };
+    // Quantize continuous meters into coarse bands so tiny float drift doesn't trigger re-queries
+    mix(&mut h, (loneliness * 4.0).floor().clamp(0.0, 4.0) as u8);
+    mix(&mut h, (energy * 3.0).floor().clamp(0.0, 3.0) as u8);
+    mix(&mut h, has_tavern as u8);
+    mix(&mut h, has_chapel as u8);
+    mix(&mut h, raiders_alive as u8);
+    for c in complaints {
+        mix(&mut h, 0xFF);
+        for b in c.as_bytes() {
+            mix(&mut h, *b);
+        }
+    }
+    h
 }

@@ -1,5 +1,5 @@
 use crate::autosave::{AutosaveState, latest_save_path, manual_save_path, spawn_background_save};
-use crate::entity_render::EntityVisualMap;
+use crate::entity_render::{EntityVisualMap, building_warning_height};
 use crate::npc_mind::NpcMindManager;
 use crate::sound::{MusicSource, SoundEffect, SoundSystem};
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
@@ -7,7 +7,7 @@ use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHME
 use crate::updater::{
     APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir,
 };
-use crate::world_render::WorldVisualCache;
+use crate::world_render::{WorldVisualCache, tile_surface_y};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -62,6 +62,64 @@ pub fn draw_hud(
                     egui::FontId::proportional(14.0),
                     col,
                 );
+            }
+        }
+
+        // Hover / selected connectivity warning caption directly above the floating 3D warning sign
+        let hovered_bid = if !ui_state.pointer_over_ui {
+            ui_state
+                .hovered_tile
+                .and_then(|(tx, ty)| game.sim.map.get(tx, ty).building_id)
+        } else {
+            None
+        };
+        let caption_bid = hovered_bid.or(ui_state.selected_building_id);
+        if let Some(bid) = caption_bid {
+            if let Some(b) = game.sim.buildings.iter().find(|b| b.id == bid) {
+                if let (Some(warn), Some(def)) = (
+                    b.connectivity_warning,
+                    game.sim.registry.buildings.get(&b.def_id),
+                ) {
+                    let (cx, cz) = b.center();
+                    let t = game.sim.map.get(b.tile_x, b.tile_y);
+                    let wy = tile_surface_y(t.terrain, t.elevation)
+                        + building_warning_height(b, def)
+                        + 0.78;
+                    if let Ok(vp) = camera.world_to_viewport(cam_gt, Vec3::new(cx, wy, cz)) {
+                        let label = format!("! {}", warn.short_label());
+                        let galley = painter.layout_no_wrap(
+                            label,
+                            egui::FontId::proportional(12.5),
+                            if warn.is_territory_issue() {
+                                egui::Color32::from_rgb(255, 210, 195)
+                            } else {
+                                egui::Color32::from_rgb(255, 224, 130)
+                            },
+                        );
+                        let pad = egui::vec2(8.0, 4.0);
+                        let rect = egui::Rect::from_center_size(
+                            egui::pos2(vp.x, vp.y - galley.size().y * 0.5),
+                            galley.size() + pad * 2.0,
+                        );
+                        let stroke_col = if warn.is_territory_issue() {
+                            egui::Color32::from_rgb(235, 92, 76)
+                        } else {
+                            egui::Color32::from_rgb(240, 174, 58)
+                        };
+                        painter.rect_filled(
+                            rect,
+                            4.0,
+                            egui::Color32::from_rgba_unmultiplied(28, 20, 14, 226),
+                        );
+                        painter.rect_stroke(
+                            rect,
+                            4.0,
+                            egui::Stroke::new(1.2, stroke_col),
+                            egui::StrokeKind::Middle,
+                        );
+                        painter.galley(rect.min + pad, galley, egui::Color32::WHITE);
+                    }
+                }
             }
         }
     }
@@ -559,14 +617,20 @@ pub fn draw_hud(
                                     });
                                 });
 
-                                if !b.connected_to_market {
-                                    ui.label(
-                                        egui::RichText::new("! Outside Market Radius")
-                                            .color(egui::Color32::from_rgb(245, 100, 90)),
-                                    );
-                                }
-
                                 if let Some(house) = &b.house {
+                                    if let Some(warn) = b.connectivity_warning {
+                                        let wcol = if warn.is_territory_issue() {
+                                            egui::Color32::from_rgb(245, 108, 94)
+                                        } else {
+                                            egui::Color32::from_rgb(245, 176, 86)
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(format!("! {}", warn.message()))
+                                                .small()
+                                                .strong()
+                                                .color(wcol),
+                                        );
+                                    }
                                     let tier_name = game
                                         .sim
                                         .registry
@@ -622,6 +686,12 @@ pub fn draw_hud(
                                             egui::Color32::from_rgb(130, 226, 150)
                                         };
                                         ui.label(egui::RichText::new(diag).small().color(col));
+                                    } else if !b.connected_to_market {
+                                        ui.label(
+                                            egui::RichText::new("! Outside Market Radius")
+                                                .small()
+                                                .color(egui::Color32::from_rgb(245, 100, 90)),
+                                        );
                                     }
                                     if !b.output_buffer.is_empty() {
                                         let buf: Vec<String> = b
@@ -2287,6 +2357,27 @@ fn draw_npc_profile_card(
         egui::ProgressBar::new(prof.energy.clamp(0.0, 1.0))
             .text(format!("Energy: {:.0}%", prof.energy * 100.0)),
     );
+    let lonely_text = if prof.nearby_people > 0 {
+        format!(
+            "Loneliness: {:.0}% ({} nearby)",
+            prof.loneliness * 100.0,
+            prof.nearby_people
+        )
+    } else {
+        format!("Loneliness: {:.0}% (alone)", prof.loneliness * 100.0)
+    };
+    let mut lonely_bar = egui::ProgressBar::new(prof.loneliness.clamp(0.0, 1.0)).text(lonely_text);
+    if prof.is_lonely() {
+        lonely_bar = lonely_bar.fill(egui::Color32::from_rgb(205, 132, 62));
+    }
+    ui.add(lonely_bar);
+    if !prof.complaints.is_empty() {
+        ui.label(
+            egui::RichText::new(format!("Complaints: {}", prof.complaints.join(" · ")))
+                .small()
+                .color(egui::Color32::from_rgb(245, 178, 108)),
+        );
+    }
     ui.label(
         egui::RichText::new(format!("\"{}\"", prof.thought))
             .small()
@@ -2332,19 +2423,28 @@ fn draw_npc_minds_window(
         .show(ctx, |ui| {
             ui.checkbox(
                 &mut npc_mind.config.enabled,
-                "Enable async Mini-LLM partial freewill (optional OpenAI/Ollama endpoint)",
+                "Enable Tiny Mini-LLM Spotlight (1-at-a-time, strict JSON, event-driven)",
             );
-            ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut npc_mind.config.on_demand_only,
+                "On-demand only (query only on inspect / button; zero background Ollama load)",
+            );
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Preset:");
-                if ui.small_button("Local Ollama (:11434)").clicked() {
+                if ui.small_button("Gemma 3 1B (Tiny)").clicked() {
                     npc_mind.config.endpoint_url =
                         "http://127.0.0.1:11434/v1/chat/completions".into();
-                    npc_mind.config.model = "gemma3:4b".into();
+                    npc_mind.config.model = "gemma3:1b".into();
                 }
-                if ui.small_button("Ollama Qwen 7B").clicked() {
+                if ui.small_button("Qwen 2.5 0.5B").clicked() {
                     npc_mind.config.endpoint_url =
                         "http://127.0.0.1:11434/v1/chat/completions".into();
-                    npc_mind.config.model = "qwen2.5:7b-instruct-q4_K_M".into();
+                    npc_mind.config.model = "qwen2.5:0.5b".into();
+                }
+                if ui.small_button("Gemma 3 270M").clicked() {
+                    npc_mind.config.endpoint_url =
+                        "http://127.0.0.1:11434/v1/chat/completions".into();
+                    npc_mind.config.model = "gemma3:270m".into();
                 }
                 if ui.small_button("Zeus llama.cpp (:8090)").clicked() {
                     npc_mind.config.endpoint_url =
@@ -2359,15 +2459,31 @@ fn draw_npc_minds_window(
             ui.horizontal(|ui| {
                 ui.label("Model:");
                 ui.text_edit_singleline(&mut npc_mind.config.model);
-                ui.label("Every (s):");
-                ui.add(egui::DragValue::new(&mut npc_mind.config.interval_secs).range(2.0..=30.0));
+                ui.add_enabled_ui(!npc_mind.config.on_demand_only, |ui| {
+                    ui.label("Every (s):");
+                    ui.add(
+                        egui::DragValue::new(&mut npc_mind.config.interval_secs).range(5.0..=120.0),
+                    );
+                });
+                ui.label("NPC CD (s):");
+                ui.add(
+                    egui::DragValue::new(&mut npc_mind.config.per_npc_cooldown_secs)
+                        .range(30.0..=300.0),
+                );
             });
             ui.horizontal(|ui| {
                 ui.label("API Key (opt):");
                 ui.add(egui::TextEdit::singleline(&mut npc_mind.config.api_key).password(true));
             });
+            let stats_line = match npc_mind.last_latency_ms {
+                Some(ms) => format!(
+                    "Calls: {} · Last: {}ms · {}",
+                    npc_mind.total_queries, ms, npc_mind.last_status
+                ),
+                None => format!("Calls: {} · {}", npc_mind.total_queries, npc_mind.last_status),
+            };
             ui.label(
-                egui::RichText::new(&npc_mind.last_status)
+                egui::RichText::new(stats_line)
                     .small()
                     .color(BRASS_BRIGHT),
             );
@@ -2413,15 +2529,28 @@ fn draw_npc_minds_window(
                                 rig.target_focus.x = a.x;
                                 rig.target_focus.z = a.y;
                             }
+                            let badge = if !prof.complaints.is_empty() {
+                                "[!] "
+                            } else if prof.is_lonely() {
+                                "[lonely] "
+                            } else {
+                                ""
+                            };
+                            let text_col = if !prof.complaints.is_empty() || prof.is_lonely() {
+                                egui::Color32::from_rgb(245, 192, 126)
+                            } else {
+                                PARCHMENT_DIM
+                            };
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "[{} · {}] \"{}\"",
+                                    "{}[{} · {}] \"{}\"",
+                                    badge,
                                     prof.mood,
                                     prof.intent.label(),
                                     prof.thought
                                 ))
                                 .small()
-                                .color(PARCHMENT_DIM),
+                                .color(text_col),
                             );
                         });
                     }
@@ -2449,15 +2578,28 @@ fn draw_npc_minds_window(
                                 rig.target_focus.x = u.x;
                                 rig.target_focus.z = u.y;
                             }
+                            let badge = if !prof.complaints.is_empty() {
+                                "[!] "
+                            } else if prof.is_lonely() {
+                                "[lonely] "
+                            } else {
+                                ""
+                            };
+                            let text_col = if !prof.complaints.is_empty() || prof.is_lonely() {
+                                egui::Color32::from_rgb(245, 192, 126)
+                            } else {
+                                PARCHMENT_DIM
+                            };
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "[{} · {}] \"{}\"",
+                                    "{}[{} · {}] \"{}\"",
+                                    badge,
                                     prof.mood,
                                     prof.intent.label(),
                                     prof.thought
                                 ))
                                 .small()
-                                .color(PARCHMENT_DIM),
+                                .color(text_col),
                             );
                         });
                     }
@@ -2813,6 +2955,9 @@ fn clear_visual_caches(
     }
     world_cache.last_checksum = 0;
     for (_, (ent, _)) in vis_map.buildings.drain() {
+        commands.entity(ent).despawn();
+    }
+    for (_, (ent, _, _)) in vis_map.warning_badges.drain() {
         commands.entity(ent).despawn();
     }
     for (_, (ent, _)) in vis_map.actors.drain() {
