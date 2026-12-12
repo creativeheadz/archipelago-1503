@@ -1,3 +1,4 @@
+pub mod diplomacy;
 pub mod economy;
 pub mod logistics;
 pub mod npc;
@@ -10,6 +11,7 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
+pub use diplomacy::{AiCulture, DiplomaticRelation};
 pub use economy::{ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState};
 pub use logistics::{ActorKind, ActorTask, WuselActor};
 pub use npc::{FreewillIntent, HairStyle, HatStyle, NpcAccessory, NpcAppearance, NpcProfile};

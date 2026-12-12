@@ -97,6 +97,8 @@ pub struct BuildingEntity {
     pub behavior_cooldown: f32,
     pub house: Option<HouseState>,
     pub train_queue: Vec<(String, f32)>,
+    #[serde(default)]
+    pub owner_culture_id: Option<u32>,
 }
 
 impl BuildingEntity {

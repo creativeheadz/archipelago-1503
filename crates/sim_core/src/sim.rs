@@ -1,3 +1,4 @@
+use crate::diplomacy::{AiCulture, CULTURE_TEMPLATES, DiplomaticRelation};
 use crate::economy::{
     ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState,
 };
@@ -53,6 +54,33 @@ pub enum SimCommand {
     CommandUnitsAttack {
         unit_ids: Vec<u32>,
         target_unit_id: u32,
+    },
+    CommandShipFish {
+        ship_ids: Vec<u32>,
+        x: f32,
+        y: f32,
+    },
+    CommandUnitsBoard {
+        unit_ids: Vec<u32>,
+        ship_id: u32,
+    },
+    CommandShipDisembark {
+        ship_id: u32,
+        land_x: u16,
+        land_y: u16,
+    },
+    DiplomacyOfferGift {
+        culture_id: u32,
+        gold: i32,
+    },
+    DiplomacySetRelation {
+        culture_id: u32,
+        relation: DiplomaticRelation,
+    },
+    DiplomacyTrade {
+        culture_id: u32,
+        buy_export: bool,
+        amount: i32,
     },
     SpawnRaiderWave,
     SetPeacefulMode(bool),
@@ -126,6 +154,8 @@ pub struct Simulation {
     pub raider_wave_timer: f32,
     #[serde(default = "default_random_event_timer")]
     pub random_event_timer: f32,
+    #[serde(default)]
+    pub cultures: Vec<AiCulture>,
     pub pending_events: Vec<SimEvent>,
     #[serde(skip)]
     pub behaviors: BehaviorRegistry,
@@ -190,6 +220,7 @@ impl Simulation {
             next_entity_id: 1,
             raider_wave_timer: 140.0,
             random_event_timer: 110.0,
+            cultures: Vec::new(),
             pending_events: Vec::new(),
             behaviors: BehaviorRegistry::with_defaults(),
             connectivity_valid: false,
@@ -198,6 +229,7 @@ impl Simulation {
         };
 
         sim.setup_starter_settlement();
+        sim.setup_ai_cultures();
         sim.refresh_connectivity();
         sim.refresh_economy_summary();
         Ok(sim)
@@ -337,7 +369,8 @@ impl Simulation {
         let prof = self.registry.professions.get(profession_id)?.clone();
         let id = self.alloc_id();
         let is_ship = prof.role == ProfessionRole::Ship;
-        let profile = if is_ship {
+        let is_flying = prof.role == ProfessionRole::Aircraft;
+        let profile = if is_ship || is_flying {
             None
         } else {
             Some(NpcProfile::generate(
@@ -354,6 +387,7 @@ impl Simulation {
             name: prof.name,
             faction,
             is_ship,
+            is_flying,
             x,
             y,
             speed: prof.move_speed,
@@ -367,6 +401,8 @@ impl Simulation {
             path: Vec::new(),
             order: UnitOrder::Idle,
             ship_cargo: None,
+            transport_capacity: prof.transport_capacity,
+            embarked_units: Vec::new(),
             profile,
         });
         Some(id)
@@ -389,7 +425,11 @@ impl Simulation {
             }
         }
         for req_b in &def.unlock_required_buildings {
-            if !self.buildings.iter().any(|b| &b.def_id == req_b) {
+            if !self
+                .buildings
+                .iter()
+                .any(|b| b.owner_culture_id.is_none() && &b.def_id == req_b)
+            {
                 let b_name = self
                     .registry
                     .buildings
@@ -495,7 +535,7 @@ impl Simulation {
         );
         if !is_hub {
             let in_territory = self.buildings.iter().any(|b| {
-                if b.island_id != island_id {
+                if b.owner_culture_id.is_some() || b.island_id != island_id {
                     return false;
                 }
                 if let Some(bdef) = self.registry.buildings.get(&b.def_id) {
@@ -586,6 +626,7 @@ impl Simulation {
             behavior_cooldown: 0.0,
             house,
             train_queue: Vec::new(),
+            owner_culture_id: None,
         };
 
         let (cx, cy) = entity.center();
@@ -777,12 +818,15 @@ impl Simulation {
                 if let Some(bid) = t.building_id {
                     if let Some(pos) = self.buildings.iter().position(|b| b.id == bid) {
                         let b = self.buildings[pos].clone();
-                        // Prevent deleting the very last warehouse on the starter island
+                        if b.owner_culture_id.is_some() {
+                            return Err("Cannot demolish another culture's buildings".into());
+                        }
+                        // Prevent deleting the very last player warehouse
                         if b.def_id == "warehouse"
                             && self
                                 .buildings
                                 .iter()
-                                .filter(|x| x.def_id == "warehouse")
+                                .filter(|x| x.owner_culture_id.is_none() && x.def_id == "warehouse")
                                 .count()
                                 <= 1
                         {
@@ -930,7 +974,13 @@ impl Simulation {
                     {
                         let sx = u.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
                         let sy = u.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
-                        if u.is_ship {
+                        if u.is_flying {
+                            u.path.clear();
+                            u.order = UnitOrder::MoveTo {
+                                x: (tx as f32 + 0.5 + spread_x).clamp(0.5, self.map.width as f32 - 0.5),
+                                y: (ty as f32 + 0.5 + spread_y).clamp(0.5, self.map.height as f32 - 0.5),
+                            };
+                        } else if u.is_ship {
                             if let Some(path) = find_water_path(&self.map, (sx, sy), (tx, ty)) {
                                 u.path = path;
                                 u.order = UnitOrder::MoveTo {
@@ -1031,6 +1081,251 @@ impl Simulation {
                     {
                         u.order = UnitOrder::AttackTarget { target_unit_id };
                     }
+                }
+                Ok(())
+            }
+            SimCommand::CommandShipFish { ship_ids, x, y } => {
+                let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                if !self.map.get(tx, ty).terrain.is_water() {
+                    return Err("Fishing Boats can only fish on water tiles".into());
+                }
+                for uid in ship_ids {
+                    if let Some(u) = self.units.iter_mut().find(|u| {
+                        u.id == uid
+                            && u.faction == UnitFaction::Player
+                            && u.profession_id == "fishing_boat"
+                    }) {
+                        let sx = u.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                        let sy = u.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                        if let Some(path) = find_water_path(&self.map, (sx, sy), (tx, ty)) {
+                            u.path = path;
+                            u.order = UnitOrder::FishAt {
+                                x: tx as f32 + 0.5,
+                                y: ty as f32 + 0.5,
+                                timer: 0.0,
+                                returning: false,
+                                caught: 0,
+                            };
+                        }
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::CommandUnitsBoard { unit_ids, ship_id } => {
+                let Some(ship) = self.units.iter().find(|u| {
+                    u.id == ship_id
+                        && u.faction == UnitFaction::Player
+                        && u.transport_capacity > 0
+                }) else {
+                    return Err("Target vessel is not a friendly Troop Transport".into());
+                };
+                if ship.embarked_units.len() >= ship.transport_capacity as usize {
+                    return Err("Troop Transport is full".into());
+                }
+                let (ship_x, ship_y) = (ship.x as u16, ship.y as u16);
+                let shore = self.find_nearest_walkable_land(ship_x, ship_y);
+                for uid in unit_ids {
+                    if let Some(u) = self.units.iter_mut().find(|u| {
+                        u.id == uid
+                            && u.faction == UnitFaction::Player
+                            && !u.is_ship
+                            && !u.is_flying
+                    }) {
+                        if let Some((lx, ly)) = shore {
+                            let sx = u.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                            let sy = u.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                            if let Some(path) = find_land_path(&self.map, (sx, sy), (lx, ly), false) {
+                                u.path = path;
+                                u.order = UnitOrder::BoardShip { ship_id };
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::CommandShipDisembark {
+                ship_id,
+                land_x,
+                land_y,
+            } => {
+                if !self.map.in_bounds(land_x as i32, land_y as i32)
+                    || !self.map.get(land_x, land_y).terrain.is_walkable_land()
+                {
+                    return Err("Select a walkable shoreline tile to disembark".into());
+                }
+                let (wx, wy) = self
+                    .map
+                    .neighbors4(land_x, land_y)
+                    .into_iter()
+                    .find(|&(nx, ny)| self.map.get(nx, ny).terrain.is_water())
+                    .unwrap_or_else(|| self.map.find_water_near(land_x, land_y));
+                let beach_tile = if self
+                    .map
+                    .neighbors4(wx, wy)
+                    .iter()
+                    .any(|&(nx, ny)| (nx, ny) == (land_x, land_y))
+                {
+                    (land_x, land_y)
+                } else {
+                    self.find_nearest_walkable_land(wx, wy)
+                        .unwrap_or((land_x, land_y))
+                };
+                let Some(ship) = self.units.iter_mut().find(|u| {
+                    u.id == ship_id
+                        && u.faction == UnitFaction::Player
+                        && u.transport_capacity > 0
+                }) else {
+                    return Err("Troop Transport not found".into());
+                };
+                if ship.embarked_units.is_empty() {
+                    return Err("No troops embarked on this vessel".into());
+                }
+                let sx = ship.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                let sy = ship.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                if let Some(path) = find_water_path(&self.map, (sx, sy), (wx, wy)) {
+                    ship.path = path;
+                    ship.order = UnitOrder::DisembarkAt {
+                        land_x: beach_tile.0,
+                        land_y: beach_tile.1,
+                    };
+                    Ok(())
+                } else {
+                    Err("Troop Transport cannot sail to that shoreline".into())
+                }
+            }
+            SimCommand::DiplomacyOfferGift { culture_id, gold } => {
+                if gold <= 0 {
+                    return Err("Gift must be positive".into());
+                }
+                if self.economy.gold < gold as f32 {
+                    return Err(format!("Need {} Gold", gold));
+                }
+                let c = self
+                    .cultures
+                    .iter_mut()
+                    .find(|c| c.id == culture_id && c.discovered)
+                    .ok_or_else(|| "Culture not yet discovered".to_string())?;
+                self.economy.gold -= gold as f32;
+                c.treasury += gold as f32;
+                let gain = (gold / 10).clamp(5, 25);
+                c.attitude = (c.attitude + gain).min(100);
+                if c.relation == DiplomaticRelation::War && c.attitude >= 45 {
+                    c.relation = DiplomaticRelation::Neutral;
+                }
+                let cname = c.name.clone();
+                let att = c.attitude;
+                self.pending_events.push(SimEvent::BannerNotice {
+                    text: format!(
+                        "{} received your {}g gift (Attitude: {}/100)!",
+                        cname, gold, att
+                    ),
+                });
+                Ok(())
+            }
+            SimCommand::DiplomacySetRelation {
+                culture_id,
+                relation,
+            } => {
+                let c = self
+                    .cultures
+                    .iter_mut()
+                    .find(|c| c.id == culture_id && c.discovered)
+                    .ok_or_else(|| "Culture not yet discovered".to_string())?;
+                match relation {
+                    DiplomaticRelation::TradePact => {
+                        if c.attitude < 50 {
+                            return Err("Requires Attitude 50+ to sign a Trade Pact".into());
+                        }
+                        c.relation = DiplomaticRelation::TradePact;
+                    }
+                    DiplomaticRelation::Alliance => {
+                        if c.attitude < 75 {
+                            return Err("Requires Attitude 75+ to form an Alliance".into());
+                        }
+                        c.relation = DiplomaticRelation::Alliance;
+                        let (hx, hy) = c.hub_tile;
+                        let cname = c.name.clone();
+                        self.map.reveal_radius(hx as f32, hy as f32, 18.0);
+                        self.pending_events.push(SimEvent::BannerNotice {
+                            text: format!("Formal Alliance forged with {}! Charts shared.", cname),
+                        });
+                        return Ok(());
+                    }
+                    DiplomaticRelation::War => {
+                        c.relation = DiplomaticRelation::War;
+                        c.attitude = (c.attitude - 40).max(0);
+                    }
+                    DiplomaticRelation::Neutral => {
+                        if c.relation == DiplomaticRelation::War {
+                            if self.economy.gold < 120.0 {
+                                return Err("Peace Treaty requires 120g reparations".into());
+                            }
+                            self.economy.gold -= 120.0;
+                            c.attitude = 40;
+                        }
+                        c.relation = DiplomaticRelation::Neutral;
+                    }
+                }
+                let cname = c.name.clone();
+                self.pending_events.push(SimEvent::BannerNotice {
+                    text: format!("Diplomatic status with {}: {}", cname, relation.label()),
+                });
+                Ok(())
+            }
+            SimCommand::DiplomacyTrade {
+                culture_id,
+                buy_export,
+                amount,
+            } => {
+                if amount <= 0 {
+                    return Ok(());
+                }
+                let c = self
+                    .cultures
+                    .iter()
+                    .find(|c| c.id == culture_id && c.discovered)
+                    .cloned()
+                    .ok_or_else(|| "Culture not discovered".to_string())?;
+                if !matches!(
+                    c.relation,
+                    DiplomaticRelation::TradePact | DiplomaticRelation::Alliance
+                ) {
+                    return Err("Requires an active Trade Pact or Alliance".into());
+                }
+                if buy_export {
+                    let res_id = &c.specialty_export;
+                    let base = self.registry.resource_buy_price(res_id);
+                    let unit_price = ((base as f32) * 0.78).round().max(2.0) as i32;
+                    let total = unit_price * amount;
+                    if self.economy.gold < total as f32 {
+                        return Err(format!("Need {} Gold", total));
+                    }
+                    self.economy.gold -= total as f32;
+                    *self.stockpile.entry(res_id.clone()).or_insert(0) += amount;
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: format!(
+                            "Imported {} {} from {} (-{}g)",
+                            amount, res_id, c.name, total
+                        ),
+                    });
+                } else {
+                    let res_id = &c.desired_import;
+                    let have = *self.stockpile.get(res_id).unwrap_or(&0);
+                    if have < amount {
+                        return Err(format!("Need {} {} in stockpile", amount, res_id));
+                    }
+                    let base = self.registry.resource_sell_price(res_id);
+                    let unit_price = ((base as f32) * 1.30).round().max(3.0) as i32;
+                    let total = unit_price * amount;
+                    *self.stockpile.entry(res_id.clone()).or_insert(0) -= amount;
+                    self.economy.gold += total as f32;
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: format!(
+                            "Exported {} {} to {} (+{}g)",
+                            amount, res_id, c.name, total
+                        ),
+                    });
                 }
                 Ok(())
             }
@@ -1187,6 +1482,9 @@ impl Simulation {
         // 5c. Check map secret discoveries & periodic randomised world events
         self.step_secrets_and_world_events(dt);
 
+        // 5d. Step autonomous AI island cultures & diplomatic trade dividends
+        self.step_ai_cultures(dt);
+
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
         if self.wind_shift_timer <= 0.0 {
@@ -1236,7 +1534,7 @@ impl Simulation {
             .buildings
             .iter()
             .filter_map(|b| {
-                if b.paused {
+                if b.paused || b.owner_culture_id.is_some() {
                     return None;
                 }
                 let def = self.registry.buildings.get(&b.def_id)?;
@@ -1257,6 +1555,9 @@ impl Simulation {
 
         // Update house services & reset speed multipliers
         for b in &mut self.buildings {
+            if b.owner_culture_id.is_some() {
+                continue;
+            }
             let (cx, cy) = b.center();
             b.speed_multiplier = 1.0;
 
@@ -1314,6 +1615,9 @@ impl Simulation {
             .buildings
             .iter()
             .filter_map(|b| {
+                if b.owner_culture_id.is_some() {
+                    return None;
+                }
                 let def = self.registry.buildings.get(&b.def_id)?;
                 let (cx, cy) = b.center();
                 Some((
@@ -1407,7 +1711,7 @@ impl Simulation {
         let len = self.buildings.len();
         for i in 0..len {
             let b = &self.buildings[i];
-            if b.paused || !b.connected_to_market || b.total_buffered_output() >= 8 {
+            if b.paused || b.owner_culture_id.is_some() || !b.connected_to_market || b.total_buffered_output() >= 8 {
                 continue;
             }
             let Some(def) = self.registry.buildings.get(&b.def_id).cloned() else {
@@ -2091,7 +2395,7 @@ impl Simulation {
         // Upkeep drain across all active buildings
         let mut total_upkeep_per_min = 0.0_f32;
         for b in &self.buildings {
-            if !b.paused {
+            if !b.paused && b.owner_culture_id.is_none() {
                 if let Some(def) = self.registry.buildings.get(&b.def_id) {
                     total_upkeep_per_min += def.upkeep_per_min;
                 }
@@ -2099,12 +2403,16 @@ impl Simulation {
         }
 
         let mut total_tax_per_min = 0.0_f32;
-        let built_def_ids: HashSet<String> =
-            self.buildings.iter().map(|b| b.def_id.clone()).collect();
+        let built_def_ids: HashSet<String> = self
+            .buildings
+            .iter()
+            .filter(|b| b.owner_culture_id.is_none())
+            .map(|b| b.def_id.clone())
+            .collect();
         let total_pop = self.economy.total_population;
 
         for idx in 0..self.buildings.len() {
-            if self.buildings[idx].house.is_none() {
+            if self.buildings[idx].house.is_none() || self.buildings[idx].owner_culture_id.is_some() {
                 continue;
             }
             let tier_id = self.buildings[idx]
@@ -2298,14 +2606,17 @@ impl Simulation {
                 *rem -= dt;
                 if *rem <= 0.0 {
                     let pid = prof_id.clone();
-                    let is_ship = self
+                    let role = self
                         .registry
                         .professions
                         .get(&pid)
-                        .map_or(false, |p| p.role == ProfessionRole::Ship);
-                    if is_ship {
+                        .map(|p| p.role);
+                    if role == Some(ProfessionRole::Ship) {
                         let (wx, wy) = self.map.find_water_near(b.tile_x, b.tile_y);
                         spawns.push((pid, wx as f32 + 0.5, wy as f32 + 0.5));
+                    } else if role == Some(ProfessionRole::Aircraft) {
+                        let (cx, cy) = b.center();
+                        spawns.push((pid, cx, cy));
                     } else {
                         let (ex, ey) = b.access_tile(&self.map);
                         spawns.push((pid, ex as f32 + 0.5, ey as f32 + 0.5));
@@ -2360,14 +2671,32 @@ impl Simulation {
             self.units[i].cooldown_timer = (self.units[i].cooldown_timer - dt).max(0.0);
 
             if self.units[i].faction == UnitFaction::Player {
-                self.map
-                    .reveal_radius(self.units[i].x, self.units[i].y, 7.5);
+                let rad = if self.units[i].is_flying { 12.5 } else { 7.5 };
+                self.map.reveal_radius(self.units[i].x, self.units[i].y, rad);
             }
+
+            let war_cultures: HashSet<u32> = self
+                .cultures
+                .iter()
+                .filter(|c| c.relation == DiplomaticRelation::War)
+                .map(|c| c.id)
+                .collect();
+            let factions_hostile = |a: UnitFaction, b: UnitFaction| -> bool {
+                match (a, b) {
+                    (UnitFaction::Player, UnitFaction::Raider)
+                    | (UnitFaction::Raider, UnitFaction::Player) => true,
+                    (UnitFaction::Player, UnitFaction::Culture(cid))
+                    | (UnitFaction::Culture(cid), UnitFaction::Player) => {
+                        war_cultures.contains(&cid)
+                    }
+                    _ => false,
+                }
+            };
 
             let order = self.units[i].order.clone();
             match order {
                 UnitOrder::Idle => {
-                    // Auto-acquire nearby enemies for soldiers / raiders
+                    // Auto-acquire nearby enemies for soldiers / raiders / hostile warships
                     let is_combat = self.units[i].attack_damage >= 8
                         || self.units[i].faction == UnitFaction::Raider;
                     if is_combat {
@@ -2379,7 +2708,7 @@ impl Simulation {
                             .iter()
                             .filter(|(_, fac, tx, ty, hp)| {
                                 *hp > 0
-                                    && *fac != my_fac
+                                    && factions_hostile(my_fac, *fac)
                                     && (*tx - ux).powi(2) + (*ty - uy).powi(2) <= aggro_r2
                             })
                             .min_by(|a, b| {
@@ -2518,6 +2847,183 @@ impl Simulation {
                         }
                     }
                 }
+                UnitOrder::FishAt {
+                    x,
+                    y,
+                    mut timer,
+                    returning,
+                    caught,
+                } => {
+                    if !returning {
+                        if self.move_unit_along_path(i, dt, x, y) {
+                            let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                            let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                            let rate = if self.map.get(tx, ty).has_fish_shoal {
+                                1.9
+                            } else {
+                                1.0
+                            };
+                            timer += dt * rate;
+                            if timer >= 3.2 {
+                                let cap = self
+                                    .registry
+                                    .professions
+                                    .get(&self.units[i].profession_id)
+                                    .map(|p| p.carry_capacity.max(1))
+                                    .unwrap_or(6);
+                                let ux = self.units[i].x;
+                                let uy = self.units[i].y;
+                                let drop_water = self
+                                    .buildings
+                                    .iter()
+                                    .filter(|b| {
+                                        b.owner_culture_id.is_none()
+                                            && (b.def_id == "harbor" || b.def_id == "warehouse")
+                                    })
+                                    .min_by(|a, b| {
+                                        let (ax, ay) = a.center();
+                                        let (bx, by) = b.center();
+                                        ((ax - ux).powi(2) + (ay - uy).powi(2))
+                                            .partial_cmp(&((bx - ux).powi(2) + (by - uy).powi(2)))
+                                            .unwrap()
+                                    })
+                                    .map(|b| self.map.find_water_near(b.tile_x, b.tile_y));
+                                if let Some((wx, wy)) = drop_water {
+                                    self.units[i].path = find_water_path(
+                                        &self.map,
+                                        (ux as u16, uy as u16),
+                                        (wx, wy),
+                                    )
+                                    .unwrap_or_default();
+                                }
+                                self.units[i].ship_cargo = Some(("fish".into(), cap));
+                                self.units[i].order = UnitOrder::FishAt {
+                                    x,
+                                    y,
+                                    timer: 0.0,
+                                    returning: true,
+                                    caught: cap,
+                                };
+                            } else {
+                                self.units[i].order = UnitOrder::FishAt {
+                                    x,
+                                    y,
+                                    timer,
+                                    returning: false,
+                                    caught,
+                                };
+                            }
+                        }
+                    } else {
+                        let ux = self.units[i].x;
+                        let uy = self.units[i].y;
+                        let (wx, wy) = self
+                            .buildings
+                            .iter()
+                            .filter(|b| {
+                                b.owner_culture_id.is_none()
+                                    && (b.def_id == "harbor" || b.def_id == "warehouse")
+                            })
+                            .min_by(|a, b| {
+                                let (ax, ay) = a.center();
+                                let (bx, by) = b.center();
+                                ((ax - ux).powi(2) + (ay - uy).powi(2))
+                                    .partial_cmp(&((bx - ux).powi(2) + (by - uy).powi(2)))
+                                    .unwrap()
+                            })
+                            .map(|b| self.map.find_water_near(b.tile_x, b.tile_y))
+                            .unwrap_or((ux as u16, uy as u16));
+                        if self.move_unit_along_path(i, dt, wx as f32 + 0.5, wy as f32 + 0.5) {
+                            if caught > 0 {
+                                *self.stockpile.entry("fish".into()).or_insert(0) += caught;
+                                self.pending_events.push(SimEvent::FloatingText {
+                                    x: ux,
+                                    y: uy,
+                                    text: format!("+{} Fish", caught),
+                                    color: [0.38, 0.80, 0.96],
+                                });
+                            }
+                            self.units[i].ship_cargo = None;
+                            let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                            let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                            self.units[i].path =
+                                find_water_path(&self.map, (ux as u16, uy as u16), (tx, ty))
+                                    .unwrap_or_default();
+                            self.units[i].order = UnitOrder::FishAt {
+                                x,
+                                y,
+                                timer: 0.0,
+                                returning: false,
+                                caught: 0,
+                            };
+                        }
+                    }
+                }
+                UnitOrder::BoardShip { ship_id } => {
+                    let ship_pos = snapshot
+                        .iter()
+                        .find(|(id, _, _, _, hp)| *id == ship_id && *hp > 0)
+                        .map(|(_, _, sx, sy, _)| (*sx, *sy));
+                    if let Some((sx, sy)) = ship_pos {
+                        let d2 = (self.units[i].x - sx).powi(2) + (self.units[i].y - sy).powi(2);
+                        if d2 <= 3.0 * 3.0 || self.move_unit_along_path(i, dt, sx, sy) {
+                            let unit_copy = self.units[i].clone();
+                            let boarded = if let Some(ship) =
+                                self.units.iter_mut().find(|u| u.id == ship_id && u.hp > 0)
+                            {
+                                if ship.embarked_units.len() < ship.transport_capacity as usize {
+                                    let mut passenger = unit_copy;
+                                    passenger.order = UnitOrder::Idle;
+                                    passenger.path.clear();
+                                    ship.embarked_units.push(passenger);
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            };
+                            if boarded {
+                                self.units[i].hp = 0; // Remove from land; lives inside ship.embarked_units!
+                                self.pending_events.push(SimEvent::FloatingText {
+                                    x: sx,
+                                    y: sy,
+                                    text: "Embarked!".into(),
+                                    color: [0.45, 0.85, 0.98],
+                                });
+                            } else {
+                                self.units[i].order = UnitOrder::Idle;
+                            }
+                        }
+                    } else {
+                        self.units[i].order = UnitOrder::Idle;
+                    }
+                }
+                UnitOrder::DisembarkAt { land_x, land_y } => {
+                    let gx = land_x as f32 + 0.5;
+                    let gy = land_y as f32 + 0.5;
+                    let d2 = (self.units[i].x - gx).powi(2) + (self.units[i].y - gy).powi(2);
+                    if d2 <= 2.6 * 2.6 || self.move_unit_along_path(i, dt, gx, gy) {
+                        let passengers = std::mem::take(&mut self.units[i].embarked_units);
+                        let count = passengers.len();
+                        for (idx_p, mut p) in passengers.into_iter().enumerate() {
+                            p.x = gx + ((idx_p % 2) as f32 - 0.5) * 0.25;
+                            p.y = gy + ((idx_p / 2) as f32 - 0.5) * 0.25;
+                            p.order = UnitOrder::Idle;
+                            p.path.clear();
+                            self.units.push(p);
+                        }
+                        self.units[i].order = UnitOrder::Idle;
+                        if count > 0 {
+                            self.pending_events.push(SimEvent::FloatingText {
+                                x: gx,
+                                y: gy,
+                                text: format!("Disembarked {} troops!", count),
+                                color: [0.45, 0.95, 0.55],
+                            });
+                        }
+                    }
+                }
                 UnitOrder::AttackTarget { target_unit_id } => {
                     let target_pos = snapshot
                         .iter()
@@ -2553,7 +3059,9 @@ impl Simulation {
                             let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
                             let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
                             let tile = self.map.get(tx, ty);
-                            let ok = if self.units[i].is_ship {
+                            let ok = if self.units[i].is_flying {
+                                true
+                            } else if self.units[i].is_ship {
                                 tile.terrain.is_water()
                             } else {
                                 tile.terrain.is_walkable_land()
@@ -2595,6 +3103,7 @@ impl Simulation {
 
     fn move_unit_along_path(&mut self, i: usize, dt: f32, fallback_x: f32, fallback_y: f32) -> bool {
         let is_ship = self.units[i].is_ship;
+        let is_flying = self.units[i].is_flying;
         let cur_x = self.units[i].x;
         let cur_y = self.units[i].y;
         let (target_x, target_y, has_path) = if let Some(&(nx, ny)) = self.units[i].path.first() {
@@ -2608,8 +3117,11 @@ impl Simulation {
 
         // Environmental force multiplier:
         // - Ships feel live Ocean Wind (1.40x running downwind, 0.65x tacking into headwind)
+        // - Aircraft fly above terrain at steady high cruise speed
         // - Foot units feel Terrain & Elevation forces (Dirt Roads 1.60x, Sand 0.80x, Forest 0.65x, uphill drag)
-        let env_mult = if is_ship {
+        let env_mult = if is_flying {
+            1.0
+        } else if is_ship {
             if dist > 0.01 {
                 let heading = dy.atan2(dx);
                 let align = (heading - self.wind_angle_rad).cos(); // +1 downwind, -1 headwind
@@ -2645,7 +3157,9 @@ impl Simulation {
                 let tx = target_x.clamp(0.0, (self.map.width - 1) as f32) as u16;
                 let ty = target_y.clamp(0.0, (self.map.height - 1) as f32) as u16;
                 let tile = self.map.get(tx, ty);
-                let ok = if is_ship {
+                let ok = if is_flying {
+                    true
+                } else if is_ship {
                     tile.terrain.is_water()
                 } else {
                     tile.terrain.is_walkable_land()
@@ -2665,7 +3179,9 @@ impl Simulation {
                 let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
                 let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
                 let tile = self.map.get(tx, ty);
-                let ok = if is_ship {
+                let ok = if is_flying {
+                    true
+                } else if is_ship {
                     tile.terrain.is_water()
                 } else {
                     tile.terrain.is_walkable_land()
@@ -2683,7 +3199,9 @@ impl Simulation {
             let tx = fallback_x.clamp(0.0, (self.map.width - 1) as f32) as u16;
             let ty = fallback_y.clamp(0.0, (self.map.height - 1) as f32) as u16;
             let tile = self.map.get(tx, ty);
-            let ok = if is_ship {
+            let ok = if is_flying {
+                true
+            } else if is_ship {
                 tile.terrain.is_water()
             } else {
                 tile.terrain.is_walkable_land()
@@ -2699,7 +3217,9 @@ impl Simulation {
             let tx = nx.clamp(0.0, (self.map.width - 1) as f32) as u16;
             let ty = ny.clamp(0.0, (self.map.height - 1) as f32) as u16;
             let tile = self.map.get(tx, ty);
-            let ok = if is_ship {
+            let ok = if is_flying {
+                true
+            } else if is_ship {
                 tile.terrain.is_water()
             } else {
                 tile.terrain.is_walkable_land()
@@ -2758,6 +3278,9 @@ impl Simulation {
         let mut max_tier = "pioneers".to_string();
 
         for b in &self.buildings {
+            if b.owner_culture_id.is_some() {
+                continue;
+            }
             if let Some(house) = &b.house {
                 let pop = house.residents.floor() as i32;
                 total_pop += pop;
@@ -3194,6 +3717,7 @@ impl Simulation {
                         }
                     }
                 },
+                UnitFaction::Culture(_) => ("vigilant", "Guarding our island harbor and trade lanes."),
             };
             prof.mood = mood.to_string();
             prof.thought = thought.to_string();
@@ -3394,7 +3918,7 @@ impl Simulation {
         let mut hubs: Vec<HubInfo> = Vec::new();
 
         for b in &self.buildings {
-            if b.paused {
+            if b.paused || b.owner_culture_id.is_some() {
                 continue;
             }
             let is_hub = self.is_hub_def(&b.def_id);
@@ -3466,6 +3990,13 @@ impl Simulation {
         let strict_roads = self.strict_roads;
         let len = self.buildings.len();
         for i in 0..len {
+            if self.buildings[i].owner_culture_id.is_some() {
+                self.buildings[i].connected_to_market = true;
+                self.buildings[i].road_connected_to_marketplace = true;
+                self.buildings[i].road_connected_to_hub = true;
+                self.buildings[i].connectivity_warning = None;
+                continue;
+            }
             let (bx, by) = self.buildings[i].center();
             let b_id = self.buildings[i].id;
             let b_isl = self.buildings[i].island_id;
@@ -3789,7 +4320,12 @@ impl Simulation {
             .iter()
             .filter(|u| u.faction == UnitFaction::Player && u.hp > 0)
             .map(|u| (u.x, u.y))
-            .chain(self.buildings.iter().map(|b| b.center()))
+            .chain(
+                self.buildings
+                    .iter()
+                    .filter(|b| b.owner_culture_id.is_none())
+                    .map(|b| b.center()),
+            )
             .collect();
 
         let mut claimed_indices = Vec::new();
@@ -3937,6 +4473,316 @@ impl Simulation {
                         text: "Storm Salvage: Seasoned oak timbers washed ashore (+30 Wood)!".to_string(),
                     });
                 }
+            }
+        }
+    }
+
+    fn find_nearest_walkable_land(&self, sx: u16, sy: u16) -> Option<(u16, u16)> {
+        let mut best: Option<(f32, u16, u16)> = None;
+        let x0 = sx.saturating_sub(6);
+        let y0 = sy.saturating_sub(6);
+        let x1 = (sx + 6).min(self.map.width.saturating_sub(1));
+        let y1 = (sy + 6).min(self.map.height.saturating_sub(1));
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let t = self.map.get(x, y);
+                if t.terrain.is_walkable_land() && t.building_id.is_none() {
+                    let d2 = (x as f32 - sx as f32).powi(2) + (y as f32 - sy as f32).powi(2);
+                    if best.map_or(true, |(bd, _, _)| d2 < bd) {
+                        best = Some((d2, x, y));
+                    }
+                }
+            }
+        }
+        best.map(|(_, x, y)| (x, y))
+    }
+
+    fn setup_ai_cultures(&mut self) {
+        let (hx, hy) = self.map.starter_hub_tile;
+        let starter_island = self.map.get(hx, hy).island_id;
+        let (rx, ry) = self.map.raider_camp_tile;
+        let raider_island = self.map.get(rx, ry).island_id;
+
+        let mut island_stats: HashMap<u16, (u64, u64, usize)> = HashMap::new();
+        for t in &self.map.tiles {
+            if t.island_id > 0
+                && t.island_id != starter_island
+                && t.terrain.is_buildable_land()
+                && t.building_id.is_none()
+            {
+                let e = island_stats.entry(t.island_id).or_insert((0, 0, 0));
+                e.0 += t.x as u64;
+                e.1 += t.y as u64;
+                e.2 += 1;
+            }
+        }
+
+        let mut candidate_islands: Vec<(u16, f32, f32, usize)> = island_stats
+            .into_iter()
+            .filter(|(iid, (_, _, cnt))| *cnt >= 26 && (*iid != raider_island || self.map.width <= 80))
+            .map(|(iid, (sx, sy, cnt))| (iid, sx as f32 / cnt as f32, sy as f32 / cnt as f32, cnt))
+            .collect();
+        candidate_islands.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+
+        let max_cultures = match self.map.width {
+            0..=85 => 1,
+            86..=150 => 2,
+            151..=220 => 3,
+            221..=280 => 4,
+            _ => 5,
+        };
+
+        for (idx, (iid, cx, cy, _)) in candidate_islands.into_iter().take(max_cultures).enumerate() {
+            let tpl = &CULTURE_TEMPLATES[idx % CULTURE_TEMPLATES.len()];
+            let cid = idx as u32 + 1;
+            let hub_tile = self.map.find_coastal_site(iid, cx, cy);
+
+            self.cultures.push(AiCulture {
+                id: cid,
+                name: tpl.name.to_string(),
+                leader_name: tpl.leader.to_string(),
+                motto: tpl.motto.to_string(),
+                island_id: iid,
+                hub_tile,
+                color: tpl.color,
+                relation: DiplomaticRelation::Neutral,
+                attitude: 52,
+                discovered: false,
+                population: 28 + (idx as i32) * 8,
+                tier_id: "settlers".to_string(),
+                treasury: 900.0,
+                specialty_export: tpl.export.to_string(),
+                desired_import: tpl.import.to_string(),
+                development_timer: 18.0 + idx as f32 * 5.0,
+                trade_income_timer: 14.0,
+            });
+
+            self.place_ai_building(cid, iid, "warehouse", hub_tile.0, hub_tile.1);
+            for (def_id, ox, oy) in [
+                ("marketplace", 3i32, -3i32),
+                ("pioneer_house", 2, 1),
+                ("pioneer_house", 5, -1),
+                ("pioneer_house", 4, 2),
+                ("watchtower", -2, -2),
+            ] {
+                self.place_ai_building_near(cid, iid, def_id, hub_tile.0 as i32 + ox, hub_tile.1 as i32 + oy);
+            }
+
+            let (wx, wy) = self.map.find_water_near(hub_tile.0, hub_tile.1);
+            if let Some(uid) = self.spawn_unit(
+                "trade_ship",
+                UnitFaction::Culture(cid),
+                wx as f32 + 0.5,
+                wy as f32 + 0.5,
+            ) {
+                if let Some(u) = self.units.iter_mut().find(|u| u.id == uid) {
+                    u.color = tpl.color;
+                    u.name = format!("{} Vessel", tpl.name);
+                }
+            }
+        }
+    }
+
+    fn place_ai_building(
+        &mut self,
+        culture_id: u32,
+        island_id: u16,
+        def_id: &str,
+        tx: u16,
+        ty: u16,
+    ) -> Option<u32> {
+        let def = self.registry.buildings.get(def_id)?.clone();
+        let w = def.footprint[0] as u16;
+        let h = def.footprint[1] as u16;
+        if tx + w > self.map.width || ty + h > self.map.height {
+            return None;
+        }
+        for dy in 0..h {
+            for dx in 0..w {
+                let t = self.map.get(tx + dx, ty + dy);
+                if t.island_id != island_id
+                    || !t.terrain.is_buildable_land()
+                    || t.building_id.is_some()
+                    || t.has_road
+                {
+                    return None;
+                }
+            }
+        }
+        let id = self.alloc_id();
+        for dy in 0..h {
+            for dx in 0..w {
+                let t = self.map.get_mut(tx + dx, ty + dy);
+                t.building_id = Some(id);
+                if t.terrain == TerrainKind::Forest {
+                    t.terrain = TerrainKind::Grass;
+                    t.resource_remaining = 0;
+                }
+            }
+        }
+        let house = if def.is_housing {
+            Some(HouseState {
+                tier_id: "settlers".to_string(),
+                residents: 10.0,
+                need_satisfaction: BTreeMap::new(),
+                services_in_range: Vec::new(),
+                stalls_in_range: Vec::new(),
+                missing_for_upgrade: Vec::new(),
+                market_buy_timer: 1.0,
+            })
+        } else {
+            None
+        };
+        self.buildings.push(BuildingEntity {
+            id,
+            def_id: def.id,
+            tile_x: tx,
+            tile_y: ty,
+            width: def.footprint[0],
+            height: def.footprint[1],
+            island_id,
+            hp: 250,
+            max_hp: 250,
+            paused: false,
+            connected_to_market: true,
+            road_connected_to_marketplace: true,
+            road_connected_to_hub: true,
+            connectivity_warning: None,
+            work_progress: 0.0,
+            speed_multiplier: 1.0,
+            output_buffer: BTreeMap::new(),
+            behavior_cooldown: 0.0,
+            house,
+            train_queue: Vec::new(),
+            owner_culture_id: Some(culture_id),
+        });
+        Some(id)
+    }
+
+    fn place_ai_building_near(
+        &mut self,
+        culture_id: u32,
+        island_id: u16,
+        def_id: &str,
+        cx: i32,
+        cy: i32,
+    ) -> Option<u32> {
+        let mut cands = Vec::new();
+        for dy in -5_i32..=5 {
+            for dx in -5_i32..=5 {
+                let tx = (cx + dx).clamp(1, self.map.width as i32 - 4) as u16;
+                let ty = (cy + dy).clamp(1, self.map.height as i32 - 4) as u16;
+                cands.push((dx * dx + dy * dy, tx, ty));
+            }
+        }
+        cands.sort_by_key(|c| c.0);
+        for (_, tx, ty) in cands {
+            if let Some(id) = self.place_ai_building(culture_id, island_id, def_id, tx, ty) {
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    fn step_ai_cultures(&mut self, dt: f32) {
+        let mut newly_discovered: Vec<String> = Vec::new();
+        let mut grow_actions: Vec<(u32, u16, (u16, u16), String)> = Vec::new();
+        let mut trade_gold = 0.0_f32;
+
+        for c in &mut self.cultures {
+            if !c.discovered {
+                let (hx, hy) = c.hub_tile;
+                let mut seen = false;
+                'check_seen: for dy in -7_i32..=7 {
+                    for dx in -7_i32..=7 {
+                        let tx = (hx as i32 + dx).clamp(0, self.map.width as i32 - 1) as u16;
+                        let ty = (hy as i32 + dy).clamp(0, self.map.height as i32 - 1) as u16;
+                        if self.map.get(tx, ty).explored {
+                            seen = true;
+                            break 'check_seen;
+                        }
+                    }
+                }
+                if seen {
+                    c.discovered = true;
+                    newly_discovered.push(format!("{} ({})", c.name, c.leader_name));
+                }
+            }
+
+            c.development_timer -= dt;
+            if c.development_timer <= 0.0 {
+                c.development_timer = 24.0;
+                c.population += 6;
+                c.treasury += c.population as f32 * 0.6;
+                c.tier_id = if c.population >= 130 && self.registry.tiers.contains_key("merchants") {
+                    "merchants".to_string()
+                } else if c.population >= 80 {
+                    "citizens".to_string()
+                } else {
+                    "settlers".to_string()
+                };
+                grow_actions.push((c.id, c.island_id, c.hub_tile, c.tier_id.clone()));
+            }
+
+            if matches!(
+                c.relation,
+                DiplomaticRelation::TradePact | DiplomaticRelation::Alliance
+            ) {
+                c.trade_income_timer -= dt;
+                if c.trade_income_timer <= 0.0 {
+                    c.trade_income_timer = 15.0;
+                    trade_gold += if c.relation == DiplomaticRelation::Alliance {
+                        22.0
+                    } else {
+                        12.0
+                    };
+                }
+            }
+        }
+
+        for label in newly_discovered {
+            self.pending_events.push(SimEvent::BannerNotice {
+                text: format!(
+                    "New Culture Encountered: {}! Open Diplomacy in the top bar.",
+                    label
+                ),
+            });
+        }
+
+        if trade_gold > 0.0 {
+            self.economy.gold += trade_gold;
+            let (hx, hy) = self.map.starter_hub_tile;
+            self.pending_events.push(SimEvent::FloatingText {
+                x: hx as f32 + 1.5,
+                y: hy as f32 + 1.5,
+                text: format!("Trade Pact +{}g", trade_gold as i32),
+                color: [0.42, 0.92, 0.66],
+            });
+        }
+
+        for (cid, iid, hub, tier_id) in grow_actions {
+            let house_count = self
+                .buildings
+                .iter()
+                .filter(|b| b.owner_culture_id == Some(cid) && b.house.is_some())
+                .count();
+            for b in &mut self.buildings {
+                if b.owner_culture_id == Some(cid) {
+                    if let Some(h) = &mut b.house {
+                        h.tier_id = tier_id.clone();
+                    }
+                }
+            }
+            if house_count < 8 {
+                let ox = ((house_count as i32 * 3) % 9) - 3;
+                let oy = ((house_count as i32 * 2) % 7) - 3;
+                self.place_ai_building_near(
+                    cid,
+                    iid,
+                    "pioneer_house",
+                    hub.0 as i32 + ox,
+                    hub.1 as i32 + oy,
+                );
             }
         }
     }

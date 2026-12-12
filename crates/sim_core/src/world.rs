@@ -66,6 +66,8 @@ pub enum MapSizePreset {
     Standard,
     Large,
     Huge,
+    Grand,
+    Continental,
 }
 
 impl MapSizePreset {
@@ -74,6 +76,8 @@ impl MapSizePreset {
             MapSizePreset::Standard => (72, 56),
             MapSizePreset::Large => (128, 96),
             MapSizePreset::Huge => (192, 144),
+            MapSizePreset::Grand => (256, 192),
+            MapSizePreset::Continental => (320, 240),
         }
     }
 
@@ -82,6 +86,8 @@ impl MapSizePreset {
             MapSizePreset::Standard => "Standard (72×56 · 3 Islands)",
             MapSizePreset::Large => "Large (128×96 · 8 Islands)",
             MapSizePreset::Huge => "Huge (192×144 · 14 Islands)",
+            MapSizePreset::Grand => "Grand (256×192 · 22 Islands)",
+            MapSizePreset::Continental => "Continental (320×240 · 30 Islands)",
         }
     }
 }
@@ -206,7 +212,15 @@ impl WorldMap {
                 cy: i1_cy,
                 rx: 1.18,
                 ry: 1.02,
-                radius: if width >= 180 { 22.0 } else { 19.0 },
+                radius: if width >= 280 {
+                    26.0
+                } else if width >= 240 {
+                    24.0
+                } else if width >= 180 {
+                    22.0
+                } else {
+                    19.0
+                },
                 has_bay: true,
                 mountain_bias: -0.02,
             });
@@ -219,14 +233,28 @@ impl WorldMap {
                 cy: far_cy,
                 rx: 1.08,
                 ry: 1.15,
-                radius: if width >= 180 { 16.5 } else { 14.0 },
+                radius: if width >= 240 {
+                    18.5
+                } else if width >= 180 {
+                    16.5
+                } else {
+                    14.0
+                },
                 has_bay: false,
                 mountain_bias: 0.08,
             });
 
             // Scatter additional varied islands across the huge ocean
-            let target_islands = if width >= 180 { 14usize } else { 8usize };
-            for _attempt in 0..420 {
+            let target_islands = if width >= 300 {
+                30usize
+            } else if width >= 240 {
+                22usize
+            } else if width >= 180 {
+                14usize
+            } else {
+                8usize
+            };
+            for _attempt in 0..900 {
                 if island_specs.len() >= target_islands {
                     break;
                 }
@@ -473,7 +501,7 @@ impl WorldMap {
         }
     }
 
-    fn find_coastal_site(&self, island_id: u16, target_x: f32, target_y: f32) -> (u16, u16) {
+    pub fn find_coastal_site(&self, island_id: u16, target_x: f32, target_y: f32) -> (u16, u16) {
         let mut best = (self.width / 3, self.height / 2);
         let mut best_d2 = f32::MAX;
         for y in 2..(self.height - 4) {
@@ -608,7 +636,11 @@ impl WorldMap {
     }
 
     fn populate_secrets(&mut self, rng: &mut StdRng, hub: (u16, u16), _starter_island_id: u16) {
-        let target_count: usize = if self.width >= 180 {
+        let target_count: usize = if self.width >= 300 {
+            46
+        } else if self.width >= 240 {
+            34
+        } else if self.width >= 180 {
             24
         } else if self.width >= 110 {
             14

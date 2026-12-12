@@ -1,8 +1,21 @@
-# Archipelago 1503
+# Archipelago 1503 (`v0.2.7`)
 
 A Linux-first, cross-platform **city-builder & RTS framework + playable 3D prototype** inspired by **Anno 1503** and **Age of Empires II**, built in **Rust** with **Bevy 0.19** and **egui**.
 
-It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOML + Rust Behavior Plug-and-Play system**, so new resources, professions, buildings, technologies, and township progression gates can be slotted in without rewriting engine code.
+It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOML + Rust Behavior Plug-and-Play system**, so new resources, professions, buildings, technologies, ships, flying craft, and civilization epochs can be slotted in without rewriting engine code.
+
+---
+
+## Screenshots (In-Game v0.2.7)
+
+### Coastal Settlement, Harbor Shipyard & Living Logistics
+![Settlement Overview](assets/screenshots/settlement_overview.png)
+
+### Distinct Workshops, Farms, Mines & Multi-Variant Housing
+![Industries and Harbor](assets/screenshots/industries_and_harbor.png)
+
+### Merchant Townhouses, Royal Academy & Digital Age Epoch with Flying Craft
+![Merchants and Digital Age](assets/screenshots/merchants_and_digital_age.png)
 
 ---
 
@@ -32,24 +45,25 @@ You can also build the AppImage locally from source anytime:
 
 ## Highlights
 
-- **Faithful Anno 1503 Early Economy:**
-  - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Pioneer Houses**, **Woodcutter's Hut**, **Stonemason (Rock Chipper)**, **Fisher's Hut**, and **Hunting Lodge**.
-  - **Market Stall Economy:** Citizens buy Food, Cloth, Ale, Salt, and Manuscripts from stalls in range to generate Gold coins—over-building high-upkeep industries before your population can support them drains your treasury.
-  - **Tiered Township Progression:** Automatically advance houses from **Pioneers → Settlers → Citizens** (and **Merchants** with the expansion pack) as population thresholds, goods, and public service buildings (**Marketplace**, **Chapel**, **Tavern**, **Royal Academy**) are satisfied.
-  - **Living Logistics (*Wuselfaktor*):**
-  - Articulated harvesters, villagers, soldiers, and shoppers turn toward their destination, swing arms and legs while walking, chop/mine while working, and rest when standing idle.
-  - **Market Carts** pathfind along your A* road network (preferring **Dirt Roads** over open grass) to haul finished output into your Warehouse stockpile.
-  - **Autosaves & Game Menu:** Press `Esc` for the Game Menu (Continue Latest Autosave, Manual Save/Load, Peaceful/Skirmish toggle, New Archipelago) with 3 rotating background autosave slots every 90 seconds in `~/.local/share/archipelago-1503/saves/`.
-- **Age of Empires II Hybrid Layer:**
-  - Box-select and command **Villagers** (directly chop trees or mine deposits), **Island Scouts**, **Militiamen**, **Crossbowmen**, and **Trade Ships** across water.
-  - Toggle between **Peaceful** builder mode and **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
-- **Camera & Soundpack:** Smooth damped camera (`WASD`/Middle-drag pan, `Q`/`E` rotate, `R`/`F` pitch tilt, wheel zoom) plus a built-in synthesized maritime soundpack (ocean surf, distant seagulls, acoustic lute phrases, build/coin/fanfare SFX, toggleable via `SFX:On` or the `Esc` Game Menu; or drop custom `.wav`s into `assets/sounds/`).
-- **Plug-and-Play Content Packs & Rust Hooks:**
-  - Layer modular packs from `data/packs/` via TOML (`resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, `techs.toml`).
-  - Includes an example expansion pack (`02_aoe_expansion_example`) that slots in **Metal Forge**, **Royal Academy**, **Archery Range**, **Steel**, **Manuscripts**, **Crossbowmen**, **Tier 4 Merchants**, and `[[tier_patches]]` that gate progression on new buildings.
-  - Toggle packs live from the in-game **Plug-and-Play Packs** window.
-- **Procedural 3D Isometric Client:**
-  - Smooth height-and-color-blended 3-island archipelago terrain, animated scrolling ocean wave normals, procedural PBR textures (half-timbered *Fachwerk* walls, timber planks, roof shingles, stone masonry, cobblestone pavers), and optional `.glb` model loading via `BuildingDef.model`.
+- **Cohesive, Self-Explanatory Visual Language (`building_art.rs` + `ui_art.rs`):**
+  - Every building has a distinct, readable 3D silhouette and matching 2D UI card icon—tell an **Iron Ore Mine** (timber headframe, pulley, ore cart) from a **Salt Mine** (crystalline salt dome, brine rocker pump, aqua trough) or **Salt Works** (evaporation pans & salt pyramids), a **Sheep Farm** (grazing 3D sheep) from a **Hop Plantation** (oast house & green trellises), and a **Coastal Contor** from a **Harbor Shipyard** (sloped slipway & ship hull ribs) at a glance.
+  - **Authentic Multi-Variant Housing:** Houses across all 5 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Merchant houses**—never castles—and solar-roofed **Digital Citizen** eco-homes).
+  - **256×256 Procedural PBR Surfaces:** Tileable normal-mapped *Fachwerk*, timber planks, clay/slate shingles, kiln brick, straw thatch, ashlar stone, photovoltaic solar cells, cleanroom panels, and cobblestone roads (all user-overridable via `assets/templates/`).
+- **Faithful Anno 1503 Economy & Naval Shipyard:**
+  - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Citizen Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
+  - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
+  - **Market Stall Economy & Strict Dirt Roads:** Citizens buy Food, Cloth, Ale, Salt, Manuscripts, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops.
+- **Large Archipelagos, Autonomous Cultures & Diplomacy:**
+  - Generate worlds across **5 map sizes**: `Standard (72×56 · 3 Islands)`, `Large (128×96 · 8 Islands)`, `Huge (192×144 · 14 Islands)`, `Grand (256×192 · 22 Islands)`, and `Continental (320×240 · 30 Islands)`, populated with hidden secrets & shipwrecks.
+  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Pioneers → Settlers → Citizens → Merchants in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
+- **Civilization Epochs & Flying Craft (`03_digital_age`):**
+  - Progress from **Pioneers → Settlers → Citizens → Merchants → Digital Citizens**!
+  - Slot in **Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Tech Exchange Hub**, **Broadcast & Data Tower**, and the **Skyport Aerodrome** to build **Recon Gyrocopters** and **Sky-Courier Airships** that fly smoothly over oceans, mountains, and islands.
+- **Age of Empires II Hybrid Layer & Living NPCs:**
+  - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Naval Vessels**, and **Flying Craft**; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
+  - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (`NPCs` panel).
+- **Camera, Soundscape & Autosaves:**
+  - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel), and 3 rotating autosave slots in `~/.local/share/archipelago-1503/saves/`.
 
 ---
 
@@ -66,7 +80,7 @@ source "$HOME/.cargo/env"
 ### 2. System Dependencies
 
 #### Linux (Ubuntu / Debian / Linux Mint)
-Bevy uses Vulkan/OpenGL and X11/Wayland windowing (audio is intentionally omitted from `game_client` features so `libasound2-dev` is not required):
+Bevy uses Vulkan/OpenGL and X11/Wayland windowing (audio uses a standalone rodio/ALSA backend or falls back cleanly):
 
 ```bash
 sudo apt update
@@ -109,9 +123,10 @@ For faster incremental compilation during development:
 cargo run -p game_client
 ```
 
-### Run the Simulation Tests
+### Run Simulation Tests & README Sync Check
 ```bash
 cargo test --workspace
+./scripts/check-readme-sync.sh
 ```
 
 ---
@@ -122,22 +137,23 @@ cargo test --workspace
 | Input | Action |
 | :--- | :--- |
 | `W` `A` `S` `D` or Arrow Keys | Pan camera across the archipelago |
+| Middle-Drag or `Space + Left-Drag` | Smooth mouse drag-pan |
 | `Q` / `E` | Rotate camera yaw |
+| `R` / `F` | Tilt camera pitch |
 | Mouse Wheel | Zoom in / out |
 | Click / Drag Minimap | Jump camera directly to any island |
 | Left-Click (Build Mode) | Place building (`Shift+Click` to keep placing; drag for Dirt Roads) |
 | Right-Click / `Esc` | Cancel Build/Demolish mode |
-| Left-Click / Drag Box (Select Mode) | Select building or box-select AoE2 units |
-| Right-Click (Units Selected) | **Move** to land/water, **Gather** resource tile (Villagers), or **Attack** Raiders |
-| `X` | Toggle Demolish mode |
+| Left-Click / Drag Box (Select Mode) | Select building, NPC, or box-select units, ships & aircraft |
+| Right-Click (Units Selected) | **Move** (land/water/air), **Gather** (Villagers), **Fish** (Fishing Boats on water), **Board** (land units onto Troop Transport), **Disembark** (loaded Transport onto shore), or **Attack** enemies |
+| `X` | Toggle Demolish mode (50% Gold & goods refund) |
+| `Esc` | Open Game Menu (Save/Load, New Archipelago Size, Peaceful/Skirmish) |
 
-### Suggested First 5 Minutes
-1. Open the **Infra** tab (bottom-right) and place a **Marketplace** inland near your starting **Coastal Contor**, then connect them with **Dirt Roads**.
-2. Open **Houses** and build 3–4 **Citizen Houses** inside the Marketplace circle.
-3. Open **Gather** & **Food** to build a **Woodcutter's Hut** (near trees), a **Stonemason** (near grey stone outcrops), a **Fisher's Hut** (on the shore), and a **Food Market Stall** near your houses.
-4. Watch your Woodcutter & Fisher supply goods while **Market Carts** haul crates down your roads and residents buy food for Gold.
-5. Once population hits 8+, unlock and build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall** to evolve Pioneers into **Settlers**!
-6. Click **Plug-and-Play Packs** in the top bar to inspect all loaded modules or toggle the **Metal Forge & Royal Academy** expansion pack.
+### Suggested Progression Path
+1. **Pioneer Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Citizen Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
+2. **Settlers & Citizens:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
+3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
+4. **Merchants & Digital Citizens:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Merchants**, then unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
 
 ---
 
@@ -145,28 +161,23 @@ cargo test --workspace
 
 All content is loaded from `data/packs/` in ascending `load_order`:
 
-- `data/packs/01_anno1503_pilot/` — Core Anno 1503 starter buildings, production chains, market stalls, citizen tiers, and AoE2 units.
-- `data/packs/02_aoe_expansion_example/` — Example expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants`, and `[[tier_patches]]` requiring a Metal Forge & Royal Academy for township progression.
+- `data/packs/01_anno1503_pilot/` — Core Anno 1503 starter buildings, production chains, market stalls, citizen tiers, Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and AoE2 units.
+- `data/packs/02_aoe_expansion_example/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants`, and `[[tier_patches]]`.
+- `data/packs/03_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, Tier 5 `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`).
 
 ### Adding Your Own Pack
-1. Create a directory such as `data/packs/03_my_pack/` with a `pack.toml`:
+1. Create a directory such as `data/packs/04_my_pack/` with a `pack.toml`:
    ```toml
    id = "my_pack"
    name = "My Custom Pack"
    version = "0.1.0"
-   load_order = 30
+   load_order = 40
    enabled_by_default = true
    ```
 2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, and `techs.toml`.
-3. **Automatic 3D Rendering & Custom `.glb` Drop-Ins:** Any building defining an `archetype` (`house`, `cabin`, `quarry`, `dock_hut`, `farm`, `workshop`, `forge`, `kiln`, `mine`, `stall`, `chapel`, `tavern`, `academy`, `barracks`, `harbor`, `tower`, `warehouse`, `marketplace`) renders immediately with procedural PBR materials. To use a custom `.glb` mesh instead, place it under `assets/models/` and set `model`, `model_scale`, `model_yaw_deg`, and `model_offset` in `buildings.toml` or `professions.toml` (see [assets/models/README.md](assets/models/README.md)). Dropping `assets/models/castle_ruins.glb` also automatically upgrades the outlying island ruins landmark.
-4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers:
-   ```toml
-   [[tier_patches]]
-   target_tier_id = "settlers"
-   add_required_buildings = ["metal_forge", "academy"]
-   add_service_needs = [{ service_tag = "academy", required_for_upgrade = true }]
-   ```
-5. **Custom Rust Logic:** For bespoke mechanics beyond recipes/services, implement `sim_core::BuildingBehavior` in `crates/sim_core/src/plugin.rs`, register it in `BehaviorRegistry`, and reference its ID via `behavior_id = "..."` in `buildings.toml`.
+3. **Automatic 3D Rendering & Custom `.glb` Drop-Ins:** Any building defining an `archetype` renders immediately with cohesive procedural PBR materials, or place a custom `.glb` under `assets/models/` and set `model`, `model_scale`, `model_yaw_deg`, and `model_offset` in `buildings.toml` or `professions.toml` (see [assets/models/README.md](assets/models/README.md)).
+4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers.
+5. **Custom Rust Logic:** Implement `sim_core::BuildingBehavior` in `crates/sim_core/src/plugin.rs`, register it in `BehaviorRegistry`, and reference its ID via `behavior_id = "..."` in `buildings.toml`.
 
 ---
 
@@ -175,33 +186,52 @@ All content is loaded from `data/packs/` in ascending `load_order`:
 ```text
 archipelago-1503/
 ├── Cargo.toml                         # Workspace root (sim_core + game_client)
+├── AGENTS.md / CLAUDE.md              # Mandatory README-sync & visual standards
 ├── LICENSE                            # MIT License
 ├── README.md
+├── scripts/
+│   ├── build-appimage.sh              # Local AppImage builder
+│   └── check-readme-sync.sh           # Enforces README <-> repo & screenshot sync
+├── assets/
+│   ├── screenshots/                   # In-game screenshots for README
+│   ├── sounds/                        # Maritime ambience & 7 CC0 music tracks
+│   ├── templates/                     # 2D paintable PNG texture/skin templates
+│   └── models/                        # Custom .glb model drop-in slot
 ├── data/packs/
-│   ├── 01_anno1503_pilot/             # Base Anno 1503 + AoE2 hybrid pack
-│   └── 02_aoe_expansion_example/      # Plug-and-play Forge & Academy expansion
+│   ├── 01_anno1503_pilot/             # Base Anno 1503 + Shipyard + AoE2 hybrid
+│   ├── 02_aoe_expansion_example/      # Forge, Royal Academy & Tier 4 Merchants
+│   └── 03_digital_age/                # Digital Citizens, Solar/Chips & Flying Craft
 └── crates/
     ├── sim_core/                      # Headless deterministic simulation & pack registry
     │   └── src/
     │       ├── registry.rs            # TOML PackLoader, ContentRegistry & tier patches
+    │       ├── diplomacy.rs           # Autonomous AI island cultures & diplomacy
     │       ├── plugin.rs              # Trait-based BuildingBehavior plugin registry
-    │       ├── world.rs               # 3-island archipelago map & deposit generator
+    │       ├── world.rs               # Standard..Continental archipelago & secret generator
     │       ├── logistics.rs           # Road-preferring land & water A* pathfinding
     │       ├── economy.rs             # Stockpile, house needs, stalls, research state
-    │       ├── units.rs               # Controllable AoE2 units, ships & raiders
+    │       ├── units.rs               # Land units, naval vessels, transports & aircraft
     │       ├── sim.rs                 # Fixed-tick Simulation engine & save/load JSON
     │       └── tests.rs               # Integration tests
     └── game_client/                   # Bevy 0.19 + egui cross-platform 3D client
         └── src/
             ├── main.rs                # App wiring, lighting & camera setup
-            ├── textures.rs            # Procedural PBR albedo & normal map generator
-            ├── world_render.rs        # Smooth terrain mesh, ocean waves & props
-            ├── entity_render.rs       # Archetype/.glb 3D buildings, actors & gizmos
-            ├── input.rs               # Camera, placement, box-select & right-click orders
-            └── hud.rs                 # Resource bar, minimap, inspector & pack modal
+            ├── building_art.rs        # Cohesive multi-variant 3D building architecture
+            ├── ui_art.rs              # Painterly UI card & resource icons + oak theme
+            ├── textures.rs            # 256x256 procedural PBR albedo & normal maps
+            ├── world_render.rs        # Smooth terrain mesh, ocean waves, mountains & props
+            ├── entity_render.rs       # Ships, aircraft, articulated NPCs & smoke FX
+            ├── input.rs               # Camera, placement, box-select & contextual orders
+            ├── hud.rs                 # Resource bar, minimap, inspector, diplomacy & menus
+            ├── showcase.rs            # Optional env-triggered showcase screenshot capture
+            ├── sound.rs               # Soundscape & Old Forge Radio mixer
+            ├── npc_mind.rs            # Optional local Mini-LLM NPC freewill client
+            ├── autosave.rs            # Rotating background autosaves
+            └── updater.rs             # In-place GitHub Release AppImage & pack updater
 ```
 
 ## License & Assets
 
 - Code & framework released under the [MIT License](LICENSE).
-- Bundled 3D medieval buildings, props, trees, and rocks in `assets/kaykit/` are from **KayKit: Medieval Hexagon Pack (1.0)** by Kay Lousberg, licensed under **CC0 1.0 Universal (Public Domain)**.
+- Bundled 3D nature & prop decoration assets in `assets/kaykit/` are from **KayKit: Medieval Hexagon Pack (1.0)** by Kay Lousberg, licensed under **CC0 1.0 Universal (Public Domain)**.
+- Bundled CC0 folk/medieval music tracks in `assets/sounds/` are credited in [assets/sounds/CREDITS.txt](assets/sounds/CREDITS.txt).

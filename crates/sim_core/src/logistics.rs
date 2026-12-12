@@ -404,7 +404,7 @@ pub fn find_water_path(
     let mut iterations = 0usize;
     while let Some(Node { x, y, .. }) = heap.pop() {
         iterations += 1;
-        if iterations > 24000 {
+        if iterations > 65000 {
             break;
         }
         if (x, y) == goal {

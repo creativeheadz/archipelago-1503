@@ -60,6 +60,9 @@ pub fn init_asset_bank(
         cylinder: meshes.add(Cylinder::new(0.5, 1.0)),
         cone: meshes.add(Cone::new(0.5, 1.0)),
         sphere: meshes.add(Sphere::new(0.5)),
+        dome: meshes.add(build_dome_mesh()),
+        gable_roof: meshes.add(build_gable_roof_mesh()),
+        hip_roof: meshes.add(build_hip_roof_mesh()),
         plane: meshes.add(Plane3d::default().mesh().size(1.0, 1.0)),
         quad: meshes.add(Rectangle::new(1.0, 1.0)),
         mountain_meshes: vec![
@@ -205,7 +208,7 @@ pub fn init_asset_bank(
     for ci in 0..14 {
         let cx = ((ci * 29 + 7) as f32) % (w.max(72.0) + 18.0) - 8.0;
         let cz = ((ci * 37 + 11) as f32) % (h.max(56.0) + 12.0) - 6.0;
-        let cy = 15.5 + (ci % 4) as f32 * 1.45;
+        let cy = 28.5 + (ci % 4) as f32 * 1.85;
         let cloud_scale = 1.05 + (ci % 3) as f32 * 0.38;
         let yaw = (ci as f32 * 1.13).sin() * 0.45;
         commands
@@ -1122,5 +1125,201 @@ fn build_craggy_mountain_mesh(variant: u32, snowy: bool) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
+    mesh
+}
+
+fn push_face_tri(
+    positions: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    uvs: &mut Vec<[f32; 2]>,
+    indices: &mut Vec<u32>,
+    a: ([f32; 3], [f32; 2]),
+    b: ([f32; 3], [f32; 2]),
+    c: ([f32; 3], [f32; 2]),
+) {
+    let va = Vec3::from_array(a.0);
+    let vb = Vec3::from_array(b.0);
+    let vc = Vec3::from_array(c.0);
+    let n = (vb - va).cross(vc - va).normalize_or(Vec3::Y);
+    let base = positions.len() as u32;
+    positions.extend_from_slice(&[a.0, b.0, c.0]);
+    normals.extend_from_slice(&[[n.x, n.y, n.z]; 3]);
+    uvs.extend_from_slice(&[a.1, b.1, c.1]);
+    indices.extend_from_slice(&[base, base + 1, base + 2]);
+}
+
+fn build_gable_roof_mesh() -> Mesh {
+    let mut pos = Vec::new();
+    let mut nrm = Vec::new();
+    let mut uvs = Vec::new();
+    let mut idx = Vec::new();
+
+    // Left slope
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([-0.5, 0.0, 0.5], [1.0, 1.0]),
+        ([0.0, 1.0, 0.5], [1.0, 0.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([0.0, 1.0, 0.5], [1.0, 0.0]),
+        ([0.0, 1.0, -0.5], [0.0, 0.0]),
+    );
+    // Right slope
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([0.5, 0.0, 0.5], [0.0, 1.0]),
+        ([0.5, 0.0, -0.5], [1.0, 1.0]),
+        ([0.0, 1.0, -0.5], [1.0, 0.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([0.5, 0.0, 0.5], [0.0, 1.0]),
+        ([0.0, 1.0, -0.5], [1.0, 0.0]),
+        ([0.0, 1.0, 0.5], [0.0, 0.0]),
+    );
+    // Front & back gable caps
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, 0.5], [0.0, 1.0]),
+        ([0.5, 0.0, 0.5], [1.0, 1.0]),
+        ([0.0, 1.0, 0.5], [0.5, 0.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([-0.5, 0.0, -0.5], [1.0, 1.0]),
+        ([0.0, 1.0, -0.5], [0.5, 0.0]),
+    );
+    // Bottom cap
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, 0.5], [0.0, 0.0]),
+        ([-0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([0.5, 0.0, -0.5], [1.0, 1.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, 0.5], [0.0, 0.0]),
+        ([0.5, 0.0, -0.5], [1.0, 1.0]),
+        ([0.5, 0.0, 0.5], [1.0, 0.0]),
+    );
+
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nrm);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_indices(Indices::U32(idx));
+    mesh
+}
+
+fn build_hip_roof_mesh() -> Mesh {
+    let mut pos = Vec::new();
+    let mut nrm = Vec::new();
+    let mut uvs = Vec::new();
+    let mut idx = Vec::new();
+    let r = 0.24_f32;
+
+    // Left trapezoid slope
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([-0.5, 0.0, 0.5], [1.0, 1.0]),
+        ([0.0, 1.0, r], [0.74, 0.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([0.0, 1.0, r], [0.74, 0.0]),
+        ([0.0, 1.0, -r], [0.26, 0.0]),
+    );
+    // Right trapezoid slope
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([0.5, 0.0, 0.5], [0.0, 1.0]),
+        ([0.5, 0.0, -0.5], [1.0, 1.0]),
+        ([0.0, 1.0, -r], [0.74, 0.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([0.5, 0.0, 0.5], [0.0, 1.0]),
+        ([0.0, 1.0, -r], [0.74, 0.0]),
+        ([0.0, 1.0, r], [0.26, 0.0]),
+    );
+    // Front & back hip triangles
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, 0.5], [0.0, 1.0]),
+        ([0.5, 0.0, 0.5], [1.0, 1.0]),
+        ([0.0, 1.0, r], [0.5, 0.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([-0.5, 0.0, -0.5], [1.0, 1.0]),
+        ([0.0, 1.0, -r], [0.5, 0.0]),
+    );
+    // Bottom cap
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, 0.5], [0.0, 0.0]),
+        ([-0.5, 0.0, -0.5], [0.0, 1.0]),
+        ([0.5, 0.0, -0.5], [1.0, 1.0]),
+    );
+    push_face_tri(
+        &mut pos, &mut nrm, &mut uvs, &mut idx,
+        ([-0.5, 0.0, 0.5], [0.0, 0.0]),
+        ([0.5, 0.0, -0.5], [1.0, 1.0]),
+        ([0.5, 0.0, 0.5], [1.0, 0.0]),
+    );
+
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nrm);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_indices(Indices::U32(idx));
+    mesh
+}
+
+fn build_dome_mesh() -> Mesh {
+    const RINGS: usize = 8;
+    const SECTORS: usize = 16;
+    let mut pos = Vec::new();
+    let mut nrm = Vec::new();
+    let mut uvs = Vec::new();
+    let mut idx = Vec::new();
+
+    for r in 0..=RINGS {
+        let phi = (r as f32 / RINGS as f32) * std::f32::consts::FRAC_PI_2;
+        let y = phi.sin() * 0.5;
+        let rad = phi.cos() * 0.5;
+        for s in 0..=SECTORS {
+            let theta = (s as f32 / SECTORS as f32) * std::f32::consts::TAU;
+            let x = rad * theta.cos();
+            let z = rad * theta.sin();
+            let n = Vec3::new(x, y, z).normalize_or(Vec3::Y);
+            pos.push([x, y, z]);
+            nrm.push([n.x, n.y, n.z]);
+            uvs.push([s as f32 / SECTORS as f32, 1.0 - r as f32 / RINGS as f32]);
+        }
+    }
+    let stride = (SECTORS + 1) as u32;
+    for r in 0..RINGS as u32 {
+        for s in 0..SECTORS as u32 {
+            let a = r * stride + s;
+            let b = a + 1;
+            let c = (r + 1) * stride + s;
+            let d = c + 1;
+            idx.extend_from_slice(&[a, c, b, b, c, d]);
+        }
+    }
+
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nrm);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_indices(Indices::U32(idx));
     mesh
 }

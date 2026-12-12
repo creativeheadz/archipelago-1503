@@ -1,3 +1,7 @@
+use crate::building_art::{
+    MatKind, building_smoke_offset, get_or_make_pbr_mat, spawn_building_visual,
+};
+pub use crate::building_art::building_warning_height;
 use crate::sound::{SoundEffect, SoundSystem};
 use crate::state::{AssetBank, GameSim, ProjectileFx, ToolMode, UiState};
 use crate::textures::ProceduralTextures;
@@ -5,19 +9,10 @@ use crate::world_render::tile_surface_y;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use sim_core::{
-    ActorKind, ActorTask, BuildingDef, BuildingEntity, ConnectivityWarning, HairStyle, HatStyle,
+    ActorKind, ActorTask, ConnectivityWarning, HairStyle, HatStyle,
     NpcAccessory, NpcAppearance, PlacementResult, TerrainKind, UnitFaction, UnitOrder,
 };
 use std::collections::{HashMap, HashSet};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum MatKind {
-    Fachwerk,
-    Timber,
-    Shingle,
-    Stone,
-    Plain,
-}
 
 #[derive(Component)]
 pub struct CharacterRig {
@@ -56,6 +51,11 @@ pub struct SmokePuff {
 pub struct WarningSignBadge {
     pub base_pos: Vec3,
     pub phase: f32,
+}
+
+#[derive(Component)]
+pub struct RotorSpin {
+    pub speed: f32,
 }
 
 #[derive(Resource, Default)]
@@ -111,7 +111,7 @@ impl EntityVisualMap {
         if !self.smoke_light_mats.is_empty() {
             return;
         }
-        for alpha in [0.42_f32, 0.28, 0.16, 0.06] {
+        for alpha in [0.24_f32, 0.15, 0.08, 0.03] {
             self.smoke_light_mats.push(materials.add(StandardMaterial {
                 base_color: Color::srgba(0.90, 0.91, 0.94, alpha),
                 alpha_mode: AlphaMode::Blend,
@@ -128,102 +128,6 @@ impl EntityVisualMap {
             }));
         }
     }
-}
-
-fn get_or_make_pbr_mat(
-    cache: &mut HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
-    materials: &mut Assets<StandardMaterial>,
-    tex: &ProceduralTextures,
-    kind: MatKind,
-    rgb: [f32; 3],
-) -> Handle<StandardMaterial> {
-    let key = (
-        kind,
-        [
-            (rgb[0].clamp(0.0, 1.0) * 255.0) as u8,
-            (rgb[1].clamp(0.0, 1.0) * 255.0) as u8,
-            (rgb[2].clamp(0.0, 1.0) * 255.0) as u8,
-        ],
-    );
-    cache
-        .entry(key)
-        .or_insert_with(|| {
-            let color = Color::srgb(rgb[0], rgb[1], rgb[2]);
-            match kind {
-                MatKind::Fachwerk => materials.add(StandardMaterial {
-                    base_color: color,
-                    base_color_texture: Some(tex.fachwerk_albedo.clone()),
-                    normal_map_texture: Some(tex.fachwerk_normal.clone()),
-                    perceptual_roughness: 0.80,
-                    ..default()
-                }),
-                MatKind::Timber => materials.add(StandardMaterial {
-                    base_color: color,
-                    base_color_texture: Some(tex.timber_albedo.clone()),
-                    normal_map_texture: Some(tex.timber_normal.clone()),
-                    perceptual_roughness: 0.84,
-                    ..default()
-                }),
-                MatKind::Shingle => materials.add(StandardMaterial {
-                    base_color: color,
-                    base_color_texture: Some(tex.shingle_albedo.clone()),
-                    normal_map_texture: Some(tex.shingle_normal.clone()),
-                    perceptual_roughness: 0.72,
-                    ..default()
-                }),
-                MatKind::Stone => materials.add(StandardMaterial {
-                    base_color: color,
-                    base_color_texture: Some(tex.stone_albedo.clone()),
-                    normal_map_texture: Some(tex.stone_normal.clone()),
-                    perceptual_roughness: 0.78,
-                    ..default()
-                }),
-                MatKind::Plain => materials.add(StandardMaterial {
-                    base_color: color,
-                    perceptual_roughness: 0.65,
-                    ..default()
-                }),
-            }
-        })
-        .clone()
-}
-
-fn spawn_gabled_roof(
-    p: &mut ChildSpawnerCommands,
-    cube: &Handle<Mesh>,
-    roof_mat: &Handle<StandardMaterial>,
-    trim_mat: &Handle<StandardMaterial>,
-    cx: f32,
-    y_eaves: f32,
-    cz: f32,
-    span_w: f32,
-    span_d: f32,
-    pitch_rad: f32,
-) {
-    let half_w = span_w * 0.54;
-    let slope_len = half_w / pitch_rad.cos();
-    let rise = half_w * pitch_rad.tan() * 0.5;
-
-    p.spawn((
-        Mesh3d(cube.clone()),
-        MeshMaterial3d(roof_mat.clone()),
-        Transform::from_xyz(cx - half_w * 0.48, y_eaves + rise, cz)
-            .with_rotation(Quat::from_rotation_z(pitch_rad))
-            .with_scale(Vec3::new(slope_len, 0.09, span_d * 1.06)),
-    ));
-    p.spawn((
-        Mesh3d(cube.clone()),
-        MeshMaterial3d(roof_mat.clone()),
-        Transform::from_xyz(cx + half_w * 0.48, y_eaves + rise, cz)
-            .with_rotation(Quat::from_rotation_z(-pitch_rad))
-            .with_scale(Vec3::new(slope_len, 0.09, span_d * 1.06)),
-    ));
-    p.spawn((
-        Mesh3d(cube.clone()),
-        MeshMaterial3d(trim_mat.clone()),
-        Transform::from_xyz(cx, y_eaves + rise * 2.0, cz)
-            .with_scale(Vec3::new(0.11, 0.11, span_d * 1.08)),
-    ));
 }
 
 fn fallback_appearance(color: [f32; 3], is_combat: bool, has_shield: bool) -> NpcAppearance {
@@ -800,26 +704,6 @@ fn spawn_articulated_person(
     root
 }
 
-/// Height above ground surface where a floating warning decorator clears a building's roof peak.
-pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
-    if b.def_id == "pioneer_house" {
-        return match b.house.as_ref().map(|h| h.tier_id.as_str()) {
-            Some("merchants") => 3.20,
-            Some("citizens") | Some("settlers") => 3.10,
-            _ => 2.55,
-        };
-    }
-    match def.archetype.as_str() {
-        "academy" => 3.60,
-        "farm" => 3.25,
-        "chapel" => 3.05,
-        "tavern" => 2.85,
-        "forge" | "barracks" | "warehouse" | "marketplace" => 2.55,
-        "stall" => 1.75,
-        _ => 2.40,
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn sync_entities_and_fx(
     mut commands: Commands,
@@ -831,7 +715,10 @@ pub fn sync_entities_and_fx(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut vis_map: ResMut<EntityVisualMap>,
     cam_q: Query<&GlobalTransform, With<Camera3d>>,
-    mut transforms: Query<&mut Transform, (Without<SmokePuff>, Without<WarningSignBadge>)>,
+    mut transforms: Query<
+        &mut Transform,
+        (Without<SmokePuff>, Without<WarningSignBadge>, Without<RotorSpin>),
+    >,
     mut char_rigs: Query<(Entity, &mut CharacterRig)>,
     mut veh_rigs: Query<(Entity, &mut VehicleRig)>,
     mut smoke_q: Query<
@@ -860,6 +747,10 @@ pub fn sync_entities_and_fx(
     }
 
     for b in &game.sim.buildings {
+        let t_check = game.sim.map.get(b.tile_x, b.tile_y);
+        if b.owner_culture_id.is_some() && !t_check.explored {
+            continue;
+        }
         let tier_tag = b
             .house
             .as_ref()
@@ -883,28 +774,10 @@ pub fn sync_entities_and_fx(
                 continue;
             };
 
-            let tier_model = if b.def_id == "pioneer_house" {
-                match b.house.as_ref().map(|h| h.tier_id.as_str()) {
-                    Some("settlers") => Some("kaykit/buildings/red/building_home_B_red.gltf#Scene0".to_string()),
-                    Some("citizens") => Some("kaykit/buildings/blue/building_home_B_blue.gltf#Scene0".to_string()),
-                    Some("merchants") => Some("kaykit/buildings/blue/building_castle_blue.gltf#Scene0".to_string()),
-                    _ => def.model.clone(),
-                }
-            } else {
-                def.model.clone()
-            };
-
-            if let Some(model_path) = tier_model {
+            if let Some(model_path) = def.model.as_ref() {
                 let off = def.model_offset;
                 let rot = Quat::from_rotation_y(def.model_yaw_deg.to_radians());
-                let scale_val = if b.def_id == "pioneer_house"
-                    && b.house.as_ref().map_or(false, |h| h.tier_id == "merchants")
-                {
-                    0.95
-                } else {
-                    def.model_scale.max(0.01)
-                };
-                let scale = Vec3::splat(scale_val);
+                let scale = Vec3::splat(def.model_scale.max(0.01));
                 let ent = commands
                     .spawn((Transform::from_xyz(cx, cy, cz), Visibility::default()))
                     .with_children(|p| {
@@ -912,7 +785,7 @@ pub fn sync_entities_and_fx(
                             Transform::from_xyz(off[0], off[1], off[2])
                                 .with_rotation(rot)
                                 .with_scale(scale),
-                            WorldAssetRoot(asset_server.load(model_path)),
+                            WorldAssetRoot(asset_server.load(model_path.clone())),
                         ));
                     })
                     .id();
@@ -920,394 +793,26 @@ pub fn sync_entities_and_fx(
                 continue;
             }
 
-            let w = b.width as f32 * 0.88;
-            let d = b.height as f32 * 0.88;
-
-            let (wall_col, roof_col) = if let Some(house) = &b.house {
-                if let Some(tier) = game.sim.registry.tiers.get(&house.tier_id) {
-                    (tier.wall_color, tier.roof_color)
-                } else {
-                    (def.color, [0.58, 0.32, 0.22])
-                }
-            } else {
-                (def.color, [
-                    (def.color[0] * 0.75).max(0.18),
-                    (def.color[1] * 0.52).max(0.14),
-                    (def.color[2] * 0.44).max(0.14),
-                ])
-            };
-
-            let tier_order = b
-                .house
-                .as_ref()
-                .map(|h| game.sim.registry.tier_rank(&h.tier_id))
-                .unwrap_or(1);
-
-            let fach_mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Fachwerk,
-                [0.95, 0.92, 0.86],
-            );
-            let timber_mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Timber,
-                wall_col,
-            );
-            let stone_mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Stone,
-                [0.82, 0.80, 0.76],
-            );
-            let roof_mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Shingle,
-                roof_col,
-            );
-            let trim_mat = get_or_make_pbr_mat(
-                &mut vis_map.mat_cache,
-                &mut materials,
-                &tex,
-                MatKind::Timber,
-                [0.36, 0.24, 0.15],
-            );
-            let glow_mat = materials.add(StandardMaterial {
-                base_color: Color::srgb(1.0, 0.45, 0.12),
-                emissive: LinearRgba::new(2.4, 0.65, 0.1, 1.0),
-                ..default()
+            let faction_tint = b.owner_culture_id.and_then(|cid| {
+                game.sim
+                    .cultures
+                    .iter()
+                    .find(|c| c.id == cid)
+                    .map(|c| c.color)
             });
-
-            let ent = commands
-                .spawn((Transform::from_xyz(cx, cy, cz), Visibility::default()))
-                .with_children(|p| {
-                    p.spawn((
-                        Mesh3d(bank.cube.clone()),
-                        MeshMaterial3d(stone_mat.clone()),
-                        Transform::from_xyz(0.0, 0.08, 0.0)
-                            .with_scale(Vec3::new(w, 0.16, d)),
-                    ));
-
-                    match def.archetype.as_str() {
-                        "warehouse" | "harbor" => {
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(timber_mat.clone()),
-                                Transform::from_xyz(0.0, 0.18, 0.0)
-                                    .with_scale(Vec3::new(w * 0.96, 0.10, d * 0.96)),
-                            ));
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(fach_mat.clone()),
-                                Transform::from_xyz(-w * 0.14, 0.60, 0.0)
-                                    .with_scale(Vec3::new(w * 0.56, 0.78, d * 0.78)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                -w * 0.14,
-                                0.99,
-                                0.0,
-                                w * 0.58,
-                                d * 0.80,
-                                0.55,
-                            );
-                            p.spawn((
-                                Mesh3d(bank.cylinder.clone()),
-                                MeshMaterial3d(trim_mat.clone()),
-                                Transform::from_xyz(w * 0.30, 0.78, d * 0.16)
-                                    .with_scale(Vec3::new(0.16, 1.30, 0.16)),
-                            ));
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(trim_mat.clone()),
-                                Transform::from_xyz(w * 0.42, 1.32, d * 0.16)
-                                    .with_rotation(Quat::from_rotation_z(-0.35))
-                                    .with_scale(Vec3::new(0.75, 0.10, 0.10)),
-                            ));
-                        }
-                        "marketplace" => {
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(fach_mat.clone()),
-                                Transform::from_xyz(0.0, 0.54, -d * 0.24)
-                                    .with_scale(Vec3::new(w * 0.76, 0.78, d * 0.36)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                0.0,
-                                0.93,
-                                -d * 0.24,
-                                w * 0.78,
-                                d * 0.38,
-                                0.52,
-                            );
-                            let stall_cols = [
-                                [0.85, 0.28, 0.22],
-                                [0.22, 0.55, 0.78],
-                                [0.88, 0.68, 0.22],
-                            ];
-                            for (si, sc) in stall_cols.iter().enumerate() {
-                                let sx = (si as f32 - 1.0) * (w * 0.30);
-                                let sm = get_or_make_pbr_mat(
-                                    &mut vis_map.mat_cache,
-                                    &mut materials,
-                                    &tex,
-                                    MatKind::Shingle,
-                                    *sc,
-                                );
-                                p.spawn((
-                                    Mesh3d(bank.cube.clone()),
-                                    MeshMaterial3d(trim_mat.clone()),
-                                    Transform::from_xyz(sx, 0.28, d * 0.22)
-                                        .with_scale(Vec3::new(0.55, 0.26, 0.48)),
-                                ));
-                                p.spawn((
-                                    Mesh3d(bank.cube.clone()),
-                                    MeshMaterial3d(sm),
-                                    Transform::from_xyz(sx, 0.55, d * 0.22)
-                                        .with_rotation(Quat::from_rotation_x(0.22))
-                                        .with_scale(Vec3::new(0.64, 0.08, 0.58)),
-                                ));
-                            }
-                        }
-                        "house" => {
-                            let h_scale = 0.50 + tier_order as f32 * 0.24;
-                            let wall_m = if tier_order >= 2 {
-                                fach_mat.clone()
-                            } else {
-                                timber_mat.clone()
-                            };
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(wall_m),
-                                Transform::from_xyz(0.0, 0.16 + h_scale * 0.5, 0.0)
-                                    .with_scale(Vec3::new(w * 0.76, h_scale, d * 0.76)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                0.0,
-                                0.16 + h_scale,
-                                0.0,
-                                w * 0.80,
-                                d * 0.78,
-                                0.62,
-                            );
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(stone_mat.clone()),
-                                Transform::from_xyz(w * 0.20, 0.24 + h_scale + 0.30, -d * 0.16)
-                                    .with_scale(Vec3::new(0.18, 0.55, 0.18)),
-                            ));
-                        }
-                        "chapel" | "academy" => {
-                            let is_acad = def.archetype == "academy";
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(stone_mat.clone()),
-                                Transform::from_xyz(0.0, 0.64, 0.0)
-                                    .with_scale(Vec3::new(w * 0.76, 0.96, d * 0.78)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                0.0,
-                                1.12,
-                                0.0,
-                                w * 0.78,
-                                d * 0.80,
-                                0.58,
-                            );
-                            if is_acad {
-                                p.spawn((
-                                    Mesh3d(bank.cylinder.clone()),
-                                    MeshMaterial3d(stone_mat.clone()),
-                                    Transform::from_xyz(0.0, 1.38, 0.0)
-                                        .with_scale(Vec3::new(0.95, 0.55, 0.95)),
-                                ));
-                                p.spawn((
-                                    Mesh3d(bank.sphere.clone()),
-                                    MeshMaterial3d(roof_mat.clone()),
-                                    Transform::from_xyz(0.0, 1.72, 0.0)
-                                        .with_scale(Vec3::new(0.92, 0.75, 0.92)),
-                                ));
-                            } else {
-                                p.spawn((
-                                    Mesh3d(bank.cube.clone()),
-                                    MeshMaterial3d(stone_mat.clone()),
-                                    Transform::from_xyz(0.0, 1.35, -d * 0.24)
-                                        .with_scale(Vec3::new(0.55, 1.25, 0.55)),
-                                ));
-                                p.spawn((
-                                    Mesh3d(bank.cone.clone()),
-                                    MeshMaterial3d(roof_mat.clone()),
-                                    Transform::from_xyz(0.0, 2.30, -d * 0.24)
-                                        .with_scale(Vec3::new(0.68, 0.90, 0.68)),
-                                ));
-                            }
-                        }
-                        "tower" => {
-                            p.spawn((
-                                Mesh3d(bank.cylinder.clone()),
-                                MeshMaterial3d(stone_mat.clone()),
-                                Transform::from_xyz(0.0, 0.98, 0.0)
-                                    .with_scale(Vec3::new(0.66, 1.80, 0.66)),
-                            ));
-                            p.spawn((
-                                Mesh3d(bank.cylinder.clone()),
-                                MeshMaterial3d(timber_mat.clone()),
-                                Transform::from_xyz(0.0, 1.88, 0.0)
-                                    .with_scale(Vec3::new(0.82, 0.26, 0.82)),
-                            ));
-                            p.spawn((
-                                Mesh3d(bank.cone.clone()),
-                                MeshMaterial3d(roof_mat.clone()),
-                                Transform::from_xyz(0.0, 2.24, 0.0)
-                                    .with_scale(Vec3::new(0.90, 0.56, 0.90)),
-                            ));
-                        }
-                        "forge" | "kiln" | "mine" => {
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(stone_mat.clone()),
-                                Transform::from_xyz(-w * 0.12, 0.50, 0.0)
-                                    .with_scale(Vec3::new(w * 0.68, 0.72, d * 0.74)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                -w * 0.12,
-                                0.86,
-                                0.0,
-                                w * 0.70,
-                                d * 0.76,
-                                0.52,
-                            );
-                            p.spawn((
-                                Mesh3d(bank.cylinder.clone()),
-                                MeshMaterial3d(stone_mat.clone()),
-                                Transform::from_xyz(w * 0.28, 0.95, -d * 0.16)
-                                    .with_scale(Vec3::new(0.30, 1.65, 0.30)),
-                            ));
-                            p.spawn((
-                                Mesh3d(bank.sphere.clone()),
-                                MeshMaterial3d(glow_mat),
-                                Transform::from_xyz(w * 0.22, 0.32, d * 0.20)
-                                    .with_scale(Vec3::splat(0.24)),
-                            ));
-                        }
-                        "stall" => {
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(trim_mat.clone()),
-                                Transform::from_xyz(0.0, 0.30, 0.0)
-                                    .with_scale(Vec3::new(0.68, 0.36, 0.62)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                0.0,
-                                0.64,
-                                0.0,
-                                0.84,
-                                0.78,
-                                0.45,
-                            );
-                        }
-                        "farm" => {
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(fach_mat.clone()),
-                                Transform::from_xyz(-w * 0.26, 0.46, 0.0)
-                                    .with_scale(Vec3::new(w * 0.38, 0.62, d * 0.68)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                -w * 0.26,
-                                0.77,
-                                0.0,
-                                w * 0.42,
-                                d * 0.72,
-                                0.58,
-                            );
-                            let crop_mat = get_or_make_pbr_mat(
-                                &mut vis_map.mat_cache,
-                                &mut materials,
-                                &tex,
-                                MatKind::Plain,
-                                wall_col,
-                            );
-                            for row in 0..3 {
-                                let rz = (row as f32 - 1.0) * (d * 0.24);
-                                p.spawn((
-                                    Mesh3d(bank.cube.clone()),
-                                    MeshMaterial3d(crop_mat.clone()),
-                                    Transform::from_xyz(w * 0.22, 0.20, rz)
-                                        .with_scale(Vec3::new(w * 0.42, 0.14, d * 0.16)),
-                                ));
-                            }
-                        }
-                        _ => {
-                            let wall_m = if matches!(def.archetype.as_str(), "cabin" | "dock_hut") {
-                                timber_mat.clone()
-                            } else {
-                                fach_mat.clone()
-                            };
-                            p.spawn((
-                                Mesh3d(bank.cube.clone()),
-                                MeshMaterial3d(wall_m),
-                                Transform::from_xyz(0.0, 0.48, 0.0)
-                                    .with_scale(Vec3::new(w * 0.78, 0.68, d * 0.76)),
-                            ));
-                            spawn_gabled_roof(
-                                p,
-                                &bank.cube,
-                                &roof_mat,
-                                &trim_mat,
-                                0.0,
-                                0.82,
-                                0.0,
-                                w * 0.82,
-                                d * 0.78,
-                                0.58,
-                            );
-                            if def.archetype == "workshop" {
-                                // Neat stone workshop chimney aligned with our smoke emitter
-                                p.spawn((
-                                    Mesh3d(bank.cylinder.clone()),
-                                    MeshMaterial3d(stone_mat.clone()),
-                                    Transform::from_xyz(w * 0.24, 0.92, -d * 0.18)
-                                        .with_scale(Vec3::new(0.22, 1.15, 0.22)),
-                                ));
-                            }
-                        }
-                    }
-                })
-                .id();
-
+            let ent = spawn_building_visual(
+                &mut commands,
+                &bank,
+                &mut vis_map.mat_cache,
+                &mut materials,
+                &tex,
+                b,
+                def,
+                cx,
+                cy,
+                cz,
+                faction_tint,
+            );
             vis_map.buildings.insert(b.id, (ent, tier_tag));
         }
     }
@@ -1434,52 +939,13 @@ pub fn sync_entities_and_fx(
             let t = game.sim.map.get(b.tile_x, b.tile_y);
             let ground_y = tile_surface_y(t.terrain, t.elevation);
 
-            // Resolve exact local-space chimney offset (from TOML override, measured GLTF flue, or procedural cylinder)
-            let local_off: Option<Vec3> = if let Some(ov) = def.smoke_offset {
-                Some(Vec3::new(ov[0], ov[1], ov[2]))
+            // Resolve exact local-space chimney offset (custom .glb or bespoke building_art offset)
+            let local_off: Option<Vec3> = if def.model.is_some() {
+                def.smoke_offset
+                    .map(|ov| Vec3::new(ov[0], ov[1], ov[2]))
+                    .or_else(|| Some(Vec3::new(0.0, 1.35, -0.15) * def.model_scale.max(0.01)))
             } else {
-                let tier_model = if b.def_id == "pioneer_house" {
-                    match b.house.as_ref().map(|h| h.tier_id.as_str()) {
-                        Some("settlers") => Some("building_home_B_red"),
-                        Some("citizens") => Some("building_home_B_blue"),
-                        Some("merchants") => Some("building_castle_blue"),
-                        _ => def.model.as_deref(),
-                    }
-                } else {
-                    def.model.as_deref()
-                };
-
-                if let Some(m) = tier_model {
-                    let s = def.model_scale.max(0.01);
-                    let base = if m.contains("building_home_A") {
-                        Some(Vec3::new(0.00, 0.95, -0.35) * s)
-                    } else if m.contains("building_home_B") {
-                        Some(Vec3::new(0.14, 1.30, -0.42) * s)
-                    } else if m.contains("building_blacksmith") {
-                        Some(Vec3::new(0.22, 1.00, -0.14) * s)
-                    } else if m.contains("building_tavern") {
-                        Some(Vec3::new(-0.14, 1.41, -0.29) * s)
-                    } else if m.contains("building_castle") {
-                        // Stone castles/keeps have turrets, not cottage chimneys
-                        None
-                    } else {
-                        Some(Vec3::new(0.0, 1.35, -0.15) * s)
-                    };
-                    base.map(|v| {
-                        let mo = def.model_offset;
-                        v + Vec3::new(mo[0], mo[1], mo[2])
-                    })
-                } else {
-                    let bw = b.width as f32 * 0.88;
-                    let bd = b.height as f32 * 0.88;
-                    if matches!(def.archetype.as_str(), "forge" | "kiln") {
-                        Some(Vec3::new(bw * 0.28, 1.80, -bd * 0.16))
-                    } else if def.archetype == "workshop" {
-                        Some(Vec3::new(bw * 0.24, 1.52, -bd * 0.18))
-                    } else {
-                        Some(Vec3::new(bw * 0.18, 1.45, -bd * 0.14))
-                    }
-                }
+                building_smoke_offset(b, def)
             };
 
             let Some(local_v) = local_off else {
@@ -1896,6 +1362,20 @@ pub fn sync_entities_and_fx(
                     MatKind::Timber,
                     u.color,
                 );
+                let deck_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Timber,
+                    [0.72, 0.56, 0.36],
+                );
+                let dark_trim = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Timber,
+                    [0.36, 0.24, 0.14],
+                );
                 let sail_mat = if let Some(ref emblem) = tex.sail_emblem {
                     materials.add(StandardMaterial {
                         base_color: Color::WHITE,
@@ -1912,6 +1392,20 @@ pub fn sync_entities_and_fx(
                         [0.96, 0.94, 0.86],
                     )
                 };
+                let net_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Glass,
+                    [0.36, 0.72, 0.82],
+                );
+                let brass_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Copper,
+                    [0.88, 0.70, 0.26],
+                );
                 commands
                     .spawn((
                         Transform::from_xyz(u.x, y, u.y),
@@ -1924,23 +1418,209 @@ pub fn sync_entities_and_fx(
                         },
                     ))
                     .with_children(|p| {
+                        match u.profession_id.as_str() {
+                            "fishing_boat" => {
+                                // Compact agile coastal cutter with fishing net & catch basket
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(hull_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.12, 0.0).with_scale(Vec3::new(0.42, 0.20, 0.86)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cone.clone()),
+                                    MeshMaterial3d(hull_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.14, 0.50)
+                                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                        .with_scale(Vec3::new(0.42, 0.28, 0.20)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(dark_trim.clone()),
+                                    Transform::from_xyz(0.0, 0.54, 0.04).with_scale(Vec3::new(0.06, 0.82, 0.06)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(sail_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.58, -0.02)
+                                        .with_rotation(Quat::from_rotation_y(0.28))
+                                        .with_scale(Vec3::new(0.05, 0.54, 0.56)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(net_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.24, -0.24).with_scale(Vec3::new(0.28, 0.14, 0.26)),
+                                ));
+                            }
+                            "troop_transport" => {
+                                // Twin-masted Caravel War/Troop Transport with gunwale shields & raised castles
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(hull_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.16, 0.0).with_scale(Vec3::new(0.72, 0.28, 1.44)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cone.clone()),
+                                    MeshMaterial3d(hull_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.18, 0.84)
+                                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                        .with_scale(Vec3::new(0.70, 0.38, 0.28)),
+                                ));
+                                // Stern & forecastle decks
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(deck_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.34, -0.46).with_scale(Vec3::new(0.68, 0.18, 0.44)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(deck_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.31, 0.48).with_scale(Vec3::new(0.60, 0.12, 0.32)),
+                                ));
+                                // Twin masts + sails
+                                for (mz, mh, sw, sh) in [(0.16_f32, 1.24_f32, 0.86_f32, 0.66_f32), (-0.34, 0.96, 0.64, 0.48)] {
+                                    p.spawn((
+                                        Mesh3d(bank.cylinder.clone()),
+                                        MeshMaterial3d(dark_trim.clone()),
+                                        Transform::from_xyz(0.0, 0.24 + mh * 0.5, mz).with_scale(Vec3::new(0.08, mh, 0.08)),
+                                    ));
+                                    p.spawn((
+                                        Mesh3d(bank.cube.clone()),
+                                        MeshMaterial3d(sail_mat.clone()),
+                                        Transform::from_xyz(0.0, 0.28 + mh * 0.56, mz + 0.05).with_scale(Vec3::new(sw, sh, 0.06)),
+                                    ));
+                                }
+                                // Row of round shields along both gunwales
+                                for side in [-0.37_f32, 0.37] {
+                                    for sz in [-0.20_f32, 0.02, 0.24] {
+                                        p.spawn((
+                                            Mesh3d(bank.cylinder.clone()),
+                                            MeshMaterial3d(brass_mat.clone()),
+                                            Transform::from_xyz(side, 0.30, sz)
+                                                .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                                                .with_scale(Vec3::new(0.16, 0.04, 0.16)),
+                                        ));
+                                    }
+                                }
+                            }
+                            _ => {
+                                // Trade Cog / Goods Transport with prow, stern cabin & stacked cargo crates
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(hull_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.15, 0.0).with_scale(Vec3::new(0.60, 0.26, 1.16)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cone.clone()),
+                                    MeshMaterial3d(hull_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.16, 0.70)
+                                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                        .with_scale(Vec3::new(0.58, 0.34, 0.26)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(deck_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.32, -0.38).with_scale(Vec3::new(0.56, 0.16, 0.36)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(dark_trim),
+                                    Transform::from_xyz(0.0, 0.72, 0.04).with_scale(Vec3::new(0.08, 1.15, 0.08)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(sail_mat),
+                                    Transform::from_xyz(0.0, 0.78, 0.09).with_scale(Vec3::new(0.78, 0.64, 0.06)),
+                                ));
+                                // Cargo crates on foredeck
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(deck_mat),
+                                    Transform::from_xyz(-0.10, 0.34, 0.26).with_scale(Vec3::splat(0.20)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(brass_mat),
+                                    Transform::from_xyz(0.12, 0.32, 0.22).with_scale(Vec3::splat(0.16)),
+                                ));
+                            }
+                        }
+                    })
+                    .id()
+            } else if u.profession_id == "scout_gyro" || u.profession_id == "cargo_airship" {
+                let body_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::TechPanel,
+                    [0.92, 0.95, 0.98],
+                );
+                let accent_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::CyanGlow,
+                    [0.35, 0.88, 1.0],
+                );
+                let glass_mat = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Glass,
+                    [0.42, 0.72, 0.92],
+                );
+                let dark_metal = get_or_make_pbr_mat(
+                    &mut vis_map.mat_cache,
+                    &mut materials,
+                    &tex,
+                    MatKind::Iron,
+                    [0.34, 0.38, 0.44],
+                );
+                let is_heavy = u.profession_id == "cargo_airship";
+                commands
+                    .spawn((
+                        Transform::from_xyz(u.x, y + 2.8, u.y),
+                        Visibility::default(),
+                        VehicleRig {
+                            prev_pos: Vec2::new(u.x, u.y),
+                            yaw: 0.0,
+                            is_ship: true,
+                            seed: u.id as f32,
+                        },
+                    ))
+                    .with_children(|p| {
+                        let hull_s = if is_heavy {
+                            Vec3::new(0.68, 0.38, 1.45)
+                        } else {
+                            Vec3::new(0.42, 0.26, 0.92)
+                        };
                         p.spawn((
-                            Mesh3d(bank.cube.clone()),
-                            MeshMaterial3d(hull_mat.clone()),
-                            Transform::from_xyz(0.0, 0.14, 0.0)
-                                .with_scale(Vec3::new(0.56, 0.24, 1.08)),
+                            Mesh3d(bank.sphere.clone()),
+                            MeshMaterial3d(body_mat.clone()),
+                            Transform::from_xyz(0.0, 0.16, 0.0).with_scale(hull_s),
                         ));
                         p.spawn((
-                            Mesh3d(bank.cylinder.clone()),
-                            MeshMaterial3d(hull_mat),
-                            Transform::from_xyz(0.0, 0.65, 0.0)
-                                .with_scale(Vec3::new(0.08, 1.05, 0.08)),
+                            Mesh3d(bank.sphere.clone()),
+                            MeshMaterial3d(glass_mat),
+                            Transform::from_xyz(0.0, 0.18, hull_s.z * 0.26).with_scale(hull_s * 0.52),
                         ));
+                        // Wing boom + twin spinning rotors
                         p.spawn((
                             Mesh3d(bank.cube.clone()),
-                            MeshMaterial3d(sail_mat),
-                            Transform::from_xyz(0.0, 0.70, 0.05)
-                                .with_scale(Vec3::new(0.70, 0.58, 0.06)),
+                            MeshMaterial3d(dark_metal.clone()),
+                            Transform::from_xyz(0.0, 0.22, 0.0).with_scale(Vec3::new(hull_s.x * 2.2, 0.06, 0.18)),
+                        ));
+                        for rx in [-hull_s.x * 0.98, hull_s.x * 0.98] {
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(dark_metal.clone()),
+                                Transform::from_xyz(rx, 0.32, 0.0).with_scale(Vec3::new(0.68, 0.03, 0.08)),
+                                RotorSpin { speed: 18.0 },
+                            ));
+                        }
+                        p.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(accent_mat),
+                            Transform::from_xyz(0.0, 0.16, -hull_s.z * 0.42).with_scale(Vec3::new(0.18, 0.12, 0.12)),
                         ));
                     })
                     .id()
@@ -1969,7 +1649,12 @@ pub fn sync_entities_and_fx(
         }
 
         if let Some(ent) = vis_map.units.get(&u.id) {
-            let y = if u.is_ship {
+            let is_air = u.profession_id == "scout_gyro" || u.profession_id == "cargo_airship";
+            let y = if is_air {
+                tile_surface_y(tile.terrain, tile.elevation).max(0.0)
+                    + 2.85
+                    + (elapsed * 2.4 + u.id as f32).sin() * 0.12
+            } else if u.is_ship {
                 0.02 + (elapsed * 2.0 + u.id as f32).sin() * 0.03
             } else {
                 tile_surface_y(tile.terrain, tile.elevation) + 0.04
@@ -2376,5 +2061,12 @@ pub fn pump_sim_events(
         if *rem <= 0.0 {
             ui.status_banner = None;
         }
+    }
+}
+
+pub fn spin_rotors(mut rotor_q: Query<(&mut Transform, &RotorSpin)>, time: Res<Time>) {
+    let dt = time.delta_secs();
+    for (mut tf, rot) in &mut rotor_q {
+        tf.rotate_y(rot.speed * dt);
     }
 }

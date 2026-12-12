@@ -12,8 +12,8 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{
-    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, MapSizePreset, NpcProfile,
-    PlacementResult, ResourceCategory, SimCommand, Simulation, TerrainKind, UnitFaction,
+    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, DiplomaticRelation, MapSizePreset,
+    NpcProfile, PlacementResult, ResourceCategory, SimCommand, Simulation, TerrainKind, UnitFaction,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -224,6 +224,8 @@ pub fn draw_hud(
                             ("salt", "Salt"),
                             ("steel", "Steel"),
                             ("manuscripts", "Books"),
+                            ("silicon", "Silicon"),
+                            ("electronics", "Tech"),
                         ];
                         for (id, label) in quick_res {
                             if game.sim.registry.resources.contains_key(id) {
@@ -290,6 +292,24 @@ pub fn draw_hud(
 
                         if ui.button("Techs").clicked() {
                             ui_state.show_tech_panel = !ui_state.show_tech_panel;
+                        }
+                        let disc_count = game.sim.cultures.iter().filter(|c| c.discovered).count();
+                        let dip_lbl = if disc_count > 0 {
+                            format!("Diplomacy ({})", disc_count)
+                        } else {
+                            "Diplomacy".to_string()
+                        };
+                        let dip_col = if disc_count > 0 {
+                            BRASS_BRIGHT
+                        } else {
+                            PARCHMENT_DIM
+                        };
+                        if ui
+                            .button(egui::RichText::new(dip_lbl).color(dip_col))
+                            .on_hover_text("Inspect discovered island cultures, sign Trade Pacts, form Alliances, or trade specialty goods")
+                            .clicked()
+                        {
+                            ui_state.show_diplomacy_panel = !ui_state.show_diplomacy_panel;
                         }
                         let npc_col = if npc_mind.config.enabled {
                             egui::Color32::from_rgb(152, 232, 168)
@@ -453,7 +473,13 @@ pub fn draw_hud(
                 // Dark fog base so unexplored tiles cost zero draw calls on Huge maps
                 mp.rect_filled(rect, 3.0, egui::Color32::from_rgb(10, 14, 20));
 
-                let step: usize = if game.sim.map.width >= 160 { 2 } else { 1 };
+                let step: usize = if game.sim.map.width >= 250 {
+                    3
+                } else if game.sim.map.width >= 160 {
+                    2
+                } else {
+                    1
+                };
                 let cell = (tile_px * step as f32 + 0.35).max(1.4);
                 for y in (0..game.sim.map.height as usize).step_by(step) {
                     for x in (0..game.sim.map.width as usize).step_by(step) {
@@ -461,8 +487,24 @@ pub fn draw_hud(
                         if !t.explored {
                             continue;
                         }
-                        let col = if t.building_id.is_some() {
-                            egui::Color32::from_rgb(235, 195, 95)
+                        let col = if let Some(bid) = t.building_id {
+                            if let Some(c_col) = game
+                                .sim
+                                .buildings
+                                .iter()
+                                .find(|b| b.id == bid)
+                                .and_then(|b| b.owner_culture_id)
+                                .and_then(|cid| game.sim.cultures.iter().find(|c| c.id == cid))
+                                .map(|c| c.color)
+                            {
+                                egui::Color32::from_rgb(
+                                    (c_col[0] * 255.0) as u8,
+                                    (c_col[1] * 255.0) as u8,
+                                    (c_col[2] * 255.0) as u8,
+                                )
+                            } else {
+                                egui::Color32::from_rgb(235, 195, 95)
+                            }
                         } else if t.has_road {
                             egui::Color32::from_rgb(175, 145, 100)
                         } else {
@@ -569,6 +611,30 @@ pub fn draw_hud(
                         if count == 1 {
                             let uid = *ui_state.selected_unit_ids.iter().next().unwrap();
                             if let Some(u) = game.sim.units.iter().find(|u| u.id == uid).cloned() {
+                                if u.transport_capacity > 0 {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Embarked Troops: {}/{}",
+                                            u.embarked_units.len(),
+                                            u.transport_capacity
+                                        ))
+                                        .color(BRASS_BRIGHT),
+                                    );
+                                    for p in &u.embarked_units {
+                                        ui.label(
+                                            egui::RichText::new(format!("  • {}", p.name))
+                                                .small()
+                                                .color(PARCHMENT_DIM),
+                                        );
+                                    }
+                                }
+                                if let Some((ref cargo, amt)) = u.ship_cargo {
+                                    ui.label(
+                                        egui::RichText::new(format!("Cargo Hold: {} {}", amt, cargo))
+                                            .small()
+                                            .color(egui::Color32::from_rgb(138, 214, 248)),
+                                    );
+                                }
                                 if let Some(prof) = &u.profile {
                                     draw_npc_profile_card(ui, &game.sim, &mut npc_mind, true, u.id, prof);
                                 }
@@ -577,7 +643,7 @@ pub fn draw_hud(
                         ui.separator();
                         ui.label(
                             egui::RichText::new(
-                                "Right-click land/water to Move.\nVillagers: Right-click trees/stone/iron to Gather.\nRight-click Raiders to Attack!",
+                                "Right-click land/water to Move (Aircraft fly anywhere!).\nFishing Boats: right-click water to fish.\nTroops: right-click Transport to board; right-click shore to land.",
                             )
                             .small()
                             .color(PARCHMENT_DIM),
@@ -594,7 +660,7 @@ pub fn draw_hud(
                         if let Some(b) = game.sim.buildings.iter().find(|b| b.id == bid).cloned() {
                             if let Some(def) = game.sim.registry.buildings.get(&b.def_id).cloned() {
                                 ui.horizontal(|ui| {
-                                    if let Some(tex) = icons.buildings.get(&def.archetype) {
+                                    if let Some(tex) = icons.building_icon(&def.id, &def.archetype) {
                                         ui.image((tex.id(), egui::vec2(34.0, 34.0)));
                                     }
                                     ui.vertical(|ui| {
@@ -920,7 +986,7 @@ pub fn draw_hud(
                                         ui.set_min_size(egui::vec2(176.0, 62.0));
                                         ui.set_max_size(egui::vec2(184.0, 68.0));
                                         ui.horizontal(|ui| {
-                                            if let Some(tex) = icons.buildings.get(&def.archetype) {
+                                            if let Some(tex) = icons.building_icon(&def.id, &def.archetype) {
                                                 ui.image((tex.id(), egui::vec2(40.0, 40.0)));
                                             }
                                             ui.vertical(|ui| {
@@ -1117,16 +1183,20 @@ pub fn draw_hud(
                         .small()
                         .color(PARCHMENT_DIM),
                     );
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         for preset in [
                             MapSizePreset::Standard,
                             MapSizePreset::Large,
                             MapSizePreset::Huge,
+                            MapSizePreset::Grand,
+                            MapSizePreset::Continental,
                         ] {
                             let short = match preset {
                                 MapSizePreset::Standard => "Standard",
                                 MapSizePreset::Large => "Large",
                                 MapSizePreset::Huge => "Huge",
+                                MapSizePreset::Grand => "Grand",
+                                MapSizePreset::Continental => "Continental",
                             };
                             ui.selectable_value(&mut ui_state.new_map_size, preset, short);
                         }
@@ -1626,6 +1696,9 @@ pub fn draw_hud(
     // 12. SOUNDSCAPE, CUSTOM MUSIC FOLDER & OLD FORGE RADIO MIXER WINDOW
     draw_audio_mixer_window(ctx, &mut ui_state, &mut sound);
 
+    // 13. AUTONOMOUS CULTURES & DIPLOMACY WINDOW
+    draw_diplomacy_window(ctx, &mut game, &mut ui_state, &mut rig, &sound);
+
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
     if !ui_state.pointer_over_ui {
         if ui_state.space_pan_active {
@@ -1977,7 +2050,7 @@ fn draw_resource_guide_window(
                                 .inner_margin(egui::Margin::same(7))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        if let Some(tex) = icons.buildings.get(&bdef.archetype) {
+                                        if let Some(tex) = icons.building_icon(&bdef.id, &bdef.archetype) {
                                             ui.image((tex.id(), egui::vec2(36.0, 36.0)));
                                         }
                                         ui.vertical(|ui| {
@@ -2972,4 +3045,202 @@ fn clear_visual_caches(
     if let Some(ent) = vis_map.ghost.take() {
         commands.entity(ent).despawn();
     }
+}
+
+fn draw_diplomacy_window(
+    ctx: &egui::Context,
+    game: &mut GameSim,
+    ui_state: &mut UiState,
+    rig: &mut CameraRig,
+    sound: &SoundSystem,
+) {
+    if !ui_state.show_diplomacy_panel {
+        return;
+    }
+    let mut open = ui_state.show_diplomacy_panel;
+    egui::Window::new("Archipelago Diplomacy & Rival Cultures")
+        .open(&mut open)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .collapsible(false)
+        .default_width(540.0)
+        .show(ctx, |ui| {
+            let total = game.sim.cultures.len();
+            let discovered: Vec<_> = game
+                .sim
+                .cultures
+                .iter()
+                .filter(|c| c.discovered)
+                .cloned()
+                .collect();
+            ui.label(
+                egui::RichText::new(format!(
+                    "Discovered Cultures: {}/{} — Sail ships or fly craft across distant islands to encounter neighbors!",
+                    discovered.len(),
+                    total
+                ))
+                .small()
+                .color(PARCHMENT_DIM),
+            );
+            ui.separator();
+            if discovered.is_empty() {
+                ui.label(
+                    egui::RichText::new(
+                        "No foreign settlements sighted yet. Dispatch a Trade Ship or Recon Gyrocopter to chart distant islands!",
+                    )
+                    .color(PARCHMENT),
+                );
+                return;
+            }
+
+            egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                for c in discovered {
+                    let rel_col = match c.relation {
+                        DiplomaticRelation::Alliance => egui::Color32::from_rgb(110, 235, 145),
+                        DiplomaticRelation::TradePact => egui::Color32::from_rgb(120, 205, 248),
+                        DiplomaticRelation::Neutral => BRASS_BRIGHT,
+                        DiplomaticRelation::War => egui::Color32::from_rgb(245, 105, 95),
+                    };
+                    let banner_col = egui::Color32::from_rgb(
+                        (c.color[0] * 255.0) as u8,
+                        (c.color[1] * 255.0) as u8,
+                        (c.color[2] * 255.0) as u8,
+                    );
+                    egui::Frame::new()
+                        .fill(OAK_CARD)
+                        .stroke(egui::Stroke::new(1.2, banner_col))
+                        .corner_radius(5.0)
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(&c.name)
+                                        .size(15.0)
+                                        .strong()
+                                        .color(BRASS_BRIGHT),
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("[{}]", c.relation.label()))
+                                        .strong()
+                                        .color(rel_col),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.small_button("Locate Island").clicked() {
+                                        sound.play(SoundEffect::UiClick);
+                                        rig.target_focus.x = c.hub_tile.0 as f32;
+                                        rig.target_focus.z = c.hub_tile.1 as f32;
+                                    }
+                                });
+                            });
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · \"{}\" · Pop {} ({}) · Attitude: {}/100 ({})",
+                                    c.leader_name,
+                                    c.motto,
+                                    c.population,
+                                    c.tier_id,
+                                    c.attitude,
+                                    c.attitude_label()
+                                ))
+                                .small()
+                                .color(PARCHMENT_DIM),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Exports: {} (22% off) · Seeks: {} (+30% gold)",
+                                    res_display_name(&game.sim.registry, &c.specialty_export),
+                                    res_display_name(&game.sim.registry, &c.desired_import),
+                                ))
+                                .small()
+                                .color(PARCHMENT),
+                            );
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button("Gift 100g (+Attitude)").clicked() {
+                                    sound.play(SoundEffect::UiClick);
+                                    if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyOfferGift {
+                                        culture_id: c.id,
+                                        gold: 100,
+                                    }) {
+                                        ui_state.status_banner = Some((err, 3.0));
+                                    }
+                                }
+                                if c.relation == DiplomaticRelation::Neutral
+                                    && ui.button("Sign Trade Pact").clicked()
+                                {
+                                    sound.play(SoundEffect::UiClick);
+                                    if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
+                                        culture_id: c.id,
+                                        relation: DiplomaticRelation::TradePact,
+                                    }) {
+                                        ui_state.status_banner = Some((err, 3.0));
+                                    }
+                                }
+                                if c.relation == DiplomaticRelation::TradePact
+                                    && ui.button("Form Alliance").clicked()
+                                {
+                                    sound.play(SoundEffect::UiClick);
+                                    if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
+                                        culture_id: c.id,
+                                        relation: DiplomaticRelation::Alliance,
+                                    }) {
+                                        ui_state.status_banner = Some((err, 3.0));
+                                    }
+                                }
+                                if matches!(
+                                    c.relation,
+                                    DiplomaticRelation::TradePact | DiplomaticRelation::Alliance
+                                ) {
+                                    if ui
+                                        .button(format!("Buy 5 {}", c.specialty_export))
+                                        .clicked()
+                                    {
+                                        sound.play(SoundEffect::MarketSaleChime);
+                                        if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyTrade {
+                                            culture_id: c.id,
+                                            buy_export: true,
+                                            amount: 5,
+                                        }) {
+                                            ui_state.status_banner = Some((err, 3.0));
+                                        }
+                                    }
+                                    if ui
+                                        .button(format!("Sell 5 {}", c.desired_import))
+                                        .clicked()
+                                    {
+                                        sound.play(SoundEffect::MarketSaleChime);
+                                        if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyTrade {
+                                            culture_id: c.id,
+                                            buy_export: false,
+                                            amount: 5,
+                                        }) {
+                                            ui_state.status_banner = Some((err, 3.0));
+                                        }
+                                    }
+                                }
+                                if c.relation == DiplomaticRelation::War {
+                                    if ui.button("Negotiate Peace (120g)").clicked() {
+                                        sound.play(SoundEffect::UiClick);
+                                        if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
+                                            culture_id: c.id,
+                                            relation: DiplomaticRelation::Neutral,
+                                        }) {
+                                            ui_state.status_banner = Some((err, 3.0));
+                                        }
+                                    }
+                                } else if ui
+                                    .button(egui::RichText::new("Declare War").color(egui::Color32::from_rgb(245, 115, 105)))
+                                    .clicked()
+                                {
+                                    sound.play(SoundEffect::RaidHorn);
+                                    let _ = game.sim.issue_command(SimCommand::DiplomacySetRelation {
+                                        culture_id: c.id,
+                                        relation: DiplomaticRelation::War,
+                                    });
+                                }
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+        });
+    ui_state.show_diplomacy_panel = open;
 }

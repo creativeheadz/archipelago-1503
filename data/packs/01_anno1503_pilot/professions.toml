@@ -216,6 +216,22 @@ color = [0.82, 0.24, 0.24]
 description = "Town defender armed with sword and buckler. Protects workshops from island raiders."
 
 [[professions]]
+id = "fishing_boat"
+name = "Fishing Boat"
+role = "ship"
+move_speed = 4.6
+carry_capacity = 6
+work_duration = 3.0
+max_hp = 120
+attack_damage = 0
+attack_range = 1.0
+attack_cooldown = 2.0
+train_time = 7.0
+train_cost = { gold = 65, wood = 6, cloth = 1 }
+color = [0.42, 0.56, 0.66]
+description = "Agile coastal fishing boat: right-click offshore water or fish shoals to catch and haul fresh Fish to your Harbor."
+
+[[professions]]
 id = "trade_ship"
 name = "Cog / Trade Ship"
 role = "ship"
@@ -229,7 +245,24 @@ attack_cooldown = 2.0
 train_time = 10.0
 train_cost = { gold = 120, wood = 10, cloth = 2 }
 color = [0.58, 0.38, 0.22]
-description = "Sails between islands to carry goods, establish colonies, or patrol coastal waters."
+description = "Goods transport vessel: carries island cargo, explores uncharted seas, and trades with foreign cultures."
+
+[[professions]]
+id = "troop_transport"
+name = "Troop Transport"
+role = "ship"
+move_speed = 4.0
+carry_capacity = 4
+transport_capacity = 4
+work_duration = 1.0
+max_hp = 240
+attack_damage = 14
+attack_range = 4.8
+attack_cooldown = 1.8
+train_time = 12.0
+train_cost = { gold = 150, wood = 14, cloth = 3, tools = 2 }
+color = [0.34, 0.44, 0.68]
+description = "Twin-masted Caravel transport: embarks up to 4 Villagers, Scouts, or Soldiers to land on distant islands."
 
 [[professions]]
 id = "raider"

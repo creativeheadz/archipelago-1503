@@ -66,6 +66,12 @@ pub struct UiIconBank {
 }
 
 impl UiIconBank {
+    pub fn building_icon(&self, id: &str, archetype: &str) -> Option<&TextureHandle> {
+        self.buildings
+            .get(id)
+            .or_else(|| self.buildings.get(archetype))
+    }
+
     pub fn ensure_loaded(&mut self, ctx: &egui::Context) {
         if self.initialized {
             return;
@@ -75,6 +81,7 @@ impl UiIconBank {
         let res_ids = [
             "gold", "wood", "stone", "tools", "bricks", "fish", "meat", "wool", "cloth", "hops",
             "alcohol", "charcoal", "iron_ore", "iron", "brine", "salt", "steel", "manuscripts",
+            "silicon", "microchips", "electronics", "composite",
         ];
         for id in res_ids {
             let img = paint_resource_icon(id);
@@ -82,10 +89,45 @@ impl UiIconBank {
             self.resources.insert(id.to_string(), tex);
         }
 
-        let archetypes = [
+        let building_ids = [
             "road",
             "warehouse",
             "marketplace",
+            "pioneer_house",
+            "woodcutter",
+            "stonemason",
+            "fisher",
+            "hunter",
+            "food_stall",
+            "chapel",
+            "sheep_farm",
+            "weaver",
+            "cloth_stall",
+            "hop_farm",
+            "brewery",
+            "tavern",
+            "charcoal_burner",
+            "ore_mine",
+            "ore_smelter",
+            "toolmaker",
+            "brickworks",
+            "salt_mine",
+            "salt_works",
+            "salt_stall",
+            "harbor",
+            "barracks",
+            "watchtower",
+            "metal_forge",
+            "academy",
+            "archery_range",
+            "solar_plant",
+            "silicon_foundry",
+            "chip_fab",
+            "electronics_works",
+            "tech_stall",
+            "data_tower",
+            "aerodrome",
+            // Archetype fallbacks for custom user packs
             "house",
             "cabin",
             "quarry",
@@ -93,20 +135,15 @@ impl UiIconBank {
             "farm",
             "workshop",
             "stall",
-            "chapel",
-            "tavern",
             "kiln",
             "mine",
             "forge",
-            "academy",
-            "harbor",
-            "barracks",
             "tower",
         ];
-        for arch in archetypes {
-            let img = paint_building_icon(arch);
-            let tex = ctx.load_texture(format!("bld_{}", arch), img, TextureOptions::LINEAR);
-            self.buildings.insert(arch.to_string(), tex);
+        for id in building_ids {
+            let img = paint_building_icon(id);
+            let tex = ctx.load_texture(format!("bld_{}", id), img, TextureOptions::LINEAR);
+            self.buildings.insert(id.to_string(), tex);
         }
     }
 }
@@ -266,6 +303,25 @@ fn paint_resource_icon(id: &str) -> ColorImage {
             c.rect(11, 14, 24, 16, Color32::from_rgb(110, 86, 56));
             c.rect(11, 19, 22, 21, Color32::from_rgb(110, 86, 56));
         }
+        "silicon" => {
+            c.circle(18, 18, 11, Color32::from_rgb(92, 118, 152));
+            c.circle(18, 18, 8, Color32::from_rgb(148, 184, 224));
+            c.rect(12, 17, 24, 19, Color32::from_rgb(212, 232, 250));
+        }
+        "microchips" => {
+            c.rect(9, 9, 27, 27, Color32::from_rgb(32, 92, 74));
+            c.rect(13, 13, 23, 23, Color32::from_rgb(38, 44, 52));
+            c.rect(15, 15, 21, 21, Color32::from_rgb(80, 210, 235));
+        }
+        "electronics" => {
+            c.rect(7, 10, 29, 24, Color32::from_rgb(42, 48, 58));
+            c.rect(9, 12, 27, 22, Color32::from_rgb(76, 188, 235));
+            c.rect(14, 25, 22, 28, Color32::from_rgb(168, 176, 188));
+        }
+        "composite" => {
+            c.tri(8, 25, 18, 9, 28, 25, Color32::from_rgb(82, 96, 114));
+            c.tri(13, 25, 21, 12, 29, 25, Color32::from_rgb(142, 164, 188));
+        }
         _ => {
             c.circle(18, 18, 9, BRASS);
         }
@@ -273,92 +329,260 @@ fn paint_resource_icon(id: &str) -> ColorImage {
     c.into_image()
 }
 
-fn paint_building_icon(archetype: &str) -> ColorImage {
-    let mut c = Canvas::new(48, 48, Color32::from_rgba_premultiplied(32, 26, 20, 180));
-    let grass = Color32::from_rgb(66, 112, 48);
-    let sea = Color32::from_rgb(26, 84, 128);
-    let timber = Color32::from_rgb(128, 86, 48);
-    let plaster = Color32::from_rgb(228, 218, 194);
-    let roof_red = Color32::from_rgb(178, 68, 46);
-    let roof_slate = Color32::from_rgb(94, 108, 134);
-    let stone = Color32::from_rgb(154, 158, 164);
+fn paint_building_icon(id: &str) -> ColorImage {
+    let mut c = Canvas::new(48, 48, Color32::from_rgba_premultiplied(30, 24, 18, 200));
+    let grass = Color32::from_rgb(66, 114, 50);
+    let sea = Color32::from_rgb(24, 86, 132);
+    let timber = Color32::from_rgb(134, 88, 48);
+    let dark_wood = Color32::from_rgb(86, 54, 28);
+    let plaster = Color32::from_rgb(232, 220, 194);
+    let roof_red = Color32::from_rgb(184, 70, 48);
+    let roof_slate = Color32::from_rgb(84, 104, 138);
+    let roof_teal = Color32::from_rgb(48, 112, 104);
+    let stone = Color32::from_rgb(156, 160, 166);
+    let brick = Color32::from_rgb(176, 78, 54);
+    let iron = Color32::from_rgb(112, 124, 138);
+    let copper = Color32::from_rgb(206, 124, 68);
+    let aqua = Color32::from_rgb(94, 198, 222);
+    let cyan = Color32::from_rgb(76, 214, 244);
+    let panel = Color32::from_rgb(226, 234, 242);
 
-    // Base ground disk
-    if matches!(archetype, "warehouse" | "harbor" | "dock_hut") {
+    if matches!(id, "warehouse" | "harbor" | "fisher" | "dock_hut") {
         c.rect(2, 30, 45, 45, sea);
-        c.rect(2, 22, 24, 34, grass);
+        c.rect(2, 24, 22, 33, grass);
+    } else if matches!(
+        id,
+        "solar_plant" | "silicon_foundry" | "chip_fab" | "electronics_works" | "data_tower" | "aerodrome" | "tech_stall"
+    ) {
+        c.rect(2, 32, 45, 45, Color32::from_rgb(56, 64, 74));
     } else {
         c.rect(2, 32, 45, 45, grass);
     }
 
-    match archetype {
+    match id {
         "road" => {
             c.rect(6, 22, 41, 34, Color32::from_rgb(158, 134, 96));
             c.circle(16, 28, 3, stone);
             c.circle(26, 26, 3, stone);
             c.circle(34, 29, 3, stone);
         }
-        "warehouse" | "harbor" => {
+        "warehouse" => {
             c.rect(8, 26, 40, 34, timber);
             c.rect(10, 16, 26, 28, plaster);
             c.tri(8, 16, 18, 7, 28, 16, roof_red);
-            c.rect(32, 12, 35, 28, timber);
-            c.rect(32, 12, 41, 15, timber);
+            c.rect(32, 11, 35, 28, dark_wood);
+            c.rect(32, 11, 41, 14, dark_wood);
+            c.rect(37, 17, 42, 22, timber);
+        }
+        "harbor" => {
+            c.rect(8, 28, 40, 35, timber);
+            c.rect(22, 20, 42, 29, dark_wood);
+            c.rect(24, 12, 27, 24, timber);
+            c.rect(31, 12, 34, 24, timber);
+            c.rect(38, 12, 41, 24, timber);
+            c.rect(20, 9, 43, 12, dark_wood);
+            c.rect(9, 18, 18, 28, plaster);
+            c.tri(7, 18, 14, 11, 21, 18, roof_red);
         }
         "marketplace" => {
             c.rect(10, 14, 38, 26, plaster);
             c.tri(8, 14, 24, 6, 40, 14, roof_red);
-            c.rect(8, 28, 20, 35, roof_red);
-            c.rect(26, 28, 39, 35, Color32::from_rgb(56, 126, 178));
+            c.rect(8, 28, 19, 35, roof_red);
+            c.rect(20, 28, 29, 35, Color32::from_rgb(232, 182, 54));
+            c.rect(30, 28, 40, 35, Color32::from_rgb(56, 126, 178));
         }
-        "house" => {
-            c.rect(12, 20, 36, 36, plaster);
-            c.rect(22, 20, 25, 36, timber);
-            c.rect(12, 26, 36, 29, timber);
-            c.tri(9, 20, 24, 7, 39, 20, roof_red);
+        "pioneer_house" | "house" => {
+            c.rect(11, 20, 37, 36, plaster);
+            c.rect(22, 20, 25, 36, dark_wood);
+            c.rect(11, 27, 37, 30, dark_wood);
+            c.tri(8, 20, 24, 7, 40, 20, roof_teal);
+            c.rect(29, 9, 34, 18, brick);
+        }
+        "woodcutter" | "cabin" => {
+            c.rect(9, 20, 28, 35, timber);
+            c.tri(7, 20, 18, 11, 30, 20, Color32::from_rgb(208, 174, 96));
+            c.circle(35, 31, 4, dark_wood);
+            c.circle(40, 31, 4, dark_wood);
+            c.circle(37, 26, 4, timber);
+        }
+        "hunter" => {
+            c.rect(9, 20, 30, 35, dark_wood);
+            c.tri(7, 20, 19, 10, 32, 20, Color32::from_rgb(76, 122, 62));
+            c.circle(38, 26, 6, Color32::from_rgb(220, 190, 112));
+            c.circle(38, 26, 3, roof_red);
+        }
+        "stonemason" | "quarry" => {
+            c.rect(8, 18, 24, 35, stone);
+            c.tri(7, 18, 16, 10, 26, 18, roof_slate);
+            c.rect(27, 24, 39, 35, Color32::from_rgb(188, 192, 198));
+            c.rect(29, 16, 37, 24, stone);
+        }
+        "fisher" | "dock_hut" => {
+            c.rect(6, 26, 42, 32, timber);
+            c.rect(10, 16, 26, 26, dark_wood);
+            c.tri(8, 16, 18, 8, 28, 16, Color32::from_rgb(54, 122, 176));
+            c.rect(31, 14, 39, 25, aqua);
+        }
+        "sheep_farm" | "farm" => {
+            c.rect(7, 18, 22, 35, plaster);
+            c.tri(5, 18, 14, 9, 24, 18, roof_red);
+            c.rect(24, 28, 42, 36, Color32::from_rgb(88, 148, 62));
+            c.circle(30, 28, 4, Color32::WHITE);
+            c.circle(38, 30, 4, Color32::WHITE);
+        }
+        "hop_farm" => {
+            c.rect(7, 19, 21, 35, brick);
+            c.tri(6, 19, 14, 8, 22, 19, roof_red);
+            for x in [27, 33, 39] {
+                c.rect(x, 14, x + 2, 35, dark_wood);
+                c.rect(x - 1, 16, x + 3, 28, Color32::from_rgb(92, 164, 64));
+            }
+        }
+        "weaver" | "workshop" => {
+            c.rect(8, 19, 27, 35, plaster);
+            c.tri(6, 19, 17, 10, 29, 19, roof_red);
+            c.rect(31, 15, 34, 33, Color32::from_rgb(206, 56, 56));
+            c.rect(35, 15, 38, 33, Color32::from_rgb(56, 118, 204));
+            c.rect(39, 15, 42, 33, Color32::from_rgb(228, 178, 52));
+        }
+        "brewery" => {
+            c.rect(8, 18, 28, 35, brick);
+            c.tri(6, 18, 18, 9, 30, 18, roof_red);
+            c.circle(34, 24, 7, copper);
+            c.rect(31, 29, 39, 36, timber);
+        }
+        "charcoal_burner" => {
+            c.circle(21, 29, 13, Color32::from_rgb(44, 44, 50));
+            c.rect(6, 31, 42, 37, grass);
+            c.circle(21, 30, 4, Color32::from_rgb(245, 118, 32));
+            c.rect(34, 24, 42, 32, dark_wood);
+        }
+        "ore_mine" | "mine" => {
+            c.rect(10, 22, 28, 35, Color32::from_rgb(64, 66, 72));
+            c.rect(14, 10, 17, 32, dark_wood);
+            c.rect(23, 10, 26, 32, dark_wood);
+            c.circle(20, 10, 5, iron);
+            c.tri(30, 35, 36, 22, 42, 35, Color32::from_rgb(166, 86, 62));
+        }
+        "salt_mine" => {
+            c.tri(8, 34, 17, 15, 26, 34, Color32::from_rgb(242, 246, 252));
+            c.rect(24, 12, 27, 32, timber);
+            c.rect(20, 14, 38, 17, dark_wood);
+            c.rect(28, 25, 42, 34, aqua);
+        }
+        "ore_smelter" | "forge" => {
+            c.rect(11, 16, 27, 36, Color32::from_rgb(92, 96, 104));
+            c.rect(15, 6, 23, 18, Color32::from_rgb(110, 114, 122));
+            c.circle(19, 30, 5, Color32::from_rgb(250, 128, 34));
+            c.rect(30, 27, 41, 35, iron);
+        }
+        "toolmaker" => {
+            c.rect(8, 19, 29, 35, plaster);
+            c.tri(6, 19, 18, 10, 31, 19, roof_slate);
+            c.rect(32, 26, 42, 31, iron);
+            c.rect(34, 31, 40, 36, timber);
+        }
+        "brickworks" | "kiln" => {
+            c.rect(8, 20, 28, 36, brick);
+            c.rect(29, 7, 35, 36, brick);
+            c.circle(18, 30, 4, Color32::from_rgb(250, 128, 34));
+            c.rect(36, 26, 43, 35, Color32::from_rgb(212, 92, 62));
+        }
+        "salt_works" => {
+            c.rect(7, 16, 41, 26, stone);
+            c.tri(5, 16, 24, 9, 43, 16, roof_slate);
+            c.rect(7, 28, 22, 35, aqua);
+            c.rect(25, 28, 41, 35, aqua);
+            c.tri(19, 35, 24, 24, 29, 35, Color32::WHITE);
+        }
+        "metal_forge" => {
+            c.rect(7, 17, 33, 36, Color32::from_rgb(86, 88, 96));
+            c.tri(5, 17, 20, 8, 35, 17, brick);
+            c.rect(34, 6, 40, 36, brick);
+            c.circle(20, 29, 5, Color32::from_rgb(255, 152, 48));
+        }
+        "food_stall" | "stall" => {
+            c.rect(12, 24, 36, 36, timber);
+            c.tri(9, 24, 24, 12, 39, 24, roof_red);
+            c.circle(20, 28, 3, aqua);
+            c.circle(28, 28, 3, roof_red);
+        }
+        "cloth_stall" => {
+            c.rect(12, 24, 36, 36, timber);
+            c.tri(9, 24, 24, 12, 39, 24, Color32::from_rgb(64, 118, 198));
+            c.rect(16, 26, 32, 31, Color32::from_rgb(232, 182, 54));
+        }
+        "salt_stall" => {
+            c.rect(12, 24, 36, 36, timber);
+            c.tri(9, 24, 24, 12, 39, 24, Color32::from_rgb(232, 238, 246));
+            c.tri(18, 31, 24, 23, 30, 31, Color32::WHITE);
+        }
+        "tech_stall" => {
+            c.rect(10, 22, 38, 35, panel);
+            c.rect(14, 25, 34, 31, cyan);
+            c.rect(8, 18, 40, 22, iron);
         }
         "chapel" => {
             c.rect(12, 21, 36, 36, stone);
             c.rect(19, 11, 29, 24, stone);
             c.tri(17, 11, 24, 3, 31, 11, roof_slate);
         }
+        "tavern" => {
+            c.rect(10, 19, 36, 36, plaster);
+            c.tri(8, 19, 23, 8, 38, 19, roof_red);
+            c.rect(16, 26, 22, 32, Color32::from_rgb(248, 202, 74));
+            c.rect(27, 26, 33, 32, Color32::from_rgb(248, 202, 74));
+            c.rect(36, 20, 42, 26, Color32::from_rgb(236, 192, 62));
+        }
         "academy" => {
-            c.rect(8, 20, 40, 36, plaster);
-            c.circle(24, 16, 9, roof_slate);
-            c.rect(14, 23, 17, 36, stone);
-            c.rect(31, 23, 34, 36, stone);
-        }
-        "forge" | "kiln" | "mine" => {
-            c.rect(8, 20, 34, 36, stone);
-            c.tri(6, 20, 21, 10, 36, 20, roof_red);
-            c.rect(32, 8, 39, 36, stone);
-            c.circle(20, 30, 4, Color32::from_rgb(245, 124, 38));
-        }
-        "tower" => {
-            c.rect(17, 14, 31, 38, stone);
-            c.rect(14, 11, 34, 16, timber);
-            c.tri(14, 11, 24, 4, 34, 11, roof_red);
+            c.rect(8, 21, 40, 36, stone);
+            c.circle(24, 16, 8, copper);
+            c.rect(13, 24, 16, 36, Color32::WHITE);
+            c.rect(22, 24, 25, 36, Color32::WHITE);
+            c.rect(31, 24, 34, 36, Color32::WHITE);
         }
         "barracks" => {
             c.rect(8, 18, 40, 36, stone);
             c.tri(8, 18, 16, 10, 24, 18, roof_red);
             c.tri(24, 18, 32, 10, 40, 18, roof_red);
-            c.rect(20, 26, 28, 36, timber);
+            c.rect(20, 26, 28, 36, dark_wood);
         }
-        "farm" => {
-            c.rect(8, 18, 24, 35, plaster);
-            c.tri(6, 18, 16, 9, 26, 18, roof_red);
-            c.rect(26, 26, 42, 29, Color32::from_rgb(214, 182, 76));
-            c.rect(26, 31, 42, 34, Color32::from_rgb(198, 164, 62));
+        "archery_range" => {
+            c.rect(8, 19, 22, 35, timber);
+            c.tri(6, 19, 15, 11, 24, 19, Color32::from_rgb(54, 116, 182));
+            c.circle(36, 27, 7, Color32::from_rgb(218, 186, 102));
+            c.circle(36, 27, 4, roof_red);
         }
-        "quarry" => {
-            c.rect(8, 16, 24, 34, stone);
-            c.rect(22, 22, 38, 35, Color32::from_rgb(184, 188, 194));
-            c.tri(10, 16, 18, 9, 26, 16, timber);
+        "watchtower" | "tower" => {
+            c.rect(17, 14, 31, 38, stone);
+            c.rect(14, 11, 34, 16, dark_wood);
+            c.tri(14, 11, 24, 4, 34, 11, roof_red);
         }
-        "stall" => {
-            c.rect(12, 24, 36, 36, timber);
-            c.tri(9, 24, 24, 12, 39, 24, roof_red);
+        "solar_plant" => {
+            c.rect(8, 16, 24, 28, Color32::from_rgb(36, 84, 162));
+            c.rect(26, 16, 42, 28, Color32::from_rgb(36, 84, 162));
+            c.rect(10, 29, 38, 34, panel);
+        }
+        "silicon_foundry" | "chip_fab" => {
+            c.rect(8, 18, 34, 35, panel);
+            c.rect(12, 23, 30, 27, cyan);
+            c.rect(35, 14, 41, 35, iron);
+        }
+        "electronics_works" => {
+            c.rect(8, 17, 40, 35, panel);
+            c.rect(12, 22, 36, 30, Color32::from_rgb(56, 162, 224));
+            c.rect(6, 14, 42, 17, Color32::from_rgb(36, 84, 162));
+        }
+        "data_tower" => {
+            c.rect(15, 27, 33, 36, panel);
+            c.rect(22, 9, 26, 28, iron);
+            c.circle(24, 8, 4, cyan);
+        }
+        "aerodrome" => {
+            c.rect(20, 24, 42, 35, Color32::from_rgb(76, 84, 96));
+            c.rect(27, 27, 35, 31, Color32::from_rgb(242, 198, 54));
+            c.rect(7, 16, 21, 35, panel);
+            c.circle(14, 16, 7, iron);
         }
         _ => {
             c.rect(10, 20, 38, 36, timber);

@@ -20,6 +20,14 @@ pub struct ProceduralTextures {
     pub shingle_normal: Handle<Image>,
     pub stone_albedo: Handle<Image>,
     pub stone_normal: Handle<Image>,
+    pub brick_albedo: Handle<Image>,
+    pub brick_normal: Handle<Image>,
+    pub thatch_albedo: Handle<Image>,
+    pub thatch_normal: Handle<Image>,
+    pub solar_albedo: Handle<Image>,
+    pub solar_normal: Handle<Image>,
+    pub panel_albedo: Handle<Image>,
+    pub panel_normal: Handle<Image>,
     pub mountain_albedo: Handle<Image>,
     pub mountain_normal: Handle<Image>,
     pub cobble_albedo: Handle<Image>,
@@ -219,7 +227,7 @@ pub fn build_procedural_textures(
     images: &mut Assets<Image>,
     assets_dir: &Path,
 ) -> ProceduralTextures {
-    let size = 128_u32;
+    let size = 256_u32;
     let s = size as usize;
 
     // 1. Terrain micro-detail (neutral bright tint so vertex colors shine cleanly)
@@ -380,6 +388,106 @@ pub fn build_procedural_textures(
         }
     }
 
+    // 6c. Kiln-fired brickwork (neutral warm base so brick_color tints cleanly)
+    let mut brk_rgb = Vec::with_capacity(s * s * 4);
+    let mut brk_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let row = (v * 10.0).floor() as i32;
+            let shift = if row % 2 == 0 { 0.0 } else { 0.5 };
+            let col_f = (u * 5.0 + shift).fract();
+            let row_f = (v * 10.0).fract();
+            let mortar = row_f < 0.14 || col_f < 0.08;
+            let grain = fbm_tile(u, v, 16, 631);
+            if mortar {
+                brk_h[y * s + x] = 0.20;
+                brk_rgb.extend_from_slice(&[206, 198, 184, 255]);
+            } else {
+                let var = hash2((u * 5.0 + shift).floor() as i32, row, 103);
+                brk_h[y * s + x] = 0.62 + grain * 0.25;
+                let r = (196.0 + var * 36.0 + grain * 18.0).min(246.0) as u8;
+                let g = (146.0 + var * 28.0 + grain * 14.0).min(210.0) as u8;
+                let b = (128.0 + var * 24.0 + grain * 12.0).min(190.0) as u8;
+                brk_rgb.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+
+    // 6d. Golden woven straw thatch
+    let mut th_rgb = Vec::with_capacity(s * s * 4);
+    let mut th_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let reed = tile_noise(u * 14.0, v * 2.0, 12, 653);
+            let tier_step = (v * 6.0).fract();
+            let edge = tier_step < 0.11;
+            let n = fbm_tile(u, v, 10, 661);
+            let h = if edge { 0.22 } else { 0.55 + reed * 0.30 + n * 0.12 };
+            th_h[y * s + x] = h;
+            let shade = if edge { 0.72 } else { 0.88 + reed * 0.18 };
+            let r = (224.0 * shade).min(250.0) as u8;
+            let g = (206.0 * shade).min(242.0) as u8;
+            let b = (152.0 * shade).min(210.0) as u8;
+            th_rgb.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+
+    // 6e. Photovoltaic solar panel grid (Digital Age)
+    let mut sol_rgb = Vec::with_capacity(s * s * 4);
+    let mut sol_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let gx = (u * 6.0).fract();
+            let gy = (v * 8.0).fract();
+            let frame = u < 0.04 || u > 0.96 || v < 0.04 || v > 0.96;
+            let bus = gx < 0.06 || gy < 0.06;
+            if frame {
+                sol_h[y * s + x] = 0.85;
+                sol_rgb.extend_from_slice(&[198, 206, 214, 255]);
+            } else if bus {
+                sol_h[y * s + x] = 0.52;
+                sol_rgb.extend_from_slice(&[136, 164, 198, 255]);
+            } else {
+                let sheen = ((u + v) * 4.0).sin() * 0.08 + 0.92;
+                sol_h[y * s + x] = 0.38;
+                sol_rgb.extend_from_slice(&[
+                    (28.0 * sheen) as u8,
+                    (62.0 * sheen) as u8,
+                    (132.0 * sheen) as u8,
+                    255,
+                ]);
+            }
+        }
+    }
+
+    // 6f. Clean modern architectural composite panels (Digital Age)
+    let mut pan_rgb = Vec::with_capacity(s * s * 4);
+    let mut pan_h = vec![0.0_f32; s * s];
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let gx = (u * 4.0).fract();
+            let gy = (v * 4.0).fract();
+            let seam = gx < 0.04 || gy < 0.04;
+            let brush = tile_noise(u * 8.0, v * 2.0, 16, 777) * 0.08;
+            if seam {
+                pan_h[y * s + x] = 0.22;
+                pan_rgb.extend_from_slice(&[154, 162, 172, 255]);
+            } else {
+                pan_h[y * s + x] = 0.65 + brush;
+                let c = (224.0 + brush * 120.0).min(248.0) as u8;
+                pan_rgb.extend_from_slice(&[c, c, (c as f32 * 1.02).min(252.0) as u8, 255]);
+            }
+        }
+    }
+
     // 7. Cobblestone & dirt road pavers
     let mut cob_rgb = Vec::with_capacity(s * s * 4);
     let mut cob_h = vec![0.0_f32; s * s];
@@ -463,15 +571,25 @@ pub fn build_procedural_textures(
         load_surface_or_procedural(images, assets_dir, "shingle.png", size, shin_rgb, &shin_h, 4.5);
     let (stone_albedo, stone_normal) =
         load_surface_or_procedural(images, assets_dir, "stone.png", size, stn_rgb, &stn_h, 4.2);
+    let (brick_albedo, brick_normal) =
+        load_surface_or_procedural(images, assets_dir, "brick.png", size, brk_rgb, &brk_h, 4.4);
+    let (thatch_albedo, thatch_normal) =
+        load_surface_or_procedural(images, assets_dir, "thatch.png", size, th_rgb, &th_h, 4.0);
+    let (solar_albedo, solar_normal) =
+        load_surface_or_procedural(images, assets_dir, "solar.png", size, sol_rgb, &sol_h, 3.2);
+    let (panel_albedo, panel_normal) =
+        load_surface_or_procedural(images, assets_dir, "panel.png", size, pan_rgb, &pan_h, 2.8);
     let (mountain_albedo, mountain_normal) =
         load_surface_or_procedural(images, assets_dir, "mountain_rock.png", size, mtn_rgb, &mtn_h, 5.2);
     let (cobble_albedo, cobble_normal) =
         load_surface_or_procedural(images, assets_dir, "cobble.png", size, cob_rgb, &cob_h, 4.5);
 
     let villager_skin = load_custom_png(assets_dir, "villager_skin.png", false)
-        .map(|(img, _, _)| images.add(img));
+        .map(|(img, _, _)| images.add(img))
+        .or_else(|| Some(images.add(build_default_villager_skin(128))));
     let sail_emblem = load_custom_png(assets_dir, "sail_emblem.png", false)
-        .map(|(img, _, _)| images.add(img));
+        .map(|(img, _, _)| images.add(img))
+        .or_else(|| Some(images.add(build_default_sail_emblem(128))));
 
     ProceduralTextures {
         terrain_albedo,
@@ -485,6 +603,14 @@ pub fn build_procedural_textures(
         shingle_normal,
         stone_albedo,
         stone_normal,
+        brick_albedo,
+        brick_normal,
+        thatch_albedo,
+        thatch_normal,
+        solar_albedo,
+        solar_normal,
+        panel_albedo,
+        panel_normal,
         mountain_albedo,
         mountain_normal,
         cobble_albedo,
@@ -495,6 +621,65 @@ pub fn build_procedural_textures(
         villager_skin,
         sail_emblem,
     }
+}
+
+fn build_default_villager_skin(size: u32) -> Image {
+    let s = size as usize;
+    let mut data = Vec::with_capacity(s * s * 4);
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let weave = (((u * 28.0).sin() * (v * 28.0).cos()) * 0.04) + 0.96;
+            let seam = (u - 0.5).abs() < 0.025 || v < 0.08 || v > 0.92;
+            let c = if seam { (188.0 * weave) as u8 } else { (232.0 * weave) as u8 };
+            data.extend_from_slice(&[c, (c as f32 * 0.98) as u8, (c as f32 * 0.94) as u8, 255]);
+        }
+    }
+    let mut img = make_image(size, data, true);
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    img
+}
+
+fn build_default_sail_emblem(size: u32) -> Image {
+    let s = size as usize;
+    let mut data = Vec::with_capacity(s * s * 4);
+    for y in 0..s {
+        for x in 0..s {
+            let u = x as f32 / size as f32;
+            let v = y as f32 / size as f32;
+            let dx = (u - 0.5).abs();
+            let dy = (v - 0.5).abs();
+            let is_border = u < 0.09 || u > 0.91 || v < 0.09 || v > 0.91;
+            let star = (dx < 0.055 && dy < 0.25)
+                || (dy < 0.055 && dx < 0.25)
+                || ((dx + dy) < 0.16 && (dx - dy).abs() < 0.08);
+            let col = if is_border {
+                [172, 46, 38, 255]
+            } else if star {
+                [218, 162, 54, 255]
+            } else {
+                let fold = 236.0 + (v * 18.0).sin() * 10.0;
+                [fold as u8, (fold * 0.96) as u8, (fold * 0.87) as u8, 255]
+            };
+            data.extend_from_slice(&col);
+        }
+    }
+    let mut img = make_image(size, data, true);
+    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge,
+        address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Linear,
+        min_filter: ImageFilterMode::Linear,
+        ..default()
+    });
+    img
 }
 
 fn sd_triangle_2d(p: [f32; 2], p0: [f32; 2], p1: [f32; 2], p2: [f32; 2]) -> f32 {

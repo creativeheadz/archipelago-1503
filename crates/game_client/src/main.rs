@@ -1,8 +1,10 @@
 mod autosave;
+mod building_art;
 mod entity_render;
 mod hud;
 mod input;
 mod npc_mind;
+mod showcase;
 mod sound;
 mod state;
 mod textures;
@@ -17,10 +19,11 @@ use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::render_resource::BlendState;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
-use entity_render::{EntityVisualMap, pump_sim_events, sync_entities_and_fx};
+use entity_render::{EntityVisualMap, pump_sim_events, spin_rotors, sync_entities_and_fx};
 use hud::draw_hud;
 use input::{handle_world_clicks, update_camera_and_cursor};
 use npc_mind::{NpcMindManager, tick_npc_minds};
+use showcase::{ShowcaseRunner, tick_showcase_screenshots};
 use sim_core::Simulation;
 use sound::{SoundSystem, tick_sound_system};
 use state::{CameraRig, GameSim, UiState};
@@ -122,7 +125,11 @@ fn main() {
     }
     let sound = SoundSystem::initialize(&assets_dir);
 
-    App::new()
+    let mut app = App::new();
+    if let Some(runner) = ShowcaseRunner::from_env() {
+        app.insert_resource(runner);
+    }
+    app
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
@@ -171,6 +178,8 @@ fn main() {
                 autosave_system,
                 sync_world_visuals,
                 sync_entities_and_fx,
+                spin_rotors,
+                tick_showcase_screenshots,
             )
                 .chain(),
         )
@@ -190,8 +199,8 @@ fn setup_scene(
         DistanceFog {
             color: Color::srgba(0.62, 0.78, 0.88, 1.0),
             falloff: FogFalloff::Linear {
-                start: 52.0,
-                end: 138.0,
+                start: 68.0,
+                end: 195.0,
             },
             ..default()
         },

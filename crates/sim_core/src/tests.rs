@@ -1028,3 +1028,180 @@ fn test_npc_loneliness_complaints_and_llm_thought_persistence() {
         "VisitTavern should strongly relieve loneliness"
     );
 }
+
+#[test]
+fn test_grand_map_ai_cultures_diplomacy_and_naval_transport() {
+    let (w, h) = crate::world::MapSizePreset::Grand.dimensions();
+    assert_eq!((w, h), (256, 192));
+    let mut sim = Simulation::new_with_size(packs_path(), None, 31415, true, w, h).unwrap();
+
+    // 1. Multiple autonomous AI cultures generated on outer islands
+    assert!(
+        sim.cultures.len() >= 3,
+        "Grand map should spawn at least 3 autonomous AI cultures, got {}",
+        sim.cultures.len()
+    );
+    let first_cid = sim.cultures[0].id;
+    let first_hub = sim.cultures[0].hub_tile;
+    assert!(!sim.cultures[0].discovered);
+
+    // Explore around the first AI culture's hub and step once -> should discover!
+    sim.map.reveal_radius(first_hub.0 as f32, first_hub.1 as f32, 8.0);
+    sim.step(0.2);
+    assert!(
+        sim.cultures[0].discovered,
+        "Revealing an AI island should discover that culture"
+    );
+
+    // Diplomatic gift + Trade Pact + Specialty trade
+    sim.economy.gold = 1500.0;
+    sim.issue_command(SimCommand::DiplomacyOfferGift {
+        culture_id: first_cid,
+        gold: 100,
+    })
+    .unwrap();
+    sim.issue_command(SimCommand::DiplomacySetRelation {
+        culture_id: first_cid,
+        relation: crate::diplomacy::DiplomaticRelation::TradePact,
+    })
+    .unwrap();
+    let export_id = sim.cultures[0].specialty_export.clone();
+    let before_exp = *sim.stockpile.get(&export_id).unwrap_or(&0);
+    sim.issue_command(SimCommand::DiplomacyTrade {
+        culture_id: first_cid,
+        buy_export: true,
+        amount: 5,
+    })
+    .unwrap();
+    assert_eq!(*sim.stockpile.get(&export_id).unwrap_or(&0), before_exp + 5);
+
+    // 2. Naval Fishing Boat & Troop Transport embark/disembark
+    let (wx, wy) = sim.map.starter_ship_tile;
+    let fb_id = sim
+        .spawn_unit(
+            "fishing_boat",
+            crate::units::UnitFaction::Player,
+            wx as f32 + 0.5,
+            wy as f32 + 0.5,
+        )
+        .unwrap();
+    let water_tile = sim
+        .map
+        .tiles
+        .iter()
+        .filter(|t| t.terrain == TerrainKind::Water && t.explored)
+        .min_by_key(|t| (t.x as i32 - wx as i32).pow(2) + (t.y as i32 - wy as i32).pow(2))
+        .unwrap();
+    let (fx, fy) = (water_tile.x as f32 + 0.5, water_tile.y as f32 + 0.5);
+    // Clear food_stall temporarily so starter houses don't consume fish before we check stockpile
+    sim.buildings.retain(|b| b.def_id != "food_stall");
+    let fish_before = *sim.stockpile.get("fish").unwrap_or(&0);
+    sim.issue_command(SimCommand::CommandShipFish {
+        ship_ids: vec![fb_id],
+        x: fx,
+        y: fy,
+    })
+    .unwrap();
+    for _ in 0..240 {
+        sim.step(0.1);
+    }
+    assert!(
+        *sim.stockpile.get("fish").unwrap_or(&0) > fish_before,
+        "Fishing Boat should catch and deliver fish into stockpile"
+    );
+
+    // Troop Transport embark & disembark onto a distant tile
+    let tr_id = sim
+        .spawn_unit(
+            "troop_transport",
+            crate::units::UnitFaction::Player,
+            wx as f32 + 0.5,
+            wy as f32 + 0.5,
+        )
+        .unwrap();
+    let scout_id = sim
+        .units
+        .iter()
+        .find(|u| u.profession_id == "scout")
+        .unwrap()
+        .id;
+    sim.issue_command(SimCommand::CommandUnitsBoard {
+        unit_ids: vec![scout_id],
+        ship_id: tr_id,
+    })
+    .unwrap();
+    for _ in 0..160 {
+        sim.step(0.1);
+    }
+    let tr = sim.units.iter().find(|u| u.id == tr_id).unwrap();
+    assert_eq!(tr.embarked_units.len(), 1, "Scout should embark onto Troop Transport");
+
+    // Disembark back onto starter shoreline
+    let (hx, hy) = sim.map.starter_hub_tile;
+    let starter_isl = sim.map.get(hx, hy).island_id;
+    let land_tile = sim
+        .map
+        .tiles
+        .iter()
+        .filter(|t| t.island_id == starter_isl && t.terrain.is_walkable_land() && t.building_id.is_none())
+        .min_by_key(|t| (t.x as i32 - wx as i32).pow(2) + (t.y as i32 - wy as i32).pow(2))
+        .unwrap();
+    let (lx, ly) = (land_tile.x, land_tile.y);
+    sim.issue_command(SimCommand::CommandShipDisembark {
+        ship_id: tr_id,
+        land_x: lx,
+        land_y: ly,
+    })
+    .unwrap();
+    for _ in 0..240 {
+        sim.step(0.1);
+    }
+    let tr_after = sim.units.iter().find(|u| u.id == tr_id).unwrap();
+    assert!(tr_after.embarked_units.is_empty(), "Troops should disembark onto target shore");
+    assert!(sim.units.iter().any(|u| u.id == scout_id));
+}
+
+#[test]
+fn test_digital_age_epoch_tier5_and_flying_craft() {
+    let mut sim = Simulation::new(packs_path(), None, 2026, true).unwrap();
+
+    // Verify 03_digital_age pack loaded Tier 5 'innovators' and aerospace units
+    assert!(sim.registry.tiers.contains_key("innovators"));
+    assert_eq!(
+        sim.registry.tiers["merchants"].next_tier_id.as_deref(),
+        Some("innovators")
+    );
+    assert!(sim.registry.buildings.contains_key("solar_plant"));
+    assert!(sim.registry.buildings.contains_key("chip_fab"));
+    assert!(sim.registry.buildings.contains_key("data_tower"));
+    assert!(sim.registry.buildings.contains_key("aerodrome"));
+
+    // Spawn a Recon Gyrocopter and order it directly across open water/distant corner
+    let (hx, hy) = sim.map.starter_hub_tile;
+    let gyro_id = sim
+        .spawn_unit(
+            "scout_gyro",
+            crate::units::UnitFaction::Player,
+            hx as f32 + 0.5,
+            hy as f32 + 0.5,
+        )
+        .unwrap();
+    let target_x = (sim.map.width - 6) as f32 + 0.5;
+    let target_y = 6.5_f32;
+    sim.issue_command(SimCommand::CommandUnitsMove {
+        unit_ids: vec![gyro_id],
+        x: target_x,
+        y: target_y,
+    })
+    .unwrap();
+    for _ in 0..200 {
+        sim.step(0.1);
+    }
+    let gyro = sim.units.iter().find(|u| u.id == gyro_id).unwrap();
+    let dist = ((gyro.x - target_x).powi(2) + (gyro.y - target_y).powi(2)).sqrt();
+    assert!(
+        dist < 1.5,
+        "Flying craft should glide directly across ocean & islands to destination (dist={})",
+        dist
+    );
+}

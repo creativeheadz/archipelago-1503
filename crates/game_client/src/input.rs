@@ -72,7 +72,7 @@ pub fn update_camera_and_cursor(
 
     if !ui.pointer_over_ui {
         for ev in wheel.read() {
-            rig.target_distance = (rig.target_distance - ev.y * 2.4).clamp(7.5, 88.0);
+            rig.target_distance = (rig.target_distance - ev.y * 2.6).clamp(7.5, 135.0);
         }
     } else {
         wheel.clear();
@@ -167,17 +167,28 @@ pub fn handle_world_clicks(
                 let wy = ty as f32 + 0.5;
                 let unit_ids: Vec<u32> = ui.selected_unit_ids.iter().copied().collect();
 
-                let target_raider = game
+                let war_cultures: std::collections::HashSet<u32> = game
+                    .sim
+                    .cultures
+                    .iter()
+                    .filter(|c| c.relation == sim_core::DiplomaticRelation::War)
+                    .map(|c| c.id)
+                    .collect();
+                let target_enemy = game
                     .sim
                     .units
                     .iter()
                     .find(|u| {
-                        u.faction == UnitFaction::Raider
-                            && ((u.x - wx).powi(2) + (u.y - wy).powi(2)) < 1.3
+                        let is_enemy = match u.faction {
+                            UnitFaction::Raider => true,
+                            UnitFaction::Culture(cid) => war_cultures.contains(&cid),
+                            UnitFaction::Player => false,
+                        };
+                        is_enemy && ((u.x - wx).powi(2) + (u.y - wy).powi(2)) < 1.3
                     })
                     .map(|u| u.id);
 
-                if let Some(tid) = target_raider {
+                if let Some(tid) = target_enemy {
                     let _ = game.sim.issue_command(SimCommand::CommandUnitsAttack {
                         unit_ids,
                         target_unit_id: tid,
@@ -186,7 +197,73 @@ pub fn handle_world_clicks(
                     return;
                 }
 
+                // Right-click a friendly Troop Transport with land units selected -> Board!
+                let target_transport = game
+                    .sim
+                    .units
+                    .iter()
+                    .find(|u| {
+                        u.faction == UnitFaction::Player
+                            && u.transport_capacity > 0
+                            && ((u.x - wx).powi(2) + (u.y - wy).powi(2)) < 1.5
+                    })
+                    .map(|u| u.id);
+                let has_land_unit = unit_ids.iter().any(|id| {
+                    game.sim
+                        .units
+                        .iter()
+                        .any(|u| u.id == *id && !u.is_ship && !u.is_flying)
+                });
+                if let (Some(ship_id), true) = (target_transport, has_land_unit) {
+                    if let Err(err) = game.sim.issue_command(SimCommand::CommandUnitsBoard {
+                        unit_ids,
+                        ship_id,
+                    }) {
+                        ui.status_banner = Some((err, 3.0));
+                    }
+                    sound.play(SoundEffect::UiClick);
+                    return;
+                }
+
                 let tile = game.sim.map.get(tx, ty);
+                // Right-click water with Fishing Boat(s) -> Fish offshore!
+                let has_fisher_boat = unit_ids.iter().any(|id| {
+                    game.sim
+                        .units
+                        .iter()
+                        .any(|u| u.id == *id && u.profession_id == "fishing_boat")
+                });
+                if tile.terrain.is_water() && has_fisher_boat {
+                    let _ = game.sim.issue_command(SimCommand::CommandShipFish {
+                        ship_ids: unit_ids,
+                        x: wx,
+                        y: wy,
+                    });
+                    sound.play(SoundEffect::UiClick);
+                    return;
+                }
+
+                // Right-click walkable land with loaded Troop Transport -> Disembark troops!
+                if tile.terrain.is_walkable_land() {
+                    if let Some(ship_id) = unit_ids.iter().copied().find(|id| {
+                        game.sim.units.iter().any(|u| {
+                            u.id == *id
+                                && u.transport_capacity > 0
+                                && !u.embarked_units.is_empty()
+                        })
+                    }) {
+                        if let Err(err) = game.sim.issue_command(SimCommand::CommandShipDisembark {
+                            ship_id,
+                            land_x: tx,
+                            land_y: ty,
+                        }) {
+                            ui.status_banner = Some((err, 3.0));
+                        }
+                        sound.play(SoundEffect::UiClick);
+                        return;
+                    }
+                }
+
                 let is_gatherable = matches!(
                     tile.terrain,
                     TerrainKind::Forest

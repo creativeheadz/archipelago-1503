@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub enum UnitFaction {
     Player,
     Raider,
+    Culture(u32),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +22,20 @@ pub enum UnitOrder {
         returning: bool,
         carried_resource: Option<String>,
         carried_amount: i32,
+    },
+    FishAt {
+        x: f32,
+        y: f32,
+        timer: f32,
+        returning: bool,
+        caught: i32,
+    },
+    BoardShip {
+        ship_id: u32,
+    },
+    DisembarkAt {
+        land_x: u16,
+        land_y: u16,
     },
     AttackTarget {
         target_unit_id: u32,
@@ -41,6 +56,8 @@ pub struct UnitEntity {
     pub name: String,
     pub faction: UnitFaction,
     pub is_ship: bool,
+    #[serde(default)]
+    pub is_flying: bool,
     pub x: f32,
     pub y: f32,
     pub speed: f32,
@@ -55,6 +72,10 @@ pub struct UnitEntity {
     pub order: UnitOrder,
     /// Optional cargo for Trade Ships
     pub ship_cargo: Option<(String, i32)>,
+    #[serde(default)]
+    pub transport_capacity: u8,
+    #[serde(default)]
+    pub embarked_units: Vec<UnitEntity>,
     #[serde(default)]
     pub profile: Option<crate::npc::NpcProfile>,
 }

@@ -17,8 +17,6 @@ outputs = { steel = 1 }
 unlock_tier = "settlers"
 behavior_id = "forge_aura"
 archetype = "forge"
-model = "kaykit/buildings/red/building_blacksmith_red.gltf#Scene0"
-model_scale = 1.65
 color = [0.84, 0.40, 0.20]
 description = "Forges Iron & Charcoal into Steel. Grants +20% speed aura to nearby smithies & toolmakers!"
 
@@ -41,8 +39,6 @@ outputs = { manuscripts = 1 }
 unlock_tier = "settlers"
 behavior_id = "academy_research"
 archetype = "academy"
-model = "kaykit/buildings/blue/building_castle_blue.gltf#Scene0"
-model_scale = 1.25
 color = [0.32, 0.48, 0.78]
 description = "Produces Manuscripts, provides Academy education required for Citizens/Merchants, and unlocks advanced techs."
 
@@ -59,7 +55,5 @@ trainable_units = ["crossbowman"]
 unlock_tier = "settlers"
 unlock_required_buildings = ["metal_forge"]
 archetype = "barracks"
-model = "kaykit/buildings/blue/building_archeryrange_blue.gltf#Scene0"
-model_scale = 1.45
 color = [0.28, 0.46, 0.72]
 description = "Requires a Metal Forge. Trains steel-armed Crossbowmen with long ranged fire."

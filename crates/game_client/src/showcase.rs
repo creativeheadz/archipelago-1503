@@ -1,0 +1,234 @@
+use crate::state::{CameraRig, GameSim, UiState};
+use bevy::app::AppExit;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use sim_core::{SimCommand, TerrainKind, UnitFaction};
+use std::path::PathBuf;
+
+#[derive(Resource)]
+pub struct ShowcaseRunner {
+    pub out_dir: PathBuf,
+    pub frame: u32,
+    pub initialized: bool,
+    pub center_x: f32,
+    pub center_z: f32,
+    pub ind_x: f32,
+    pub ind_z: f32,
+    pub mod_x: f32,
+    pub mod_z: f32,
+}
+
+impl ShowcaseRunner {
+    pub fn from_env() -> Option<Self> {
+        let dir = std::env::var_os("ARCHIPELAGO_SCREENSHOT_DIR")?;
+        let out_dir = PathBuf::from(dir);
+        let _ = std::fs::create_dir_all(&out_dir);
+        Some(Self {
+            out_dir,
+            frame: 0,
+            initialized: false,
+            center_x: 24.0,
+            center_z: 28.0,
+            ind_x: 26.0,
+            ind_z: 24.0,
+            mod_x: 28.0,
+            mod_z: 22.0,
+        })
+    }
+}
+
+pub fn tick_showcase_screenshots(
+    mut commands: Commands,
+    runner: Option<ResMut<ShowcaseRunner>>,
+    mut game: ResMut<GameSim>,
+    mut rig: ResMut<CameraRig>,
+    mut ui: ResMut<UiState>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Some(mut r) = runner else {
+        return;
+    };
+    r.frame += 1;
+
+    if !r.initialized {
+        r.initialized = true;
+        ui.status_banner = None;
+        let (hx, hy) = game.sim.map.starter_hub_tile;
+        game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
+        game.sim.economy.gold = 95_000.0;
+        let res_ids: Vec<String> = game.sim.registry.resources.keys().cloned().collect();
+        for rid in res_ids {
+            *game.sim.stockpile.entry(rid).or_insert(0) += 300;
+        }
+        game.sim.strict_roads = false;
+
+        // Place extra Marketplace inland to extend territory across the island
+        let try_place_fn = |sim: &mut sim_core::Simulation, def_id: &str, ox: i32, oy: i32, radius: i32| -> Option<(f32, f32)> {
+            let mut cands = Vec::new();
+            for dy in -radius..=radius {
+                for dx in -radius..=radius {
+                    let tx = (hx as i32 + ox + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+                    let ty = (hy as i32 + oy + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+                    cands.push((dx * dx + dy * dy, tx, ty));
+                }
+            }
+            cands.sort_by_key(|c| c.0);
+            for (_, tx, ty) in cands {
+                if sim.can_place_building(def_id, tx, ty) == sim_core::PlacementResult::Ok {
+                    if sim
+                        .issue_command(SimCommand::PlaceBuilding {
+                            def_id: def_id.into(),
+                            tile_x: tx,
+                            tile_y: ty,
+                        })
+                        .is_ok()
+                    {
+                        return sim.buildings.last().map(|b| b.center());
+                    }
+                }
+            }
+            None
+        };
+
+        // Ensure houses reach highest tier by building 10 houses and upgrading tiers directly for visual variety
+        for i in 0..10 {
+            let ox = 2 + (i % 5) * 3;
+            let oy = -1 - (i / 5) * 3;
+            let _ = try_place_fn(&mut game.sim, "pioneer_house", ox, oy, 8);
+        }
+        // Upgrade houses into Settlers, Citizens, Merchants, and Digital Citizens (Innovators)
+        let mut h_idx = 0usize;
+        for b in &mut game.sim.buildings {
+            if b.def_id == "pioneer_house" {
+                if let Some(h) = &mut b.house {
+                    h.tier_id = match h_idx % 5 {
+                        0 => "pioneers",
+                        1 => "settlers",
+                        2 => "citizens",
+                        3 => "merchants",
+                        _ => "innovators",
+                    }
+                    .to_string();
+                    h.residents = 18.0;
+                    h_idx += 1;
+                }
+            }
+        }
+        game.sim.refresh_economy_summary();
+
+        let _ = try_place_fn(&mut game.sim, "marketplace", 6, -9, 8);
+        let _ = try_place_fn(&mut game.sim, "harbor", -2, 2, 10);
+        let _ = try_place_fn(&mut game.sim, "fisher", 2, 3, 10);
+        let _ = try_place_fn(&mut game.sim, "chapel", 1, -6, 8);
+        let _ = try_place_fn(&mut game.sim, "tavern", 5, -5, 8);
+        let _ = try_place_fn(&mut game.sim, "cloth_stall", 3, -5, 8);
+        let _ = try_place_fn(&mut game.sim, "salt_stall", 6, -3, 8);
+
+        let ind = try_place_fn(&mut game.sim, "sheep_farm", 9, -7, 10).unwrap_or((hx as f32 + 7.0, hy as f32 - 5.0));
+        let _ = try_place_fn(&mut game.sim, "hop_farm", 11, -4, 10);
+        let _ = try_place_fn(&mut game.sim, "brewery", 8, -4, 10);
+        let _ = try_place_fn(&mut game.sim, "weaver", 8, -1, 10);
+        let _ = try_place_fn(&mut game.sim, "charcoal_burner", 4, -9, 10);
+        let _ = try_place_fn(&mut game.sim, "ore_mine", 9, -12, 12);
+        let _ = try_place_fn(&mut game.sim, "salt_mine", 6, -13, 12);
+        let _ = try_place_fn(&mut game.sim, "ore_smelter", 10, -10, 10);
+        let _ = try_place_fn(&mut game.sim, "toolmaker", 7, -10, 10);
+        let _ = try_place_fn(&mut game.sim, "salt_works", 4, -12, 10);
+        let _ = try_place_fn(&mut game.sim, "metal_forge", 11, -8, 12);
+
+        let mod_pt = try_place_fn(&mut game.sim, "academy", 3, -10, 10).unwrap_or((hx as f32 + 4.0, hy as f32 - 8.0));
+        let _ = try_place_fn(&mut game.sim, "solar_plant", 1, -11, 12);
+        let _ = try_place_fn(&mut game.sim, "data_tower", 5, -10, 12);
+        let _ = try_place_fn(&mut game.sim, "silicon_foundry", 0, -9, 12);
+        let _ = try_place_fn(&mut game.sim, "chip_fab", 2, -13, 12);
+        let _ = try_place_fn(&mut game.sim, "aerodrome", 6, -13, 12);
+        let _ = try_place_fn(&mut game.sim, "tech_stall", 4, -7, 10);
+        let _ = try_place_fn(&mut game.sim, "barracks", 0, -5, 10);
+        let _ = try_place_fn(&mut game.sim, "watchtower", -2, -6, 10);
+
+        // Spawn Naval ships & Flying craft for visual life!
+        let (sx, sy) = game.sim.map.starter_ship_tile;
+        let _ = game.sim.spawn_unit("fishing_boat", UnitFaction::Player, sx as f32 + 1.5, sy as f32 - 1.2);
+        let _ = game.sim.spawn_unit("troop_transport", UnitFaction::Player, sx as f32 - 1.5, sy as f32 + 1.2);
+        let _ = game.sim.spawn_unit("scout_gyro", UnitFaction::Player, mod_pt.0 + 1.0, mod_pt.1 + 1.0);
+        let _ = game.sim.spawn_unit("cargo_airship", UnitFaction::Player, hx as f32 + 5.5, hy as f32 - 4.0);
+
+        // Connect roads along main axes & clear warnings for clean showcase
+        for b in &mut game.sim.buildings {
+            b.connectivity_warning = None;
+        }
+        // Place a few visible cobblestone roads around the marketplace
+        for rx in (hx + 1)..=(hx + 9) {
+            let ry = hy.saturating_sub(4);
+            if game.sim.map.in_bounds(rx as i32, ry as i32) {
+                let t = game.sim.map.get(rx, ry);
+                if t.terrain == TerrainKind::Grass && t.building_id.is_none() {
+                    let _ = game.sim.issue_command(SimCommand::PlaceBuilding {
+                        def_id: "road".into(),
+                        tile_x: rx,
+                        tile_y: ry,
+                    });
+                }
+            }
+        }
+        for b in &mut game.sim.buildings {
+            b.connectivity_warning = None;
+        }
+
+        r.center_x = hx as f32 + 1.5;
+        r.center_z = hy as f32 - 1.5;
+        r.ind_x = ind.0 - 1.0;
+        r.ind_z = ind.1;
+        r.mod_x = mod_pt.0 + 1.5;
+        r.mod_z = mod_pt.1 - 0.5;
+    }
+
+    match r.frame {
+        5 => {
+            rig.focus = Vec3::new(r.center_x, 0.0, r.center_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 17.5;
+            rig.target_distance = 17.5;
+            rig.yaw = 0.78;
+            rig.target_yaw = 0.78;
+            rig.pitch = 0.62;
+            rig.target_pitch = 0.62;
+        }
+        75 => {
+            let path = r.out_dir.join("settlement_overview.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        85 => {
+            rig.focus = Vec3::new(r.ind_x, 0.0, r.ind_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 16.5;
+            rig.target_distance = 16.5;
+            rig.yaw = 0.55;
+            rig.target_yaw = 0.55;
+            rig.pitch = 0.64;
+            rig.target_pitch = 0.64;
+        }
+        105 => {
+            let path = r.out_dir.join("industries_and_harbor.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        115 => {
+            rig.focus = Vec3::new(r.mod_x, 0.0, r.mod_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 16.0;
+            rig.target_distance = 16.0;
+            rig.yaw = -0.45;
+            rig.target_yaw = -0.45;
+            rig.pitch = 0.62;
+            rig.target_pitch = 0.62;
+        }
+        135 => {
+            let path = r.out_dir.join("merchants_and_digital_age.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        150 => {
+            exit.write(AppExit::Success);
+        }
+        _ => {}
+    }
+}

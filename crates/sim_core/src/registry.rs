@@ -88,6 +88,7 @@ pub enum ProfessionRole {
     Soldier,
     Scout,
     Ship,
+    Aircraft,
     Raider,
 }
 
@@ -100,6 +101,8 @@ pub struct ProfessionDef {
     pub move_speed: f32,
     #[serde(default = "default_carry")]
     pub carry_capacity: i32,
+    #[serde(default)]
+    pub transport_capacity: u8,
     #[serde(default = "default_work_dur")]
     pub work_duration: f32,
     #[serde(default)]
