@@ -98,6 +98,8 @@ pub struct BuildingEntity {
     pub house: Option<HouseState>,
     pub train_queue: Vec<(String, f32)>,
     #[serde(default)]
+    pub rally_point: Option<(f32, f32)>,
+    #[serde(default)]
     pub owner_culture_id: Option<u32>,
 }
 

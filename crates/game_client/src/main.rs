@@ -12,7 +12,10 @@ mod ui_art;
 mod updater;
 mod world_render;
 
-use autosave::{AUTOSAVE_INTERVAL_SECS, AUTOSAVE_SLOTS, AutosaveState, autosave_slot_path, spawn_background_save};
+use autosave::{
+    AUTOSAVE_INTERVAL_SECS, AUTOSAVE_SLOTS, AutosaveState, autosave_slot_path,
+    spawn_background_save_with_meta,
+};
 use bevy::app::AppExit;
 use bevy::camera::{CameraOutputMode, visibility::RenderLayers};
 use bevy::pbr::{DistanceFog, FogFalloff};
@@ -251,10 +254,21 @@ fn autosave_system(
         let slot = auto.next_slot;
         auto.next_slot = (auto.next_slot % AUTOSAVE_SLOTS) + 1;
         let path = autosave_slot_path(slot);
-        spawn_background_save(&game.sim, path);
-        auto.last_saved_label = Some(format!("Autosave #{}", slot));
-        if !exiting {
-            ui.status_banner = Some((format!("Autosaved to slot #{}", slot), 2.5));
+        let label = format!("Autosave #{}", slot);
+        if spawn_background_save_with_meta(
+            &game.sim,
+            path,
+            label.clone(),
+            true,
+            Some(auto.disk_revision.clone()),
+        )
+        .is_ok()
+        {
+            auto.last_saved_label = Some(label);
+            auto.saves_revision = auto.saves_revision.wrapping_add(1);
+            if !exiting {
+                ui.status_banner = Some((format!("Autosaved to slot #{}", slot), 2.5));
+            }
         }
     }
 }

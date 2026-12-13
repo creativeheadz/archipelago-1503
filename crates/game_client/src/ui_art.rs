@@ -21,9 +21,33 @@ pub fn oak_frame() -> egui::Frame {
 
 pub fn apply_anno_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
+
+    // Readable typography baseline across 1080p, 1440p, and 4K displays
+    // (replaces egui's default 9pt Small font, which rendered ~5px tall letters)
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        egui::FontId::new(12.5, egui::FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        egui::FontId::new(14.5, egui::FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        egui::FontId::new(14.5, egui::FontFamily::Proportional),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Monospace,
+        egui::FontId::new(13.0, egui::FontFamily::Monospace),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Heading,
+        egui::FontId::new(20.0, egui::FontFamily::Proportional),
+    );
 
     let v = &mut style.visuals;
     v.dark_mode = true;

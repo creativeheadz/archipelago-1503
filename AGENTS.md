@@ -1,5 +1,9 @@
 # Archipelago 1503 — Project Engineering Instructions
 
+## Mandatory Rule: Always Bump, Tag & Publish Releases for Testers
+- **Always bump the workspace version (`Cargo.toml` + `Cargo.lock`), sync `README.md` (and `assets/screenshots/` when UI/visuals change), commit, tag (`vX.Y.Z`), and push (`main` + tag) after completing gameplay/UI changes** so GitHub Actions builds and publishes the release automatically for external testers (and the in-game self-updater picks it up).
+- When `/home/andrei/Applications/Archipelago-1503-x86_64.AppImage` exists locally, also rebuild `./scripts/build-appimage.sh` and copy `dist/Archipelago-1503-x86_64.AppImage` into `~/Applications/`.
+
 ## Mandatory Rule: README & Release Synchronization (Zero Drift)
 - **`README.md` MUST ALWAYS stay 100% in sync with the repository and every release.**
 - Whenever any version bump (`Cargo.toml`), new content pack (`data/packs/*`), new map size, building, ship/unit, civilization tier, control/hotkey, or gameplay system is added or changed, **update `README.md` in the same change/release** before committing or tagging.

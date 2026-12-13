@@ -14,11 +14,13 @@ use crate::registry::{
     BuildingDef, ContentRegistry, PlacementRule, ProfessionDef, ProfessionRole, RegistryError,
     TechEffect,
 };
-use crate::units::{UnitEntity, UnitFaction, UnitOrder};
+use crate::units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
 use crate::world::{MapSecret, SecretKind, TerrainKind, WorldMap};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+
+pub const MAX_TRAIN_QUEUE: usize = 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SimCommand {
@@ -38,6 +40,18 @@ pub enum SimCommand {
         building_id: u32,
         profession_id: String,
     },
+    CancelQueuedUnit {
+        building_id: u32,
+        queue_index: usize,
+    },
+    SetBuildingRallyPoint {
+        building_id: u32,
+        x: f32,
+        y: f32,
+    },
+    ClearBuildingRallyPoint {
+        building_id: u32,
+    },
     StartResearch {
         tech_id: String,
     },
@@ -45,6 +59,10 @@ pub enum SimCommand {
         unit_ids: Vec<u32>,
         x: f32,
         y: f32,
+    },
+    ArrangeUnitsFormation {
+        unit_ids: Vec<u32>,
+        formation: FormationKind,
     },
     CommandUnitsGather {
         unit_ids: Vec<u32>,
@@ -156,6 +174,8 @@ pub struct Simulation {
     pub random_event_timer: f32,
     #[serde(default)]
     pub cultures: Vec<AiCulture>,
+    #[serde(default)]
+    pub unit_formation: FormationKind,
     pub pending_events: Vec<SimEvent>,
     #[serde(skip)]
     pub behaviors: BehaviorRegistry,
@@ -221,6 +241,7 @@ impl Simulation {
             raider_wave_timer: 140.0,
             random_event_timer: 110.0,
             cultures: Vec::new(),
+            unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
             behaviors: BehaviorRegistry::with_defaults(),
             connectivity_valid: false,
@@ -626,6 +647,7 @@ impl Simulation {
             behavior_cooldown: 0.0,
             house,
             train_queue: Vec::new(),
+            rally_point: None,
             owner_culture_id: None,
         };
 
@@ -894,9 +916,24 @@ impl Simulation {
                     .get(&profession_id)
                     .ok_or_else(|| "Unknown unit".to_string())?
                     .clone();
-                let b_exists = self.buildings.iter().any(|b| b.id == building_id);
-                if !b_exists {
+                let b_info = self
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == building_id && b.owner_culture_id.is_none())
+                    .map(|b| (b.def_id.clone(), b.train_queue.len()));
+                let Some((b_def_id, queue_len)) = b_info else {
                     return Err("Building not found".into());
+                };
+                if let Some(def) = self.registry.buildings.get(&b_def_id) {
+                    if !def.trainable_units.contains(&profession_id) {
+                        return Err(format!("{} cannot train {}", def.name, prof.name));
+                    }
+                }
+                if queue_len >= MAX_TRAIN_QUEUE {
+                    return Err(format!(
+                        "Training queue is full (max {} units).",
+                        MAX_TRAIN_QUEUE
+                    ));
                 }
                 for (k, &cost) in &prof.train_cost {
                     if k == "gold" {
@@ -916,6 +953,97 @@ impl Simulation {
                 }
                 if let Some(b) = self.buildings.iter_mut().find(|b| b.id == building_id) {
                     b.train_queue.push((profession_id, prof.train_time));
+                }
+                Ok(())
+            }
+            SimCommand::CancelQueuedUnit {
+                building_id,
+                queue_index,
+            } => {
+                let removed_pid = {
+                    let Some(b) = self
+                        .buildings
+                        .iter_mut()
+                        .find(|b| b.id == building_id && b.owner_culture_id.is_none())
+                    else {
+                        return Err("Building not found".into());
+                    };
+                    if queue_index >= b.train_queue.len() {
+                        return Err("Queued unit no longer in backlog".into());
+                    }
+                    b.train_queue.remove(queue_index).0
+                };
+                // Full 100% refund when cancelling a queued unit
+                if let Some(prof) = self.registry.professions.get(&removed_pid).cloned() {
+                    for (k, &cost) in &prof.train_cost {
+                        if k == "gold" {
+                            self.economy.gold += cost as f32;
+                        } else {
+                            *self.stockpile.entry(k.clone()).or_insert(0) += cost;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            SimCommand::SetBuildingRallyPoint { building_id, x, y } => {
+                let def_id = self
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == building_id && b.owner_culture_id.is_none())
+                    .map(|b| b.def_id.clone())
+                    .ok_or_else(|| "Building not found".to_string())?;
+                let Some(def) = self.registry.buildings.get(&def_id).cloned() else {
+                    return Err("Unknown building type".into());
+                };
+                if def.trainable_units.is_empty() {
+                    return Err("This building does not train units.".into());
+                }
+                let rx = x.clamp(0.5, self.map.width as f32 - 0.5);
+                let ry = y.clamp(0.5, self.map.height as f32 - 0.5);
+                let tx = rx.floor() as u16;
+                let ty = ry.floor() as u16;
+                let tile = self.map.get(tx, ty);
+
+                let mut has_land = false;
+                let mut has_ship = false;
+                let mut has_air = false;
+                for pid in &def.trainable_units {
+                    if let Some(p) = self.registry.professions.get(pid) {
+                        match p.role {
+                            ProfessionRole::Ship => has_ship = true,
+                            ProfessionRole::Aircraft => has_air = true,
+                            _ => has_land = true,
+                        }
+                    }
+                }
+                if !has_air {
+                    if has_ship && !has_land && !tile.terrain.is_water() {
+                        return Err("Shipyard meeting point must be on open water!".into());
+                    }
+                    if has_land && !has_ship {
+                        if !tile.terrain.is_walkable_land() || tile.building_id.is_some() {
+                            return Err("Meeting point must be on open walkable land!".into());
+                        }
+                    }
+                }
+                if let Some(b) = self.buildings.iter_mut().find(|b| b.id == building_id) {
+                    b.rally_point = Some((rx, ry));
+                }
+                self.pending_events.push(SimEvent::FloatingText {
+                    x: rx,
+                    y: ry,
+                    text: "Meeting point set!".into(),
+                    color: [0.98, 0.85, 0.35],
+                });
+                Ok(())
+            }
+            SimCommand::ClearBuildingRallyPoint { building_id } => {
+                if let Some(b) = self
+                    .buildings
+                    .iter_mut()
+                    .find(|b| b.id == building_id && b.owner_culture_id.is_none())
+                {
+                    b.rally_point = None;
                 }
                 Ok(())
             }
@@ -959,72 +1087,26 @@ impl Simulation {
                 Ok(())
             }
             SimCommand::CommandUnitsMove { unit_ids, x, y } => {
-                let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
-                let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
-                let target_tile = self.map.get(tx, ty);
-                let mut blocked_land = false;
-                let mut blocked_ship = false;
-                for (i, uid) in unit_ids.into_iter().enumerate() {
-                    let spread_x = ((i % 3) as f32 - 1.0) * 0.5;
-                    let spread_y = ((i / 3) as f32 - 0.5) * 0.5;
-                    if let Some(u) = self
-                        .units
-                        .iter_mut()
-                        .find(|u| u.id == uid && u.faction == UnitFaction::Player)
-                    {
-                        let sx = u.x.clamp(0.0, (self.map.width - 1) as f32) as u16;
-                        let sy = u.y.clamp(0.0, (self.map.height - 1) as f32) as u16;
-                        if u.is_flying {
-                            u.path.clear();
-                            u.order = UnitOrder::MoveTo {
-                                x: (tx as f32 + 0.5 + spread_x).clamp(0.5, self.map.width as f32 - 0.5),
-                                y: (ty as f32 + 0.5 + spread_y).clamp(0.5, self.map.height as f32 - 0.5),
-                            };
-                        } else if u.is_ship {
-                            if let Some(path) = find_water_path(&self.map, (sx, sy), (tx, ty)) {
-                                u.path = path;
-                                u.order = UnitOrder::MoveTo {
-                                    x: tx as f32 + 0.5,
-                                    y: ty as f32 + 0.5,
-                                };
-                            } else {
-                                blocked_ship = true;
-                            }
-                        } else if !target_tile.terrain.is_walkable_land() {
-                            blocked_land = true;
-                        } else if let Some(path) =
-                            find_land_path(&self.map, (sx, sy), (tx, ty), false)
-                        {
-                            // Keep destination strictly on a walkable land tile (never underwater!)
-                            let dest_x = (tx as f32 + 0.5 + spread_x)
-                                .clamp(0.5, self.map.width as f32 - 0.5);
-                            let dest_y = (ty as f32 + 0.5 + spread_y)
-                                .clamp(0.5, self.map.height as f32 - 0.5);
-                            let (fx, fy) = if self
-                                .map
-                                .get(dest_x as u16, dest_y as u16)
-                                .terrain
-                                .is_walkable_land()
-                            {
-                                (dest_x, dest_y)
-                            } else {
-                                (tx as f32 + 0.5, ty as f32 + 0.5)
-                            };
-                            u.path = path;
-                            u.order = UnitOrder::MoveTo { x: fx, y: fy };
-                        } else {
-                            blocked_land = true;
-                        }
-                    }
-                }
-                if blocked_land {
-                    self.pending_events.push(SimEvent::BannerNotice {
-                        text: "Land units cannot cross open water or mountains — route around terrain or use a Ship!".into(),
-                    });
-                } else if blocked_ship {
-                    self.pending_events.push(SimEvent::BannerNotice {
-                        text: "Ships can only sail across open water!".into(),
-                    });
+                let formation = self.unit_formation;
+                self.command_units_move_in_formation(&unit_ids, x, y, formation);
+                Ok(())
+            }
+            SimCommand::ArrangeUnitsFormation {
+                unit_ids,
+                formation,
+            } => {
+                self.unit_formation = formation;
+                let selected: Vec<(f32, f32)> = self
+                    .units
+                    .iter()
+                    .filter(|u| u.faction == UnitFaction::Player && unit_ids.contains(&u.id))
+                    .map(|u| (u.x, u.y))
+                    .collect();
+                if !selected.is_empty() {
+                    let n = selected.len() as f32;
+                    let cx = selected.iter().map(|p| p.0).sum::<f32>() / n;
+                    let cy = selected.iter().map(|p| p.1).sum::<f32>() / n;
+                    self.command_units_move_in_formation(&unit_ids, cx, cy, formation);
                 }
                 Ok(())
             }
@@ -2599,8 +2681,314 @@ impl Simulation {
                 - self.economy.upkeep_gold_per_min;
     }
 
+    fn is_valid_unit_spot(&self, x: f32, y: f32, is_ship: bool, is_flying: bool) -> bool {
+        if x < 0.6
+            || y < 0.6
+            || x > self.map.width as f32 - 0.6
+            || y > self.map.height as f32 - 0.6
+        {
+            return false;
+        }
+        if is_flying {
+            return true;
+        }
+        let tx = x.floor() as u16;
+        let ty = y.floor() as u16;
+        let tile = self.map.get(tx, ty);
+        if is_ship {
+            tile.terrain.is_water() && tile.building_id.is_none()
+        } else {
+            tile.terrain.is_walkable_land() && tile.building_id.is_none()
+        }
+    }
+
+    /// Checks whether `(x, y)` is already claimed by another unit (standing there or marching there) or in `reserved`.
+    fn is_spot_occupied(
+        &self,
+        x: f32,
+        y: f32,
+        is_ship: bool,
+        is_flying: bool,
+        exclude_uid: Option<u32>,
+        reserved: &[(f32, f32)],
+        min_sep: f32,
+    ) -> bool {
+        let min_sep2 = min_sep * min_sep;
+        if reserved
+            .iter()
+            .any(|&(rx, ry)| (rx - x).powi(2) + (ry - y).powi(2) < min_sep2)
+        {
+            return true;
+        }
+        for u in &self.units {
+            if u.hp <= 0
+                || Some(u.id) == exclude_uid
+                || u.is_ship != is_ship
+                || u.is_flying != is_flying
+            {
+                continue;
+            }
+            let (ux, uy) = match u.order {
+                UnitOrder::MoveTo { x: mx, y: my } => (mx, my),
+                _ => (u.x, u.y),
+            };
+            if (ux - x).powi(2) + (uy - y).powi(2) < min_sep2 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Finds the nearest free, neat grid formation slot around `(anchor_x, anchor_y)` for a unit.
+    fn find_free_formation_slot(
+        &self,
+        anchor_x: f32,
+        anchor_y: f32,
+        is_ship: bool,
+        is_flying: bool,
+        exclude_uid: Option<u32>,
+        reserved: &[(f32, f32)],
+    ) -> (f32, f32) {
+        let spacing = if is_ship {
+            1.35
+        } else if is_flying {
+            1.20
+        } else {
+            0.78
+        };
+        let min_sep = if is_ship {
+            1.05
+        } else if is_flying {
+            0.95
+        } else {
+            0.60
+        };
+
+        // Ordered expanding grid ranks & files around the anchor point so units stand in neat rows
+        let mut grid_pts: Vec<(i32, i32)> = Vec::with_capacity(169);
+        for gy in -6..=6_i32 {
+            for gx in -6..=6_i32 {
+                grid_pts.push((gx, gy));
+            }
+        }
+        grid_pts.sort_by_key(|&(gx, gy)| {
+            let ring = gx.abs().max(gy.abs());
+            (ring, gy.abs(), gx.abs(), gy, gx)
+        });
+
+        for (gx, gy) in grid_pts {
+            let cx = (anchor_x + gx as f32 * spacing).clamp(0.6, self.map.width as f32 - 0.6);
+            let cy = (anchor_y + gy as f32 * spacing).clamp(0.6, self.map.height as f32 - 0.6);
+            if !self.is_valid_unit_spot(cx, cy, is_ship, is_flying) {
+                continue;
+            }
+            if !self.is_spot_occupied(cx, cy, is_ship, is_flying, exclude_uid, reserved, min_sep) {
+                return (cx, cy);
+            }
+        }
+        (
+            anchor_x.clamp(0.6, self.map.width as f32 - 0.6),
+            anchor_y.clamp(0.6, self.map.height as f32 - 0.6),
+        )
+    }
+
+    fn route_unit_to_slot(&mut self, unit_id: u32, dest_x: f32, dest_y: f32) -> bool {
+        let Some((sx, sy, is_ship, is_flying)) = self
+            .units
+            .iter()
+            .find(|u| u.id == unit_id && u.faction == UnitFaction::Player)
+            .map(|u| {
+                (
+                    u.x.clamp(0.0, (self.map.width - 1) as f32) as u16,
+                    u.y.clamp(0.0, (self.map.height - 1) as f32) as u16,
+                    u.is_ship,
+                    u.is_flying,
+                )
+            })
+        else {
+            return false;
+        };
+        let tx = dest_x.clamp(0.0, (self.map.width - 1) as f32) as u16;
+        let ty = dest_y.clamp(0.0, (self.map.height - 1) as f32) as u16;
+
+        if is_flying {
+            if let Some(u) = self.units.iter_mut().find(|u| u.id == unit_id) {
+                u.path.clear();
+                u.order = UnitOrder::MoveTo {
+                    x: dest_x.clamp(0.5, self.map.width as f32 - 0.5),
+                    y: dest_y.clamp(0.5, self.map.height as f32 - 0.5),
+                };
+            }
+            return true;
+        }
+        if is_ship {
+            if let Some(path) = find_water_path(&self.map, (sx, sy), (tx, ty)) {
+                if let Some(u) = self.units.iter_mut().find(|u| u.id == unit_id) {
+                    u.path = path;
+                    u.order = UnitOrder::MoveTo {
+                        x: dest_x,
+                        y: dest_y,
+                    };
+                }
+                return true;
+            }
+            return false;
+        }
+        if let Some(path) = find_land_path(&self.map, (sx, sy), (tx, ty), false) {
+            if let Some(u) = self.units.iter_mut().find(|u| u.id == unit_id) {
+                u.path = path;
+                u.order = UnitOrder::MoveTo {
+                    x: dest_x,
+                    y: dest_y,
+                };
+            }
+            return true;
+        }
+        false
+    }
+
+    fn command_units_move_in_formation(
+        &mut self,
+        unit_ids: &[u32],
+        x: f32,
+        y: f32,
+        formation: FormationKind,
+    ) {
+        let anchor_x = x.clamp(0.6, self.map.width as f32 - 0.6);
+        let anchor_y = y.clamp(0.6, self.map.height as f32 - 0.6);
+        let tx = anchor_x.floor() as u16;
+        let ty = anchor_y.floor() as u16;
+        let target_terrain = self.map.get(tx, ty).terrain;
+
+        // Partition selected units by domain (land, ship, air) so each group gets tailored spacing
+        // and melee troops form the front rank ahead of ranged/support units.
+        let mut land_ids: Vec<(u8, u32)> = Vec::new();
+        let mut ship_ids: Vec<u32> = Vec::new();
+        let mut air_ids: Vec<u32> = Vec::new();
+        for &uid in unit_ids {
+            if let Some(u) = self
+                .units
+                .iter()
+                .find(|u| u.id == uid && u.faction == UnitFaction::Player && u.hp > 0)
+            {
+                if u.is_flying {
+                    air_ids.push(u.id);
+                } else if u.is_ship {
+                    ship_ids.push(u.id);
+                } else {
+                    let rank_prio = if u.attack_damage >= 8 && u.attack_range <= 2.2 {
+                        0 // Frontline melee (Militiamen)
+                    } else if u.attack_damage > 0 && u.attack_range <= 2.5 {
+                        1 // Scouts
+                    } else if u.attack_damage > 0 {
+                        2 // Ranged (Crossbowmen)
+                    } else {
+                        3 // Villagers / Support
+                    };
+                    land_ids.push((rank_prio, u.id));
+                }
+            }
+        }
+        land_ids.sort_by_key(|&(prio, uid)| (prio, uid));
+        ship_ids.sort();
+        air_ids.sort();
+
+        let mut blocked_land = false;
+        let mut blocked_ship = false;
+
+        // 1. Land squad formation
+        if !land_ids.is_empty() {
+            if !target_terrain.is_walkable_land() {
+                blocked_land = true;
+            } else {
+                let offsets = formation.compute_offsets(land_ids.len(), 0.78);
+                let mut reserved: Vec<(f32, f32)> = Vec::new();
+                for ((_, uid), (dx, dy)) in land_ids.into_iter().zip(offsets.into_iter()) {
+                    let cand_x = (anchor_x + dx).clamp(0.6, self.map.width as f32 - 0.6);
+                    let cand_y = (anchor_y + dy).clamp(0.6, self.map.height as f32 - 0.6);
+                    let (fx, fy) = if self.is_valid_unit_spot(cand_x, cand_y, false, false)
+                        && !reserved
+                            .iter()
+                            .any(|&(rx, ry)| (rx - cand_x).powi(2) + (ry - cand_y).powi(2) < 0.36)
+                    {
+                        (cand_x, cand_y)
+                    } else {
+                        self.find_free_formation_slot(
+                            anchor_x,
+                            anchor_y,
+                            false,
+                            false,
+                            Some(uid),
+                            &reserved,
+                        )
+                    };
+                    if self.route_unit_to_slot(uid, fx, fy) {
+                        reserved.push((fx, fy));
+                    } else if self.route_unit_to_slot(uid, tx as f32 + 0.5, ty as f32 + 0.5) {
+                        reserved.push((tx as f32 + 0.5, ty as f32 + 0.5));
+                    } else {
+                        blocked_land = true;
+                    }
+                }
+            }
+        }
+
+        // 2. Naval fleet formation
+        if !ship_ids.is_empty() {
+            if !target_terrain.is_water() {
+                blocked_ship = true;
+            } else {
+                let offsets = formation.compute_offsets(ship_ids.len(), 1.35);
+                let mut reserved: Vec<(f32, f32)> = Vec::new();
+                for (uid, (dx, dy)) in ship_ids.into_iter().zip(offsets.into_iter()) {
+                    let cand_x = (anchor_x + dx).clamp(0.6, self.map.width as f32 - 0.6);
+                    let cand_y = (anchor_y + dy).clamp(0.6, self.map.height as f32 - 0.6);
+                    let (fx, fy) = if self.is_valid_unit_spot(cand_x, cand_y, true, false) {
+                        (cand_x, cand_y)
+                    } else {
+                        self.find_free_formation_slot(
+                            anchor_x,
+                            anchor_y,
+                            true,
+                            false,
+                            Some(uid),
+                            &reserved,
+                        )
+                    };
+                    if self.route_unit_to_slot(uid, fx, fy) {
+                        reserved.push((fx, fy));
+                    } else if self.route_unit_to_slot(uid, tx as f32 + 0.5, ty as f32 + 0.5) {
+                        reserved.push((tx as f32 + 0.5, ty as f32 + 0.5));
+                    } else {
+                        blocked_ship = true;
+                    }
+                }
+            }
+        }
+
+        // 3. Air wing formation
+        if !air_ids.is_empty() {
+            let offsets = formation.compute_offsets(air_ids.len(), 1.20);
+            for (uid, (dx, dy)) in air_ids.into_iter().zip(offsets.into_iter()) {
+                let fx = (anchor_x + dx).clamp(0.6, self.map.width as f32 - 0.6);
+                let fy = (anchor_y + dy).clamp(0.6, self.map.height as f32 - 0.6);
+                self.route_unit_to_slot(uid, fx, fy);
+            }
+        }
+
+        if blocked_land {
+            self.pending_events.push(SimEvent::BannerNotice {
+                text: "Land units cannot cross open water or mountains — route around terrain or use a Ship!".into(),
+            });
+        } else if blocked_ship {
+            self.pending_events.push(SimEvent::BannerNotice {
+                text: "Ships can only sail across open water!".into(),
+            });
+        }
+    }
+
     fn step_training_and_research(&mut self, dt: f32, research_bonus: f32) {
-        let mut spawns: Vec<(String, f32, f32)> = Vec::new();
+        let mut spawns: Vec<(String, f32, f32, Option<(f32, f32)>)> = Vec::new();
         for b in &mut self.buildings {
             if let Some((prof_id, rem)) = b.train_queue.first_mut() {
                 *rem -= dt;
@@ -2611,28 +2999,55 @@ impl Simulation {
                         .professions
                         .get(&pid)
                         .map(|p| p.role);
+                    let rally = b.rally_point;
                     if role == Some(ProfessionRole::Ship) {
                         let (wx, wy) = self.map.find_water_near(b.tile_x, b.tile_y);
-                        spawns.push((pid, wx as f32 + 0.5, wy as f32 + 0.5));
+                        spawns.push((pid, wx as f32 + 0.5, wy as f32 + 0.5, rally));
                     } else if role == Some(ProfessionRole::Aircraft) {
                         let (cx, cy) = b.center();
-                        spawns.push((pid, cx, cy));
+                        spawns.push((pid, cx, cy, rally));
                     } else {
                         let (ex, ey) = b.access_tile(&self.map);
-                        spawns.push((pid, ex as f32 + 0.5, ey as f32 + 0.5));
+                        spawns.push((pid, ex as f32 + 0.5, ey as f32 + 0.5, rally));
                     }
                     b.train_queue.remove(0);
                 }
             }
         }
-        for (pid, x, y) in spawns {
-            self.spawn_unit(&pid, UnitFaction::Player, x, y);
-            self.pending_events.push(SimEvent::FloatingText {
-                x,
-                y,
-                text: format!("{} ready!", pid),
-                color: [0.45, 0.78, 0.98],
-            });
+        let mut reserved_slots: Vec<(f32, f32)> = Vec::new();
+        for (pid, x, y, rally_point) in spawns {
+            if let Some(uid) = self.spawn_unit(&pid, UnitFaction::Player, x, y) {
+                let (is_ship, is_flying, display_name) = self
+                    .units
+                    .iter()
+                    .find(|u| u.id == uid)
+                    .map(|u| (u.is_ship, u.is_flying, u.name.clone()))
+                    .unwrap_or((false, false, pid.clone()));
+
+                // Pick a free, neat formation slot at the building's Meeting Point (or outside the exit)
+                // so newly trained units never stack on top of or block one another.
+                let (anchor_x, anchor_y) = rally_point.unwrap_or((x, y));
+                let (slot_x, slot_y) = self.find_free_formation_slot(
+                    anchor_x,
+                    anchor_y,
+                    is_ship,
+                    is_flying,
+                    Some(uid),
+                    &reserved_slots,
+                );
+                reserved_slots.push((slot_x, slot_y));
+
+                if rally_point.is_some() || (slot_x - x).hypot(slot_y - y) > 0.12 {
+                    let _ = self.route_unit_to_slot(uid, slot_x, slot_y);
+                }
+
+                self.pending_events.push(SimEvent::FloatingText {
+                    x,
+                    y,
+                    text: format!("{} ready!", display_name),
+                    color: [0.45, 0.78, 0.98],
+                });
+            }
         }
 
         if let Some(mut res) = self.economy.active_research.take() {
@@ -3099,6 +3514,72 @@ impl Simulation {
         }
 
         self.units.retain(|u| u.hp > 0);
+        self.separate_overlapping_idle_units(dt);
+    }
+
+    /// Gently nudges apart idle same-faction units that are stacked closer than `min_d`
+    /// without disturbing units already arranged in neat formations (`spacing = 0.78`).
+    fn separate_overlapping_idle_units(&mut self, dt: f32) {
+        let n = self.units.len();
+        if n < 2 {
+            return;
+        }
+        let mut pushes = vec![(0.0_f32, 0.0_f32); n];
+        for i in 0..n {
+            if !matches!(self.units[i].order, UnitOrder::Idle) {
+                continue;
+            }
+            for j in (i + 1)..n {
+                if !matches!(self.units[j].order, UnitOrder::Idle)
+                    || self.units[i].faction != self.units[j].faction
+                    || self.units[i].is_ship != self.units[j].is_ship
+                    || self.units[i].is_flying != self.units[j].is_flying
+                {
+                    continue;
+                }
+                let min_d = if self.units[i].is_ship {
+                    0.85
+                } else if self.units[i].is_flying {
+                    0.80
+                } else {
+                    0.44
+                };
+                let dx = self.units[j].x - self.units[i].x;
+                let dy = self.units[j].y - self.units[i].y;
+                let d2 = dx * dx + dy * dy;
+                if d2 < min_d * min_d {
+                    let (nx, ny, dist) = if d2 < 1e-5 {
+                        let angle = ((self.units[i].id.wrapping_mul(37)
+                            ^ self.units[j].id.wrapping_mul(17))
+                            % 360) as f32
+                            * std::f32::consts::TAU
+                            / 360.0;
+                        (angle.cos(), angle.sin(), 0.0)
+                    } else {
+                        let d = d2.sqrt();
+                        (dx / d, dy / d, d)
+                    };
+                    let push = (min_d - dist) * 0.5 * (dt * 4.5).min(0.45);
+                    pushes[i].0 -= nx * push;
+                    pushes[i].1 -= ny * push;
+                    pushes[j].0 += nx * push;
+                    pushes[j].1 += ny * push;
+                }
+            }
+        }
+        for i in 0..n {
+            let (px, py) = pushes[i];
+            if px.abs() < 1e-4 && py.abs() < 1e-4 {
+                continue;
+            }
+            let cand_x = self.units[i].x + px;
+            let cand_y = self.units[i].y + py;
+            if self.is_valid_unit_spot(cand_x, cand_y, self.units[i].is_ship, self.units[i].is_flying)
+            {
+                self.units[i].x = cand_x;
+                self.units[i].y = cand_y;
+            }
+        }
     }
 
     fn move_unit_along_path(&mut self, i: usize, dt: f32, fallback_x: f32, fallback_y: f32) -> bool {
@@ -4654,6 +5135,7 @@ impl Simulation {
             behavior_cooldown: 0.0,
             house,
             train_queue: Vec::new(),
+            rally_point: None,
             owner_culture_id: Some(culture_id),
         });
         Some(id)

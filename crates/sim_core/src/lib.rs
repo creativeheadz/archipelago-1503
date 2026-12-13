@@ -21,6 +21,6 @@ pub use registry::{
     ProductionChainStep, ProfessionDef, ProfessionRole, RegistryError, ResourceCategory,
     ResourceDef, TechDef, TechEffect,
 };
-pub use sim::{PlacementResult, SimCommand, Simulation};
-pub use units::{UnitEntity, UnitFaction, UnitOrder};
+pub use sim::{MAX_TRAIN_QUEUE, PlacementResult, SimCommand, Simulation};
+pub use units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
 pub use world::{MapSecret, MapSizePreset, SecretKind, TerrainKind, Tile, WorldMap};

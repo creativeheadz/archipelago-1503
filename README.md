@@ -1,4 +1,4 @@
-# Archipelago 1503 (`v0.2.7`)
+# Archipelago 1503 (`v0.2.8`)
 
 A Linux-first, cross-platform **city-builder & RTS framework + playable 3D prototype** inspired by **Anno 1503** and **Age of Empires II**, built in **Rust** with **Bevy 0.19** and **egui**.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.7)
+## Screenshots (In-Game v0.2.8)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -28,7 +28,7 @@ chmod +x Archipelago-1503-x86_64.AppImage
 ./Archipelago-1503-x86_64.AppImage
 ```
 
-*(Built on Ubuntu 22.04 for broad Linux compatibility; savegames are stored in `~/.local/share/archipelago-1503/savegame.json`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
+*(Built on Ubuntu 22.04 for broad Linux compatibility; named savegames and rotating autosaves are stored in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
 
 ### Self-Updating
 - Click **Updates** in the top bar (or leave **Check GitHub on startup** enabled):
@@ -59,11 +59,14 @@ You can also build the AppImage locally from source anytime:
 - **Civilization Epochs & Flying Craft (`03_digital_age`):**
   - Progress from **Pioneers → Settlers → Citizens → Merchants → Digital Citizens**!
   - Slot in **Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Tech Exchange Hub**, **Broadcast & Data Tower**, and the **Skyport Aerodrome** to build **Recon Gyrocopters** and **Sky-Courier Airships** that fly smoothly over oceans, mountains, and islands.
-- **Age of Empires II Hybrid Layer & Living NPCs:**
-  - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Naval Vessels**, and **Flying Craft**; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
+- **Age of Empires II Hybrid Layer, Formations & Living NPCs:**
+  - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Naval Vessels**, and **Flying Craft** in neat **Box / Line / Wedge / Loose** formations; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
+  - **Training Backlogs & Meeting Points (Rally Points):** Queue up to 20 units per Barracks, Archery Range, Harbor Shipyard, or Skyport Aerodrome (`Shift+Click` queues 5; click any backlog chip to cancel with 100% refund), set a **3D Meeting Point flag** (button or Right-Click ground/water while selected), and watch newly trained units march straight into non-overlapping ranks.
   - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (`NPCs` panel).
-- **Camera, Soundscape & Autosaves:**
-  - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel), and 3 rotating autosave slots in `~/.local/share/archipelago-1503/saves/`.
+- **Camera, Readable Scaled UI, Soundscape & Named Saves:**
+  - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel).
+  - **4K-Ready Readable UI & UI Scale:** Crisp high-legibility inspector & build cards with persisted **Auto / 100%–200% UI Scale** in the Game Menu and via `Ctrl +` / `Ctrl -` / `Ctrl 0`.
+  - **Named Savegames Manager (`Saves`):** Name, load, rename, or delete saved archipelagos across different map sizes without overwriting older worlds, alongside 3 rotating autosave slots in `~/.local/share/archipelago-1503/saves/` (autosaves can be promoted to permanent named saves with **Keep As...**).
 
 ---
 
@@ -145,9 +148,11 @@ cargo test --workspace
 | Left-Click (Build Mode) | Place building (`Shift+Click` to keep placing; drag for Dirt Roads) |
 | Right-Click / `Esc` | Cancel Build/Demolish mode |
 | Left-Click / Drag Box (Select Mode) | Select building, NPC, or box-select units, ships & aircraft |
-| Right-Click (Units Selected) | **Move** (land/water/air), **Gather** (Villagers), **Fish** (Fishing Boats on water), **Board** (land units onto Troop Transport), **Disembark** (loaded Transport onto shore), or **Attack** enemies |
+| Right-Click (Units Selected) | **Move in formation** (land/water/air), **Gather** (Villagers), **Fish** (Fishing Boats on water), **Board** (land units onto Troop Transport), **Disembark** (loaded Transport onto shore), or **Attack** enemies |
+| Right-Click (Training Building Selected) | Set the **Meeting Point (Rally Point)** flag where newly trained units march & form up (`Shift+Click` train buttons to queue 5) |
+| `Ctrl +` / `Ctrl -` / `Ctrl 0` | Adjust **UI Scale** (100%–200% / Auto for 1440p & 4K displays; persisted) |
 | `X` | Toggle Demolish mode (50% Gold & goods refund) |
-| `Esc` | Open Game Menu (Save/Load, New Archipelago Size, Peaceful/Skirmish) |
+| `Esc` | Open Game Menu (Named Saves, UI Scale, New Archipelago Size, Peaceful/Skirmish) |
 
 ### Suggested Progression Path
 1. **Pioneer Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Citizen Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.

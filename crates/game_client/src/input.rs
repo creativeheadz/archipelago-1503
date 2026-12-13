@@ -24,29 +24,31 @@ pub fn update_camera_and_cursor(
     let right = Vec3::new(rig.yaw.cos(), 0.0, -rig.yaw.sin()).normalize();
     let pan_speed = rig.target_distance * 0.95 * dt;
 
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-        rig.target_focus += forward * pan_speed;
-    }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-        rig.target_focus -= forward * pan_speed;
-    }
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-        rig.target_focus -= right * pan_speed;
-    }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-        rig.target_focus += right * pan_speed;
-    }
-    if keys.pressed(KeyCode::KeyQ) {
-        rig.target_yaw -= 1.45 * dt;
-    }
-    if keys.pressed(KeyCode::KeyE) {
-        rig.target_yaw += 1.45 * dt;
-    }
-    if keys.pressed(KeyCode::KeyR) {
-        rig.target_pitch = (rig.target_pitch + 0.75 * dt).clamp(0.36, 1.25);
-    }
-    if keys.pressed(KeyCode::KeyF) {
-        rig.target_pitch = (rig.target_pitch - 0.75 * dt).clamp(0.36, 1.25);
+    if !ui.keyboard_captured_by_ui {
+        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+            rig.target_focus += forward * pan_speed;
+        }
+        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+            rig.target_focus -= forward * pan_speed;
+        }
+        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+            rig.target_focus -= right * pan_speed;
+        }
+        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+            rig.target_focus += right * pan_speed;
+        }
+        if keys.pressed(KeyCode::KeyQ) {
+            rig.target_yaw -= 1.45 * dt;
+        }
+        if keys.pressed(KeyCode::KeyE) {
+            rig.target_yaw += 1.45 * dt;
+        }
+        if keys.pressed(KeyCode::KeyR) {
+            rig.target_pitch = (rig.target_pitch + 0.75 * dt).clamp(0.36, 1.25);
+        }
+        if keys.pressed(KeyCode::KeyF) {
+            rig.target_pitch = (rig.target_pitch - 0.75 * dt).clamp(0.36, 1.25);
+        }
     }
 
     let Ok(win) = windows.single() else {
@@ -55,7 +57,8 @@ pub fn update_camera_and_cursor(
     let cursor = win.cursor_position();
 
     // Middle-mouse drag OR Space + Left-drag to pan smoothly
-    let space_pan = keys.pressed(KeyCode::Space) && mouse.pressed(MouseButton::Left);
+    let space_pan =
+        !ui.keyboard_captured_by_ui && keys.pressed(KeyCode::Space) && mouse.pressed(MouseButton::Left);
     if space_pan && !ui.pointer_over_ui {
         ui.space_pan_active = true;
     }
@@ -116,15 +119,26 @@ pub fn update_camera_and_cursor(
     }
 
     if keys.just_pressed(KeyCode::Escape) {
-        if ui.tool != ToolMode::Select {
+        if ui.rename_target_path.is_some() {
+            ui.rename_target_path = None;
+            ui.rename_draft.clear();
+        } else if ui.delete_confirm_path.is_some() {
+            ui.delete_confirm_path = None;
+        } else if ui.show_saves_modal {
+            ui.show_saves_modal = false;
+        } else if ui.tool != ToolMode::Select {
             ui.tool = ToolMode::Select;
             ui.drag_select_start = None;
             ui.drag_select_current = None;
-        } else {
+        } else if !ui.keyboard_captured_by_ui {
             ui.show_game_menu = !ui.show_game_menu;
         }
     }
-    if keys.just_pressed(KeyCode::KeyX) && !ui.show_game_menu {
+    if !ui.keyboard_captured_by_ui
+        && keys.just_pressed(KeyCode::KeyX)
+        && !ui.show_game_menu
+        && !ui.show_saves_modal
+    {
         ui.tool = ToolMode::Demolish;
     }
 }
@@ -294,6 +308,28 @@ pub fn handle_world_clicks(
                 });
                 sound.play(SoundEffect::UiClick);
             }
+        } else if let (Some(bid), Some((tx, ty))) = (ui.selected_building_id, ui.hovered_tile) {
+            // AoE2-style shortcut: right-click anywhere while a training building is selected to set its Meeting Point
+            let can_train = game
+                .sim
+                .buildings
+                .iter()
+                .find(|b| b.id == bid && b.owner_culture_id.is_none())
+                .and_then(|b| game.sim.registry.buildings.get(&b.def_id))
+                .map(|def| !def.trainable_units.is_empty())
+                .unwrap_or(false);
+            if can_train {
+                let wx = tx as f32 + 0.5;
+                let wy = ty as f32 + 0.5;
+                match game.sim.issue_command(SimCommand::SetBuildingRallyPoint {
+                    building_id: bid,
+                    x: wx,
+                    y: wy,
+                }) {
+                    Ok(()) => sound.play(SoundEffect::UiClick),
+                    Err(msg) => ui.status_banner = Some((msg, 3.0)),
+                }
+            }
         }
         return;
     }
@@ -324,6 +360,25 @@ pub fn handle_world_clicks(
                                 ui.status_banner = Some((msg, 3.0));
                             }
                         }
+                    }
+                }
+            }
+        }
+        ToolMode::SetRallyPoint(bid) => {
+            if mouse.just_pressed(MouseButton::Left) {
+                if let Some((tx, ty)) = ui.hovered_tile {
+                    let wx = tx as f32 + 0.5;
+                    let wy = ty as f32 + 0.5;
+                    match game.sim.issue_command(SimCommand::SetBuildingRallyPoint {
+                        building_id: bid,
+                        x: wx,
+                        y: wy,
+                    }) {
+                        Ok(()) => {
+                            sound.play(SoundEffect::UiClick);
+                            ui.tool = ToolMode::Select;
+                        }
+                        Err(msg) => ui.status_banner = Some((msg, 3.0)),
                     }
                 }
             }

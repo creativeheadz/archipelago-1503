@@ -1,8 +1,12 @@
-use crate::autosave::{AutosaveState, latest_save_path, manual_save_path, spawn_background_save};
+use crate::autosave::{
+    AutosaveState, SaveEntry, delete_save, format_file_size, format_relative_age, list_saves,
+    map_size_short_name, rename_save, resolve_named_save, saves_dir,
+    spawn_background_save_with_meta, suggest_save_name,
+};
 use crate::entity_render::{EntityVisualMap, building_warning_height};
 use crate::npc_mind::NpcMindManager;
 use crate::sound::{MusicSource, SoundEffect, SoundSystem};
-use crate::state::{CameraRig, GameSim, ToolMode, UiState};
+use crate::state::{CameraRig, GameSim, ToolMode, UI_SCALE_MAX, UI_SCALE_MIN, UiState};
 use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_anno_theme, oak_frame};
 use crate::updater::{
     APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir,
@@ -12,14 +16,16 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{
-    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, DiplomaticRelation, MapSizePreset,
-    NpcProfile, PlacementResult, ResourceCategory, SimCommand, Simulation, TerrainKind, UnitFaction,
+    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, DiplomaticRelation, FormationKind,
+    MapSizePreset, NpcProfile, PlacementResult, ResourceCategory, SimCommand, Simulation,
+    TerrainKind, UnitFaction,
 };
 
 #[allow(clippy::too_many_arguments)]
 pub fn draw_hud(
     mut contexts: EguiContexts,
     mut commands: Commands,
+    windows: Query<&Window>,
     mut game: ResMut<GameSim>,
     mut ui_state: ResMut<UiState>,
     mut rig: ResMut<CameraRig>,
@@ -36,6 +42,45 @@ pub fn draw_hud(
     let ctx = contexts.ctx_mut()?;
     apply_anno_theme(ctx);
     icons.ensure_loaded(ctx);
+
+    let (win_w, win_h) = windows
+        .single()
+        .map(|w| (w.width(), w.height()))
+        .unwrap_or((1440.0, 900.0));
+
+    // Persisted UI Scale keyboard shortcuts (Ctrl+/Ctrl-/Ctrl+0)
+    let zoom_in = ctx.input_mut(|i| {
+        i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_IN)
+            || i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_IN_SECONDARY)
+    });
+    let zoom_out = ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_OUT));
+    let zoom_reset =
+        ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_RESET));
+    if zoom_reset {
+        ui_state.ui_settings.ui_scale = None;
+        ui_state.ui_settings.save();
+        let eff = ui_state.ui_settings.effective_scale(win_w, win_h);
+        ui_state.status_banner = Some((
+            format!("UI Scale: Auto ({:.0}%)", eff * 100.0),
+            3.0,
+        ));
+    } else if zoom_in || zoom_out {
+        let cur = ui_state.ui_settings.effective_scale(win_w, win_h);
+        let delta = if zoom_in { 0.10 } else { -0.10 };
+        let next = (((cur + delta) * 20.0).round() / 20.0).clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        ui_state.ui_settings.ui_scale = Some(next);
+        ui_state.ui_settings.save();
+        ui_state.status_banner = Some((
+            format!("UI Scale: {:.0}% (Ctrl+0 for Auto)", next * 100.0),
+            3.0,
+        ));
+    }
+
+    let target_zoom = ui_state.ui_settings.effective_scale(win_w, win_h);
+    if (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
+        ctx.set_zoom_factor(target_zoom);
+    }
+    let zoom = ctx.zoom_factor().max(0.5);
 
     // Background world-projected popups + AoE2 drag-select marquee
     let painter = ctx.layer_painter(egui::LayerId::new(
@@ -56,10 +101,10 @@ pub fn draw_hud(
                     (alpha * 255.0) as u8,
                 );
                 painter.text(
-                    egui::pos2(vp.x, vp.y),
+                    egui::pos2(vp.x / zoom, vp.y / zoom),
                     egui::Align2::CENTER_CENTER,
                     &p.text,
-                    egui::FontId::proportional(14.0),
+                    egui::FontId::proportional(14.5),
                     col,
                 );
             }
@@ -89,7 +134,7 @@ pub fn draw_hud(
                         let label = format!("! {}", warn.short_label());
                         let galley = painter.layout_no_wrap(
                             label,
-                            egui::FontId::proportional(12.5),
+                            egui::FontId::proportional(13.5),
                             if warn.is_territory_issue() {
                                 egui::Color32::from_rgb(255, 210, 195)
                             } else {
@@ -98,7 +143,7 @@ pub fn draw_hud(
                         );
                         let pad = egui::vec2(8.0, 4.0);
                         let rect = egui::Rect::from_center_size(
-                            egui::pos2(vp.x, vp.y - galley.size().y * 0.5),
+                            egui::pos2(vp.x / zoom, vp.y / zoom - galley.size().y * 0.5),
                             galley.size() + pad * 2.0,
                         );
                         let stroke_col = if warn.is_territory_issue() {
@@ -125,7 +170,10 @@ pub fn draw_hud(
     }
     if let (Some(a), Some(b)) = (ui_state.drag_select_start, ui_state.drag_select_current) {
         if a.distance(b) > 8.0 {
-            let rect = egui::Rect::from_two_pos(egui::pos2(a.x, a.y), egui::pos2(b.x, b.y));
+            let rect = egui::Rect::from_two_pos(
+                egui::pos2(a.x / zoom, a.y / zoom),
+                egui::pos2(b.x / zoom, b.y / zoom),
+            );
             painter.rect_filled(
                 rect,
                 0.0,
@@ -150,6 +198,7 @@ pub fn draw_hud(
                 .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
                     ui.set_min_width((full_width - 26.0).max(240.0));
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     ui.horizontal_wrapped(|ui| {
                         // Gold icon + Treasury + Net/min
                         if let Some(tex) = icons.resources.get("gold") {
@@ -374,10 +423,33 @@ pub fn draw_hud(
                         }
 
                         if ui
+                            .button(egui::RichText::new("Saves").strong().color(BRASS_BRIGHT))
+                            .on_hover_text(
+                                "Save, load, rename, or delete named archipelagos without overwriting other maps",
+                            )
+                            .clicked()
+                        {
+                            sound.play(SoundEffect::UiClick);
+                            ui_state.show_saves_modal = !ui_state.show_saves_modal;
+                            if ui_state.show_saves_modal {
+                                refresh_saves_cache(&mut ui_state, &autosave, true);
+                                if ui_state.active_save_name.is_none()
+                                    && ui_state.save_name_input.trim().is_empty()
+                                {
+                                    ui_state.save_name_input =
+                                        suggest_save_name(&game.sim, &ui_state.saves_cache);
+                                }
+                            }
+                        }
+
+                        if ui
                             .button(egui::RichText::new("Menu (Esc)").strong().color(BRASS_BRIGHT))
                             .clicked()
                         {
                             ui_state.show_game_menu = !ui_state.show_game_menu;
+                            if ui_state.show_game_menu {
+                                refresh_saves_cache(&mut ui_state, &autosave, true);
+                            }
                         }
                     });
                 });
@@ -452,6 +524,35 @@ pub fn draw_hud(
         }
     }
 
+    // Meeting Point (Rally Point) placement guidance banner
+    if matches!(ui_state.tool, ToolMode::SetRallyPoint(_)) {
+        let max_hint_w = (full_width - 80.0).clamp(260.0, 620.0);
+        egui::Area::new(egui::Id::new("rally_hint"))
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -310.0])
+            .interactable(false)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                let galley = egui::WidgetText::from(
+                    egui::RichText::new(
+                        "Click open ground (or water for shipyards) to set the Meeting Point — Right-click or Esc to cancel",
+                    )
+                    .strong()
+                    .color(BRASS_BRIGHT),
+                )
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Wrap),
+                    max_hint_w,
+                    egui::TextStyle::Body,
+                );
+                oak_frame()
+                    .inner_margin(egui::Margin::symmetric(14, 6))
+                    .show(ui, |ui| {
+                        ui.add(egui::Label::new(galley).selectable(false));
+                    });
+            });
+    }
+
     // 2. BOTTOM-LEFT: FRAMED MINIMAP + INSPECTOR / UNIT COMMAND CARD
     egui::Window::new("Settlement & Command")
         .anchor(egui::Align2::LEFT_BOTTOM, [10.0, -10.0])
@@ -460,7 +561,7 @@ pub fn draw_hud(
         .title_bar(false)
         .frame(oak_frame())
         .show(ctx, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
                 // Clickable Minimap with brass frame (auto-scales cleanly from 72x56 up to Huge 192x144!)
                 let tile_px = (184.0 / game.sim.map.width as f32)
                     .min(144.0 / game.sim.map.height as f32)
@@ -583,18 +684,26 @@ pub fn draw_hud(
                     }
                 }
 
-                ui.separator();
+                ui.add_space(10.0);
 
-                // Inspector Card
+                // Inspector Card (expands cleanly so every field is visible with zero clipping!)
+                let insp_min_w = if full_width >= 1220.0 {
+                    345.0
+                } else if full_width >= 960.0 {
+                    295.0
+                } else {
+                    255.0
+                };
+                let insp_max_w = insp_min_w + 55.0;
                 ui.vertical(|ui| {
-                    ui.set_min_width(275.0);
-                    ui.set_max_width(305.0);
+                    ui.set_min_width(insp_min_w);
+                    ui.set_max_width(insp_max_w);
 
                     if !ui_state.selected_unit_ids.is_empty() {
                         let count = ui_state.selected_unit_ids.len();
                         ui.label(
                             egui::RichText::new(format!("{} Unit(s) Selected", count))
-                                .size(15.0)
+                                .size(16.5)
                                 .strong()
                                 .color(egui::Color32::from_rgb(130, 238, 165)),
                         );
@@ -605,7 +714,7 @@ pub fn draw_hud(
                                 } else {
                                     format!("• {} (HP {}/{})", u.name, u.hp, u.max_hp)
                                 };
-                                ui.label(label);
+                                ui.label(egui::RichText::new(label).size(14.0).color(PARCHMENT));
                             }
                         }
                         if count == 1 {
@@ -618,12 +727,13 @@ pub fn draw_hud(
                                             u.embarked_units.len(),
                                             u.transport_capacity
                                         ))
+                                        .size(14.0)
                                         .color(BRASS_BRIGHT),
                                     );
                                     for p in &u.embarked_units {
                                         ui.label(
                                             egui::RichText::new(format!("  • {}", p.name))
-                                                .small()
+                                                .size(13.5)
                                                 .color(PARCHMENT_DIM),
                                         );
                                     }
@@ -631,7 +741,7 @@ pub fn draw_hud(
                                 if let Some((ref cargo, amt)) = u.ship_cargo {
                                     ui.label(
                                         egui::RichText::new(format!("Cargo Hold: {} {}", amt, cargo))
-                                            .small()
+                                            .size(13.5)
                                             .color(egui::Color32::from_rgb(138, 214, 248)),
                                     );
                                 }
@@ -641,11 +751,49 @@ pub fn draw_hud(
                             }
                         }
                         ui.separator();
+                        if count >= 2 {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    egui::RichText::new("Formation:")
+                                        .size(13.5)
+                                        .strong()
+                                        .color(BRASS_BRIGHT),
+                                );
+                                for form in [
+                                    FormationKind::Box,
+                                    FormationKind::Line,
+                                    FormationKind::Wedge,
+                                    FormationKind::Staggered,
+                                ] {
+                                    let active = game.sim.unit_formation == form;
+                                    if ui
+                                        .selectable_label(
+                                            active,
+                                            egui::RichText::new(form.label()).size(13.5),
+                                        )
+                                        .on_hover_text(
+                                            "Arrange selected units into this formation now and on future move orders",
+                                        )
+                                        .clicked()
+                                    {
+                                        sound.play(SoundEffect::UiClick);
+                                        let unit_ids: Vec<u32> =
+                                            ui_state.selected_unit_ids.iter().copied().collect();
+                                        let _ = game.sim.issue_command(
+                                            SimCommand::ArrangeUnitsFormation {
+                                                unit_ids,
+                                                formation: form,
+                                            },
+                                        );
+                                    }
+                                }
+                            });
+                        }
                         ui.label(
                             egui::RichText::new(
-                                "Right-click land/water to Move (Aircraft fly anywhere!).\nFishing Boats: right-click water to fish.\nTroops: right-click Transport to board; right-click shore to land.",
+                                "Right-click land/water to Move in formation (Aircraft fly anywhere!).\nFishing Boats: right-click water to fish.\nTroops: right-click Transport to board; right-click shore to land.",
                             )
-                            .small()
+                            .size(13.0)
                             .color(PARCHMENT_DIM),
                         );
                     } else if let Some(aid) = ui_state.selected_actor_id {
@@ -661,12 +809,12 @@ pub fn draw_hud(
                             if let Some(def) = game.sim.registry.buildings.get(&b.def_id).cloned() {
                                 ui.horizontal(|ui| {
                                     if let Some(tex) = icons.building_icon(&def.id, &def.archetype) {
-                                        ui.image((tex.id(), egui::vec2(34.0, 34.0)));
+                                        ui.image((tex.id(), egui::vec2(38.0, 38.0)));
                                     }
                                     ui.vertical(|ui| {
                                         ui.label(
                                             egui::RichText::new(&def.name)
-                                                .size(15.0)
+                                                .size(16.5)
                                                 .strong()
                                                 .color(BRASS_BRIGHT),
                                         );
@@ -692,7 +840,7 @@ pub fn draw_hud(
                                         };
                                         ui.label(
                                             egui::RichText::new(format!("! {}", warn.message()))
-                                                .small()
+                                                .size(13.5)
                                                 .strong()
                                                 .color(wcol),
                                         );
@@ -704,13 +852,18 @@ pub fn draw_hud(
                                         .get(&house.tier_id)
                                         .map(|t| t.name.as_str())
                                         .unwrap_or(&house.tier_id);
-                                    ui.label(format!(
-                                        "Tier: {} ({:.0} residents)",
-                                        tier_name, house.residents
-                                    ));
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Tier: {} ({:.0} residents)",
+                                            tier_name, house.residents
+                                        ))
+                                        .size(14.5)
+                                        .color(PARCHMENT),
+                                    );
                                     for (need, sat) in &house.need_satisfaction {
                                         ui.add(
                                             egui::ProgressBar::new(*sat)
+                                                .desired_height(21.0)
                                                 .text(format!("{}: {:.0}%", need, sat * 100.0)),
                                         );
                                     }
@@ -720,7 +873,7 @@ pub fn draw_hud(
                                                 "Next tier needs: {}",
                                                 house.missing_for_upgrade.join(", ")
                                             ))
-                                            .small()
+                                            .size(13.5)
                                             .color(BRASS_BRIGHT),
                                         );
                                     }
@@ -732,7 +885,7 @@ pub fn draw_hud(
                                                 b.speed_multiplier * 100.0,
                                                 def.upkeep_per_min
                                             ))
-                                            .small()
+                                            .size(13.5)
                                             .color(PARCHMENT_DIM),
                                         );
                                         if let Some(recipe) =
@@ -740,7 +893,7 @@ pub fn draw_hud(
                                         {
                                             ui.label(
                                                 egui::RichText::new(recipe)
-                                                    .small()
+                                                    .size(13.5)
                                                     .color(PARCHMENT),
                                             );
                                         }
@@ -751,11 +904,11 @@ pub fn draw_hud(
                                         } else {
                                             egui::Color32::from_rgb(130, 226, 150)
                                         };
-                                        ui.label(egui::RichText::new(diag).small().color(col));
+                                        ui.label(egui::RichText::new(diag).size(13.5).color(col));
                                     } else if !b.connected_to_market {
                                         ui.label(
                                             egui::RichText::new("! Outside Market Radius")
-                                                .small()
+                                                .size(13.5)
                                                 .color(egui::Color32::from_rgb(245, 100, 90)),
                                         );
                                     }
@@ -773,7 +926,14 @@ pub fn draw_hud(
                                             })
                                             .collect();
                                         if !buf.is_empty() {
-                                            ui.label(format!("Awaiting Cart: {}", buf.join(", ")));
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Awaiting Cart: {}",
+                                                    buf.join(", ")
+                                                ))
+                                                .size(14.0)
+                                                .color(PARCHMENT),
+                                            );
                                         }
                                     }
                                     if !def.sells_resources.is_empty() {
@@ -784,7 +944,7 @@ pub fn draw_hud(
                                             .collect();
                                         ui.label(
                                             egui::RichText::new(format!("Sells: {}", sold.join(", ")))
-                                                .small()
+                                                .size(13.5)
                                                 .color(BRASS_BRIGHT),
                                         );
                                     }
@@ -812,13 +972,30 @@ pub fn draw_hud(
                                     }
                                 }
 
-                                if !def.trainable_units.is_empty() {
+                                if !def.trainable_units.is_empty() && b.owner_culture_id.is_none() {
                                     ui.separator();
-                                    ui.label(egui::RichText::new("Train Units:").strong());
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("Train Units")
+                                                .size(14.5)
+                                                .strong()
+                                                .color(BRASS_BRIGHT),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "(Queue: {}/{})",
+                                                b.train_queue.len(),
+                                                sim_core::MAX_TRAIN_QUEUE
+                                            ))
+                                            .size(13.0)
+                                            .color(PARCHMENT_DIM),
+                                        );
+                                    });
+                                    let shift_held = ui.input(|i| i.modifiers.shift);
                                     ui.horizontal_wrapped(|ui| {
                                         for uid in &def.trainable_units {
                                             if let Some(prof) =
-                                                game.sim.registry.professions.get(uid)
+                                                game.sim.registry.professions.get(uid).cloned()
                                             {
                                                 let cost_txt: Vec<String> = prof
                                                     .train_cost
@@ -828,29 +1005,160 @@ pub fn draw_hud(
                                                 if ui
                                                     .button(format!("+ {}", prof.name))
                                                     .on_hover_text(format!(
-                                                        "{}\nCost: {}",
+                                                        "{}\nCost: {}\nClick: queue 1 · Shift+Click: queue 5",
                                                         prof.description,
                                                         cost_txt.join(", ")
                                                     ))
                                                     .clicked()
                                                 {
-                                                    if let Err(err) = game.sim.issue_command(
-                                                        SimCommand::TrainUnit {
-                                                            building_id: b.id,
-                                                            profession_id: uid.clone(),
-                                                        },
-                                                    ) {
-                                                        ui_state.status_banner = Some((err, 3.0));
+                                                    sound.play(SoundEffect::UiClick);
+                                                    let batch = if shift_held { 5 } else { 1 };
+                                                    let mut queued = 0usize;
+                                                    let mut last_err: Option<String> = None;
+                                                    for _ in 0..batch {
+                                                        match game.sim.issue_command(
+                                                            SimCommand::TrainUnit {
+                                                                building_id: b.id,
+                                                                profession_id: uid.clone(),
+                                                            },
+                                                        ) {
+                                                            Ok(()) => queued += 1,
+                                                            Err(err) => {
+                                                                last_err = Some(err);
+                                                                break;
+                                                            }
+                                                        }
+                                                    }
+                                                    if queued == 0 {
+                                                        if let Some(err) = last_err {
+                                                            ui_state.status_banner =
+                                                                Some((err, 3.0));
+                                                        }
+                                                    } else if batch > 1 {
+                                                        ui_state.status_banner = Some((
+                                                            format!(
+                                                                "Queued {} × {}!",
+                                                                queued, prof.name
+                                                            ),
+                                                            2.5,
+                                                        ));
                                                     }
                                                 }
                                             }
                                         }
                                     });
+
+                                    // Meeting Point (Rally Point) controls
+                                    let is_setting_rally =
+                                        ui_state.tool == ToolMode::SetRallyPoint(b.id);
+                                    ui.horizontal_wrapped(|ui| {
+                                        let rally_btn_txt = if is_setting_rally {
+                                            egui::RichText::new("Click Map for Meeting Point...")
+                                                .strong()
+                                                .color(egui::Color32::from_rgb(138, 226, 248))
+                                        } else {
+                                            egui::RichText::new("Set Meeting Point")
+                                                .color(BRASS_BRIGHT)
+                                        };
+                                        if ui
+                                            .selectable_label(is_setting_rally, rally_btn_txt)
+                                            .on_hover_text(
+                                                "Choose where newly trained units march & form up (or Right-click the map directly while this building is selected)",
+                                            )
+                                            .clicked()
+                                        {
+                                            sound.play(SoundEffect::UiClick);
+                                            ui_state.tool = if is_setting_rally {
+                                                ToolMode::Select
+                                            } else {
+                                                ToolMode::SetRallyPoint(b.id)
+                                            };
+                                        }
+                                        if let Some((rx, ry)) = b.rally_point {
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "({:.0}, {:.0})",
+                                                    rx, ry
+                                                ))
+                                                .size(13.0)
+                                                .color(egui::Color32::from_rgb(142, 232, 165)),
+                                            );
+                                            if ui.small_button("Clear").clicked() {
+                                                sound.play(SoundEffect::UiClick);
+                                                let _ = game.sim.issue_command(
+                                                    SimCommand::ClearBuildingRallyPoint {
+                                                        building_id: b.id,
+                                                    },
+                                                );
+                                            }
+                                        } else {
+                                            ui.label(
+                                                egui::RichText::new("(or Right-click ground)")
+                                                    .size(12.5)
+                                                    .color(PARCHMENT_DIM),
+                                            );
+                                        }
+                                    });
+
+                                    // Live Training Progress + Full Click-to-Cancel Backlog
                                     if !b.train_queue.is_empty() {
-                                        ui.label(format!(
-                                            "Training: {} ({:.1}s)",
-                                            b.train_queue[0].0, b.train_queue[0].1
-                                        ));
+                                        let (ref active_pid, active_rem) = b.train_queue[0];
+                                        let active_prof =
+                                            game.sim.registry.professions.get(active_pid);
+                                        let active_name = active_prof
+                                            .map(|p| p.name.as_str())
+                                            .unwrap_or(active_pid.as_str());
+                                        let total_time = active_prof
+                                            .map(|p| p.train_time.max(0.1))
+                                            .unwrap_or(4.0);
+                                        let frac = (1.0 - active_rem / total_time).clamp(0.0, 1.0);
+                                        let more = b.train_queue.len().saturating_sub(1);
+                                        let bar_txt = if more > 0 {
+                                            format!(
+                                                "Training {} ({:.1}s) · +{} queued",
+                                                active_name, active_rem, more
+                                            )
+                                        } else {
+                                            format!("Training {} ({:.1}s)", active_name, active_rem)
+                                        };
+                                        ui.add(
+                                            egui::ProgressBar::new(frac)
+                                                .desired_height(21.0)
+                                                .text(bar_txt),
+                                        );
+
+                                        ui.horizontal_wrapped(|ui| {
+                                            let mut cancel_idx: Option<usize> = None;
+                                            for (qi, (qpid, _)) in b.train_queue.iter().enumerate()
+                                            {
+                                                let qname = game
+                                                    .sim
+                                                    .registry
+                                                    .professions
+                                                    .get(qpid)
+                                                    .map(|p| p.name.as_str())
+                                                    .unwrap_or(qpid.as_str());
+                                                let lbl = format!("{}. {} ×", qi + 1, qname);
+                                                if ui
+                                                    .small_button(lbl)
+                                                    .on_hover_text(
+                                                        "Click to cancel & refund 100% of cost",
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    cancel_idx = Some(qi);
+                                                }
+                                            }
+                                            if let Some(qi) = cancel_idx {
+                                                sound.play(SoundEffect::UiClick);
+                                                let _ = game.sim.issue_command(
+                                                    SimCommand::CancelQueuedUnit {
+                                                        building_id: b.id,
+                                                        queue_index: qi,
+                                                    },
+                                                );
+                                            }
+                                        });
                                     }
                                 }
                             }
@@ -858,15 +1166,15 @@ pub fn draw_hud(
                     } else {
                         ui.label(
                             egui::RichText::new("Archipelago 1503")
-                                .size(15.0)
+                                .size(16.5)
                                 .strong()
                                 .color(BRASS_BRIGHT),
                         );
                         ui.label(
                             egui::RichText::new(
-                                "WASD / Space+Drag: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units | Esc: Menu\nStart with Marketplace, Houses & Woodcutter!",
+                                "WASD / Space+Drag: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units | Esc: Menu | Ctrl+/−: UI Scale\nStart with Marketplace, Houses & Woodcutter!",
                             )
-                            .small()
+                            .size(13.5)
                             .color(PARCHMENT_DIM),
                         );
                     }
@@ -875,6 +1183,11 @@ pub fn draw_hud(
         });
 
     // 3. LARGE, READABLE BOTTOM-RIGHT BUILD PALETTE (Illustrated Cards!)
+    let palette_cols: usize = if full_width >= 1220.0 { 3 } else { 2 };
+    let card_w: f32 = if palette_cols == 3 { 196.0 } else { 208.0 };
+    let palette_min_w: f32 = palette_cols as f32 * (card_w + 18.0) + 18.0;
+    let palette_max_w: f32 = palette_min_w + 38.0;
+
     egui::Window::new("Build Palette")
         .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
         .resizable(false)
@@ -882,8 +1195,8 @@ pub fn draw_hud(
         .title_bar(false)
         .frame(oak_frame())
         .show(ctx, |ui| {
-            ui.set_min_width(600.0);
-            ui.set_max_width(635.0);
+            ui.set_min_width(palette_min_w);
+            ui.set_max_width(palette_max_w);
             ui.horizontal_wrapped(|ui| {
                 let cats = [
                     (BuildingCategory::Infrastructure, "Infra"),
@@ -897,7 +1210,7 @@ pub fn draw_hud(
                 for (cat, label) in cats {
                     let active = ui_state.build_category == cat;
                     let text = egui::RichText::new(label)
-                        .size(14.0)
+                        .size(15.0)
                         .strong()
                         .color(if active { BRASS_BRIGHT } else { PARCHMENT });
                     if ui.selectable_label(active, text).clicked() {
@@ -909,7 +1222,7 @@ pub fn draw_hud(
                         .selectable_label(
                             ui_state.tool == ToolMode::Demolish,
                             egui::RichText::new("Demolish (X)")
-                                .size(13.0)
+                                .size(14.0)
                                 .color(egui::Color32::from_rgb(245, 130, 120)),
                         )
                         .on_hover_text(
@@ -928,10 +1241,10 @@ pub fn draw_hud(
             ui.separator();
 
             egui::ScrollArea::vertical()
-                .max_height(230.0)
+                .max_height(255.0)
                 .show(ui, |ui| {
                     egui::Grid::new("build_cards_grid")
-                        .num_columns(3)
+                        .num_columns(palette_cols)
                         .spacing([8.0, 8.0])
                         .show(ui, |ui| {
                             let mut col_i = 0;
@@ -981,16 +1294,16 @@ pub fn draw_hud(
                                     .fill(card_bg)
                                     .stroke(border)
                                     .corner_radius(5.0)
-                                    .inner_margin(egui::Margin::same(6))
+                                    .inner_margin(egui::Margin::same(7))
                                     .show(ui, |ui| {
-                                        ui.set_min_size(egui::vec2(176.0, 62.0));
-                                        ui.set_max_size(egui::vec2(184.0, 68.0));
+                                        ui.set_min_size(egui::vec2(card_w, 72.0));
+                                        ui.set_max_width(card_w + 14.0);
                                         ui.horizontal(|ui| {
                                             if let Some(tex) = icons.building_icon(&def.id, &def.archetype) {
-                                                ui.image((tex.id(), egui::vec2(40.0, 40.0)));
+                                                ui.image((tex.id(), egui::vec2(42.0, 42.0)));
                                             }
                                             ui.vertical(|ui| {
-                                                ui.spacing_mut().item_spacing.y = 1.5;
+                                                ui.spacing_mut().item_spacing.y = 2.0;
                                                 let title_col = if unlocked.is_ok() {
                                                     PARCHMENT
                                                 } else {
@@ -998,20 +1311,20 @@ pub fn draw_hud(
                                                 };
                                                 ui.label(
                                                     egui::RichText::new(&def.name)
-                                                        .size(13.0)
+                                                        .size(14.5)
                                                         .strong()
                                                         .color(title_col),
                                                 );
                                                 if unlocked.is_ok() {
                                                     ui.label(
                                                         egui::RichText::new(costs.join(" · "))
-                                                            .size(11.0)
+                                                            .size(12.5)
                                                             .color(BRASS_BRIGHT),
                                                     );
                                                 } else if let Err(ref reason) = unlocked {
                                                     ui.label(
                                                         egui::RichText::new(reason)
-                                                            .size(11.0)
+                                                            .size(12.5)
                                                             .color(egui::Color32::from_rgb(
                                                                 225, 130, 115,
                                                             )),
@@ -1020,7 +1333,7 @@ pub fn draw_hud(
                                                 if let Some(ref rec) = compact_recipe {
                                                     ui.label(
                                                         egui::RichText::new(rec)
-                                                            .size(10.5)
+                                                            .size(12.0)
                                                             .color(PARCHMENT_DIM),
                                                     );
                                                 }
@@ -1075,7 +1388,7 @@ pub fn draw_hud(
                                 }
 
                                 col_i += 1;
-                                if col_i % 3 == 0 {
+                                if col_i % palette_cols == 0 {
                                     ui.end_row();
                                 }
                             }
@@ -1085,19 +1398,20 @@ pub fn draw_hud(
 
     // 4. GAME / PAUSE MENU MODAL (Esc or Menu button)
     if ui_state.show_game_menu {
+        refresh_saves_cache(&mut ui_state, &autosave, false);
         let mut open = ui_state.show_game_menu;
         egui::Window::new("Archipelago 1503 — Game Menu")
             .open(&mut open)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .collapsible(false)
             .resizable(false)
-            .default_width(340.0)
+            .default_width(400.0)
             .show(ctx, |ui| {
                 ui.vertical_centered_justified(|ui| {
                     if ui
                         .button(
                             egui::RichText::new("Resume Game")
-                                .size(15.0)
+                                .size(15.5)
                                 .strong()
                                 .color(BRASS_BRIGHT),
                         )
@@ -1106,46 +1420,62 @@ pub fn draw_hud(
                         ui_state.show_game_menu = false;
                     }
 
-                    if let Some((latest_path, label)) = latest_save_path() {
+                    if let Some(latest) = ui_state.saves_cache.first().cloned() {
                         if ui
-                            .button(format!("Continue Latest ({})", label))
+                            .button(format!("Continue Latest ({})", latest.display_name))
                             .clicked()
                         {
-                            if let Ok(json) = std::fs::read_to_string(&latest_path) {
-                                if let Ok(loaded) = Simulation::load_json(&json) {
-                                    game.sim = loaded;
-                                    clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
-                                    ui_state.selected_building_id = None;
-                                    ui_state.selected_unit_ids.clear();
-                                    ui_state.show_game_menu = false;
-                                    ui_state.status_banner =
-                                        Some((format!("Loaded {}", label), 4.0));
-                                }
-                            }
+                            load_save_entry(
+                                &latest,
+                                &mut commands,
+                                &mut game,
+                                &mut ui_state,
+                                &mut rig,
+                                &mut world_cache,
+                                &mut vis_map,
+                            );
                         }
                     }
 
-                    if ui.button("Save Game (Manual Slot)").clicked() {
-                        let dest = manual_save_path();
-                        spawn_background_save(&game.sim, dest);
-                        ui_state.status_banner = Some(("Saved manual_save.json!".into(), 3.5));
+                    let quick_name = ui_state
+                        .active_save_name
+                        .clone()
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| suggest_save_name(&game.sim, &ui_state.saves_cache));
+                    if ui
+                        .button(format!("Quick Save (\"{}\")", quick_name))
+                        .on_hover_text(
+                            "Saves directly under this world's name without overwriting other maps",
+                        )
+                        .clicked()
+                    {
+                        save_named_world(
+                            &quick_name,
+                            &game.sim,
+                            &mut ui_state,
+                            &mut autosave,
+                        );
                     }
 
-                    if ui.button("Load Manual Save").clicked() {
-                        let path = manual_save_path();
-                        if let Ok(json) = std::fs::read_to_string(&path) {
-                            if let Ok(loaded) = Simulation::load_json(&json) {
-                                game.sim = loaded;
-                                clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
-                                ui_state.selected_building_id = None;
-                                ui_state.selected_unit_ids.clear();
-                                ui_state.show_game_menu = false;
-                                ui_state.status_banner = Some(("Loaded manual save!".into(), 3.5));
-                            }
-                        } else {
-                            ui_state.status_banner =
-                                Some(("No manual save found yet.".into(), 3.0));
-                        }
+                    if ui
+                        .button(
+                            egui::RichText::new("Save / Load Named Games...")
+                                .strong()
+                                .color(BRASS_BRIGHT),
+                        )
+                        .on_hover_text(
+                            "Name new saves, load any saved map, or rename & delete existing saves",
+                        )
+                        .clicked()
+                    {
+                        refresh_saves_cache(&mut ui_state, &autosave, true);
+                        ui_state.save_name_input = ui_state
+                            .active_save_name
+                            .clone()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| suggest_save_name(&game.sim, &ui_state.saves_cache));
+                        ui_state.show_saves_modal = true;
+                        ui_state.show_game_menu = false;
                     }
 
                     ui.separator();
@@ -1174,9 +1504,8 @@ pub fn draw_hud(
                     ui.separator();
                     ui.label(
                         egui::RichText::new(format!(
-                            "Current Map: {}×{} · Secrets Found: {}/{}",
-                            game.sim.map.width,
-                            game.sim.map.height,
+                            "Current Map: {} · Secrets Found: {}/{}",
+                            map_size_short_name(game.sim.map.width, game.sim.map.height),
                             game.sim.map.secrets.iter().filter(|s| s.claimed).count(),
                             game.sim.map.secrets.len()
                         ))
@@ -1227,6 +1556,10 @@ pub fn draw_hud(
                             ui_state.selected_building_id = None;
                             ui_state.selected_actor_id = None;
                             ui_state.selected_unit_ids.clear();
+                            ui_state.active_save_name = None;
+                            refresh_saves_cache(&mut ui_state, &autosave, true);
+                            ui_state.save_name_input =
+                                suggest_save_name(&game.sim, &ui_state.saves_cache);
                             ui_state.show_game_menu = false;
                             ui_state.status_banner = Some((
                                 format!(
@@ -1237,6 +1570,40 @@ pub fn draw_hud(
                             ));
                         }
                     }
+
+                    ui.separator();
+                    let eff_pct = (ui_state.ui_settings.effective_scale(win_w, win_h) * 100.0).round() as i32;
+                    let scale_mode = if ui_state.ui_settings.ui_scale.is_none() {
+                        format!("UI Scale: Auto ({}%) — Ctrl+/Ctrl−/Ctrl+0", eff_pct)
+                    } else {
+                        format!("UI Scale: {}% — Ctrl+/Ctrl−/Ctrl+0", eff_pct)
+                    };
+                    ui.label(egui::RichText::new(scale_mode).small().color(BRASS_BRIGHT));
+                    ui.horizontal_wrapped(|ui| {
+                        let is_auto = ui_state.ui_settings.ui_scale.is_none();
+                        if ui.selectable_label(is_auto, "Auto").clicked() {
+                            ui_state.ui_settings.ui_scale = None;
+                            ui_state.ui_settings.save();
+                        }
+                        for (val, lbl) in [
+                            (1.0_f32, "100%"),
+                            (1.15, "115%"),
+                            (1.25, "125%"),
+                            (1.5, "150%"),
+                            (1.75, "175%"),
+                            (2.0, "200%"),
+                        ] {
+                            let active = ui_state
+                                .ui_settings
+                                .ui_scale
+                                .map(|s| (s - val).abs() < 0.02)
+                                .unwrap_or(false);
+                            if ui.selectable_label(active, lbl).clicked() {
+                                ui_state.ui_settings.ui_scale = Some(val);
+                                ui_state.ui_settings.save();
+                            }
+                        }
+                    });
 
                     ui.separator();
                     let mut audio_changed = false;
@@ -1481,7 +1848,12 @@ pub fn draw_hud(
                             game.enabled_pack_ids = ids;
                             clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
                             ui_state.selected_building_id = None;
+                            ui_state.selected_actor_id = None;
                             ui_state.selected_unit_ids.clear();
+                            ui_state.active_save_name = None;
+                            refresh_saves_cache(&mut ui_state, &autosave, true);
+                            ui_state.save_name_input =
+                                suggest_save_name(&game.sim, &ui_state.saves_cache);
                             ui_state.tool = ToolMode::Select;
                             ui_state.show_packs_modal = false;
                             ui_state.status_banner = Some((
@@ -1618,7 +1990,12 @@ pub fn draw_hud(
                                         &mut vis_map,
                                     );
                                     ui_state.selected_building_id = None;
+                                    ui_state.selected_actor_id = None;
                                     ui_state.selected_unit_ids.clear();
+                                    ui_state.active_save_name = None;
+                                    refresh_saves_cache(&mut ui_state, &autosave, true);
+                                    ui_state.save_name_input =
+                                        suggest_save_name(&game.sim, &ui_state.saves_cache);
                                     updater.clear_packs_pending_apply();
                                     ui_state.status_banner = Some((
                                         "Applied latest packs from GitHub!".into(),
@@ -1699,8 +2076,22 @@ pub fn draw_hud(
     // 13. AUTONOMOUS CULTURES & DIPLOMACY WINDOW
     draw_diplomacy_window(ctx, &mut game, &mut ui_state, &mut rig, &sound);
 
+    // 14. NAMED SAVED GAMES MANAGER (Save, Load, Rename, Delete)
+    draw_saves_window(
+        ctx,
+        &mut commands,
+        &mut game,
+        &mut ui_state,
+        &mut rig,
+        &mut world_cache,
+        &mut vis_map,
+        &mut autosave,
+        &sound,
+    );
+
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
-    if !ui_state.pointer_over_ui {
+    ui_state.keyboard_captured_by_ui = ctx.egui_wants_keyboard_input();
+    if !ui_state.pointer_over_ui && !ui_state.keyboard_captured_by_ui {
         if ui_state.space_pan_active {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if ctx.input(|i| i.key_down(egui::Key::Space)) {
@@ -2401,33 +2792,34 @@ fn draw_npc_profile_card(
     ui.horizontal_wrapped(|ui| {
         ui.label(
             egui::RichText::new(&prof.name)
-                .size(14.5)
+                .size(16.5)
                 .strong()
                 .color(BRASS_BRIGHT),
         );
         ui.label(
             egui::RichText::new(format!("({})", prof.role_title))
-                .small()
+                .size(14.0)
                 .color(PARCHMENT_DIM),
         );
     });
     ui.label(
         egui::RichText::new(format!(
-            "Traits: {} | Mood: {} | {}",
+            "Traits: {} · Mood: {} · {}",
             prof.traits.join(", "),
             prof.mood,
             if prof.llm_driven { "Mini-LLM" } else { "Micro-Mind" }
         ))
-        .small()
-        .color(PARCHMENT_DIM),
+        .size(13.5)
+        .color(PARCHMENT),
     );
     ui.label(
         egui::RichText::new(format!("Freewill: {}", prof.intent.label()))
-            .small()
+            .size(13.5)
             .color(egui::Color32::from_rgb(138, 224, 165)),
     );
     ui.add(
         egui::ProgressBar::new(prof.energy.clamp(0.0, 1.0))
+            .desired_height(21.0)
             .text(format!("Energy: {:.0}%", prof.energy * 100.0)),
     );
     let lonely_text = if prof.nearby_people > 0 {
@@ -2439,7 +2831,9 @@ fn draw_npc_profile_card(
     } else {
         format!("Loneliness: {:.0}% (alone)", prof.loneliness * 100.0)
     };
-    let mut lonely_bar = egui::ProgressBar::new(prof.loneliness.clamp(0.0, 1.0)).text(lonely_text);
+    let mut lonely_bar = egui::ProgressBar::new(prof.loneliness.clamp(0.0, 1.0))
+        .desired_height(21.0)
+        .text(lonely_text);
     if prof.is_lonely() {
         lonely_bar = lonely_bar.fill(egui::Color32::from_rgb(205, 132, 62));
     }
@@ -2447,13 +2841,14 @@ fn draw_npc_profile_card(
     if !prof.complaints.is_empty() {
         ui.label(
             egui::RichText::new(format!("Complaints: {}", prof.complaints.join(" · ")))
-                .small()
+                .size(13.5)
+                .strong()
                 .color(egui::Color32::from_rgb(245, 178, 108)),
         );
     }
     ui.label(
         egui::RichText::new(format!("\"{}\"", prof.thought))
-            .small()
+            .size(14.0)
             .italics()
             .color(PARCHMENT),
     );
@@ -2467,12 +2862,17 @@ fn draw_npc_profile_card(
     }
     ui.collapsing("Micro Character JSON", |ui| {
         if let Ok(pretty) = serde_json::to_string_pretty(prof) {
-            ui.label(
-                egui::RichText::new(pretty)
-                    .monospace()
-                    .size(10.5)
-                    .color(PARCHMENT_DIM),
-            );
+            egui::ScrollArea::vertical()
+                .id_salt(("npc_json_scroll", entity_id))
+                .max_height(150.0)
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(pretty)
+                            .monospace()
+                            .size(12.5)
+                            .color(PARCHMENT_DIM),
+                    );
+                });
         }
     });
 }
@@ -3243,4 +3643,577 @@ fn draw_diplomacy_window(
             });
         });
     ui_state.show_diplomacy_panel = open;
+}
+
+
+fn refresh_saves_cache(ui_state: &mut UiState, autosave: &AutosaveState, force: bool) {
+    let rev = autosave.effective_revision();
+    if force || !ui_state.saves_cache_loaded || ui_state.saves_cache_revision != rev {
+        ui_state.saves_cache = list_saves();
+        ui_state.saves_cache_revision = rev;
+        ui_state.saves_cache_loaded = true;
+    }
+}
+
+fn save_named_world(
+    raw_name: &str,
+    sim: &Simulation,
+    ui_state: &mut UiState,
+    autosave: &mut AutosaveState,
+) {
+    match resolve_named_save(raw_name) {
+        Ok((dest, display_name, stem)) => {
+            match spawn_background_save_with_meta(
+                sim,
+                dest.clone(),
+                display_name.clone(),
+                false,
+                Some(autosave.disk_revision.clone()),
+            ) {
+                Ok(meta) => {
+                    ui_state.active_save_name = Some(display_name.clone());
+                    ui_state.save_name_input = display_name.clone();
+                    // Upsert immediately so the newly saved world appears in the list with zero latency
+                    let existing_size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+                    let entry = SaveEntry {
+                        path: dest,
+                        stem,
+                        display_name: display_name.clone(),
+                        is_autosave: false,
+                        is_legacy: false,
+                        modified_unix_secs: meta.saved_unix_secs,
+                        file_size_bytes: existing_size,
+                        meta: Some(meta),
+                    };
+                    ui_state.saves_cache.retain(|e| e.path != entry.path);
+                    ui_state.saves_cache.insert(0, entry);
+                    ui_state.saves_cache_loaded = true;
+                    autosave.saves_revision = autosave.saves_revision.wrapping_add(1);
+                    ui_state.saves_cache_revision = autosave.effective_revision();
+                    ui_state.status_banner = Some((format!("Saved \"{}\"!", display_name), 3.5));
+                }
+                Err(err) => {
+                    ui_state.status_banner = Some((err, 4.5));
+                }
+            }
+        }
+        Err(err) => {
+            ui_state.status_banner = Some((err, 4.0));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_save_entry(
+    entry: &SaveEntry,
+    commands: &mut Commands,
+    game: &mut GameSim,
+    ui_state: &mut UiState,
+    rig: &mut CameraRig,
+    world_cache: &mut WorldVisualCache,
+    vis_map: &mut EntityVisualMap,
+) {
+    let json = match std::fs::read_to_string(&entry.path) {
+        Ok(s) => s,
+        Err(_) => {
+            ui_state.status_banner = Some((
+                "Save file is still writing or unavailable — try again in a moment.".into(),
+                4.0,
+            ));
+            return;
+        }
+    };
+    match Simulation::load_json(&json) {
+        Ok(loaded) => {
+            let map_changed = loaded.map.width != game.sim.map.width
+                || loaded.map.height != game.sim.map.height
+                || loaded.seed != game.sim.seed;
+            let (hx, hy) = loaded.map.starter_hub_tile;
+            let size_label = map_size_short_name(loaded.map.width, loaded.map.height);
+            game.sim = loaded;
+            clear_visual_caches(commands, world_cache, vis_map);
+            if map_changed {
+                rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
+                rig.target_focus = rig.focus;
+            }
+            ui_state.selected_building_id = None;
+            ui_state.selected_actor_id = None;
+            ui_state.selected_unit_ids.clear();
+            ui_state.tool = ToolMode::Select;
+            if !entry.is_autosave && !entry.is_legacy {
+                ui_state.active_save_name = Some(entry.display_name.clone());
+                ui_state.save_name_input = entry.display_name.clone();
+            } else {
+                ui_state.active_save_name = None;
+                ui_state.save_name_input = suggest_save_name(&game.sim, &ui_state.saves_cache);
+            }
+            ui_state.show_game_menu = false;
+            ui_state.show_saves_modal = false;
+            ui_state.rename_target_path = None;
+            ui_state.delete_confirm_path = None;
+            ui_state.status_banner = Some((
+                format!("Loaded \"{}\" ({})", entry.display_name, size_label),
+                4.5,
+            ));
+        }
+        Err(err) => {
+            ui_state.status_banner = Some((format!("Could not load save: {}", err), 5.0));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_saves_window(
+    ctx: &egui::Context,
+    commands: &mut Commands,
+    game: &mut GameSim,
+    ui_state: &mut UiState,
+    rig: &mut CameraRig,
+    world_cache: &mut WorldVisualCache,
+    vis_map: &mut EntityVisualMap,
+    autosave: &mut AutosaveState,
+    sound: &SoundSystem,
+) {
+    if !ui_state.show_saves_modal {
+        return;
+    }
+    refresh_saves_cache(ui_state, autosave, false);
+
+    let mut open = ui_state.show_saves_modal;
+    let mut pending_load: Option<SaveEntry> = None;
+    let mut pending_delete: Option<std::path::PathBuf> = None;
+    let mut pending_rename: Option<(std::path::PathBuf, String)> = None;
+    let mut do_save = false;
+
+    egui::Window::new("Saved Games — Named Archipelagos")
+        .open(&mut open)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .collapsible(false)
+        .resizable(true)
+        .default_width(660.0)
+        .max_height(620.0)
+        .frame(oak_frame())
+        .show(ctx, |ui| {
+            // 1. Save Current World card
+            egui::Frame::new()
+                .fill(OAK_CARD)
+                .stroke(egui::Stroke::new(1.2, BRASS))
+                .corner_radius(5.0)
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new("Save Current Archipelago")
+                            .size(15.5)
+                            .strong()
+                            .color(BRASS_BRIGHT),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Current World: {} · Pop {} · {}g · {}",
+                            map_size_short_name(game.sim.map.width, game.sim.map.height),
+                            game.sim.economy.total_population,
+                            game.sim.economy.gold as i32,
+                            if game.sim.peaceful_mode {
+                                "Peaceful"
+                            } else {
+                                "Skirmish"
+                            }
+                        ))
+                        .size(13.0)
+                        .color(PARCHMENT_DIM),
+                    );
+                    ui.add_space(4.0);
+
+                    let resolved = resolve_named_save(&ui_state.save_name_input);
+                    let will_overwrite = resolved
+                        .as_ref()
+                        .ok()
+                        .map(|(p, _, _)| ui_state.saves_cache.iter().any(|e| e.path == *p))
+                        .unwrap_or(false);
+
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Save Name:").strong().color(PARCHMENT));
+                        let edit_resp = ui.add(
+                            egui::TextEdit::singleline(&mut ui_state.save_name_input)
+                                .hint_text("e.g. Small Pioneer Island, Mega Empire...")
+                                .desired_width(340.0),
+                        );
+                        if edit_resp.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                            && resolved.is_ok()
+                        {
+                            do_save = true;
+                        }
+                        let btn_text = if will_overwrite {
+                            egui::RichText::new("Overwrite Save")
+                                .strong()
+                                .color(egui::Color32::from_rgb(255, 205, 110))
+                        } else {
+                            egui::RichText::new("Save Game")
+                                .strong()
+                                .color(egui::Color32::from_rgb(145, 238, 165))
+                        };
+                        if ui
+                            .add_enabled(resolved.is_ok(), egui::Button::new(btn_text))
+                            .clicked()
+                        {
+                            do_save = true;
+                        }
+                    });
+
+                    match &resolved {
+                        Ok((_, _, stem)) => {
+                            let note = if will_overwrite {
+                                format!("Will update existing file: {}.json", stem)
+                            } else {
+                                format!("Creates new file: {}.json", stem)
+                            };
+                            ui.label(egui::RichText::new(note).size(12.5).color(PARCHMENT_DIM));
+                        }
+                        Err(err) => {
+                            ui.label(
+                                egui::RichText::new(err)
+                                    .size(12.5)
+                                    .color(egui::Color32::from_rgb(245, 138, 120)),
+                            );
+                        }
+                    }
+                });
+
+            ui.add_space(8.0);
+
+            // 2. Saved Worlds List Header
+            let named_saves: Vec<SaveEntry> = ui_state
+                .saves_cache
+                .iter()
+                .filter(|e| !e.is_autosave)
+                .cloned()
+                .collect();
+            let auto_saves: Vec<SaveEntry> = ui_state
+                .saves_cache
+                .iter()
+                .filter(|e| e.is_autosave)
+                .cloned()
+                .collect();
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(format!("Named Saves ({})", named_saves.len()))
+                        .size(15.5)
+                        .strong()
+                        .color(BRASS_BRIGHT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Refresh").clicked() {
+                        sound.play(SoundEffect::UiClick);
+                        refresh_saves_cache(ui_state, autosave, true);
+                    }
+                });
+            });
+            ui.separator();
+
+            egui::ScrollArea::vertical()
+                .id_salt("saves_list_scroll")
+                .max_height(350.0)
+                .show(ui, |ui| {
+                    if named_saves.is_empty() {
+                        ui.label(
+                            egui::RichText::new(
+                                "No named saves yet. Give your archipelago a name above and click Save Game!",
+                            )
+                            .size(13.5)
+                            .color(PARCHMENT_DIM),
+                        );
+                    } else {
+                        for entry in &named_saves {
+                            draw_save_row(
+                                ui,
+                                entry,
+                                ui_state,
+                                sound,
+                                &mut pending_load,
+                                &mut pending_rename,
+                                &mut pending_delete,
+                            );
+                            ui.add_space(5.0);
+                        }
+                    }
+
+                    if !auto_saves.is_empty() {
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Rotating Autosaves ({}) — click \"Keep As...\" to promote to a permanent named save",
+                                auto_saves.len()
+                            ))
+                            .size(13.5)
+                            .strong()
+                            .color(PARCHMENT_DIM),
+                        );
+                        ui.separator();
+                        for entry in &auto_saves {
+                            draw_save_row(
+                                ui,
+                                entry,
+                                ui_state,
+                                sound,
+                                &mut pending_load,
+                                &mut pending_rename,
+                                &mut pending_delete,
+                            );
+                            ui.add_space(5.0);
+                        }
+                    }
+                });
+
+            ui.separator();
+            ui.label(
+                egui::RichText::new(format!("Saves folder: {}", saves_dir().display()))
+                    .size(12.5)
+                    .color(PARCHMENT_DIM),
+            );
+        });
+
+    if do_save {
+        sound.play(SoundEffect::UiClick);
+        let name = ui_state.save_name_input.clone();
+        save_named_world(&name, &game.sim, ui_state, autosave);
+    }
+
+    if let Some((old_path, new_name)) = pending_rename {
+        match rename_save(&old_path, &new_name) {
+            Ok((_, display_name)) => {
+                sound.play(SoundEffect::UiClick);
+                if ui_state
+                    .saves_cache
+                    .iter()
+                    .find(|e| e.path == old_path)
+                    .and_then(|e| ui_state.active_save_name.as_deref().map(|a| a == e.display_name))
+                    .unwrap_or(false)
+                {
+                    ui_state.active_save_name = Some(display_name.clone());
+                    ui_state.save_name_input = display_name.clone();
+                }
+                ui_state.rename_target_path = None;
+                ui_state.rename_draft.clear();
+                refresh_saves_cache(ui_state, autosave, true);
+                ui_state.status_banner = Some((format!("Renamed save to \"{}\"", display_name), 3.5));
+            }
+            Err(err) => {
+                ui_state.status_banner = Some((err, 4.5));
+            }
+        }
+    }
+
+    if let Some(del_path) = pending_delete {
+        match delete_save(&del_path) {
+            Ok(()) => {
+                sound.play(SoundEffect::Demolish);
+                ui_state.delete_confirm_path = None;
+                if ui_state.rename_target_path.as_ref() == Some(&del_path) {
+                    ui_state.rename_target_path = None;
+                }
+                refresh_saves_cache(ui_state, autosave, true);
+                ui_state.status_banner = Some(("Deleted saved game.".into(), 3.0));
+            }
+            Err(err) => {
+                ui_state.status_banner = Some((err, 4.5));
+            }
+        }
+    }
+
+    if let Some(entry) = pending_load {
+        sound.play(SoundEffect::UiClick);
+        load_save_entry(
+            &entry,
+            commands,
+            game,
+            ui_state,
+            rig,
+            world_cache,
+            vis_map,
+        );
+        return;
+    }
+
+    ui_state.show_saves_modal = open;
+    if !open {
+        ui_state.rename_target_path = None;
+        ui_state.delete_confirm_path = None;
+    }
+}
+
+fn draw_save_row(
+    ui: &mut egui::Ui,
+    entry: &SaveEntry,
+    ui_state: &mut UiState,
+    sound: &SoundSystem,
+    pending_load: &mut Option<SaveEntry>,
+    pending_rename: &mut Option<(std::path::PathBuf, String)>,
+    pending_delete: &mut Option<std::path::PathBuf>,
+) {
+    let is_active = !entry.is_autosave
+        && ui_state
+            .active_save_name
+            .as_deref()
+            .map(|a| a == entry.display_name)
+            .unwrap_or(false);
+    let is_renaming = ui_state.rename_target_path.as_ref() == Some(&entry.path);
+    let is_confirming_delete = ui_state.delete_confirm_path.as_ref() == Some(&entry.path);
+
+    let border = if is_active {
+        egui::Stroke::new(1.5, BRASS_BRIGHT)
+    } else if entry.is_autosave {
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(96, 86, 68))
+    } else {
+        egui::Stroke::new(1.0, BRASS)
+    };
+
+    egui::Frame::new()
+        .fill(if entry.is_autosave { OAK_PANEL } else { OAK_CARD })
+        .stroke(border)
+        .corner_radius(5.0)
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            egui::RichText::new(&entry.display_name)
+                                .size(15.0)
+                                .strong()
+                                .color(if entry.is_autosave {
+                                    PARCHMENT
+                                } else {
+                                    BRASS_BRIGHT
+                                }),
+                        );
+                        if let Some(meta) = &entry.meta {
+                            ui.label(
+                                egui::RichText::new(format!("[{}]", meta.map_size_name))
+                                    .size(13.0)
+                                    .color(egui::Color32::from_rgb(138, 214, 248)),
+                            );
+                        }
+                        if is_active {
+                            ui.label(
+                                egui::RichText::new("[Active]")
+                                    .size(12.5)
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(132, 232, 152)),
+                            );
+                        }
+                    });
+
+                    let age = format_relative_age(entry.modified_unix_secs);
+                    let size_part = if entry.file_size_bytes > 0 {
+                        format!(" · {}", format_file_size(entry.file_size_bytes))
+                    } else {
+                        " · writing...".to_string()
+                    };
+                    let details = if let Some(meta) = &entry.meta {
+                        format!(
+                            "Pop {} · {}g · {} · {}{}",
+                            meta.population,
+                            meta.gold,
+                            if meta.peaceful_mode {
+                                "Peaceful"
+                            } else {
+                                "Skirmish"
+                            },
+                            age,
+                            size_part
+                        )
+                    } else {
+                        let fname = entry
+                            .path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("save.json");
+                        format!("{} · {}{}", fname, age, size_part)
+                    };
+                    ui.label(egui::RichText::new(details).size(13.0).color(PARCHMENT_DIM));
+                });
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if is_confirming_delete {
+                        if ui.button("Cancel").clicked() {
+                            ui_state.delete_confirm_path = None;
+                        }
+                        if ui
+                            .button(
+                                egui::RichText::new("Confirm Delete")
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(255, 118, 108)),
+                            )
+                            .clicked()
+                        {
+                            *pending_delete = Some(entry.path.clone());
+                        }
+                    } else {
+                        if ui
+                            .button(
+                                egui::RichText::new("Delete")
+                                    .color(egui::Color32::from_rgb(238, 130, 120)),
+                            )
+                            .clicked()
+                        {
+                            sound.play(SoundEffect::UiClick);
+                            ui_state.delete_confirm_path = Some(entry.path.clone());
+                            ui_state.rename_target_path = None;
+                        }
+                        let ren_lbl = if entry.is_autosave {
+                            "Keep As..."
+                        } else {
+                            "Rename"
+                        };
+                        if ui.button(ren_lbl).clicked() {
+                            sound.play(SoundEffect::UiClick);
+                            ui_state.rename_target_path = Some(entry.path.clone());
+                            ui_state.rename_draft = if entry.is_autosave {
+                                entry
+                                    .meta
+                                    .as_ref()
+                                    .map(|m| m.map_size_name.clone())
+                                    .unwrap_or_else(|| "My Archipelago".to_string())
+                            } else {
+                                entry.display_name.clone()
+                            };
+                            ui_state.delete_confirm_path = None;
+                        }
+                        if ui
+                            .button(
+                                egui::RichText::new("Load")
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(142, 236, 162)),
+                            )
+                            .clicked()
+                        {
+                            *pending_load = Some(entry.clone());
+                        }
+                    }
+                });
+            });
+
+            if is_renaming {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("New Name:").size(13.0).color(BRASS_BRIGHT));
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut ui_state.rename_draft)
+                            .desired_width(280.0),
+                    );
+                    let enter =
+                        resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.button("Apply").clicked() || enter {
+                        *pending_rename =
+                            Some((entry.path.clone(), ui_state.rename_draft.clone()));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        ui_state.rename_target_path = None;
+                        ui_state.rename_draft.clear();
+                    }
+                });
+            }
+        });
 }

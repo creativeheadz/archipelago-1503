@@ -1,7 +1,66 @@
+use crate::autosave::SaveEntry;
+use crate::updater::xdg_app_data_dir;
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use sim_core::{BuildingCategory, MapSizePreset, Simulation};
 use std::collections::HashSet;
+use std::fs;
 use std::path::PathBuf;
+
+pub const UI_SCALE_MIN: f32 = 0.85;
+pub const UI_SCALE_MAX: f32 = 2.0;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UiSettings {
+    /// `None` = Auto-scale based on logical window resolution (e.g. boosts unscaled 1440p/4K screens);
+    /// `Some(scale)` = explicit user zoom factor in `[0.85, 2.0]`.
+    #[serde(default)]
+    pub ui_scale: Option<f32>,
+}
+
+impl UiSettings {
+    pub fn settings_path() -> PathBuf {
+        xdg_app_data_dir().join("ui_settings.json")
+    }
+
+    pub fn load() -> Self {
+        let path = Self::settings_path();
+        fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Self>(&s).ok())
+            .map(|mut s| {
+                s.ui_scale = s.ui_scale.map(|v| v.clamp(UI_SCALE_MIN, UI_SCALE_MAX));
+                s
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let path = Self::settings_path();
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(&path, json);
+        }
+    }
+
+    /// Computes the effective egui zoom factor for the current Bevy logical window size.
+    pub fn effective_scale(&self, logical_width: f32, logical_height: f32) -> f32 {
+        if let Some(manual) = self.ui_scale {
+            return manual.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
+        }
+        // When an OS runs a 4K or 1440p screen at scale_factor 1.0, logical dimensions are huge;
+        // automatically boost UI scale so panels and text remain effortlessly readable.
+        if logical_width >= 3200.0 || logical_height >= 1800.0 {
+            1.5
+        } else if logical_width >= 2400.0 || logical_height >= 1350.0 {
+            1.2
+        } else {
+            1.0
+        }
+    }
+}
 
 #[derive(Resource)]
 pub struct GameSim {
@@ -16,6 +75,7 @@ pub enum ToolMode {
     Select,
     Build(String),
     Demolish,
+    SetRallyPoint(u32),
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +110,7 @@ pub struct UiState {
     pub show_packs_modal: bool,
     pub show_updater_modal: bool,
     pub show_game_menu: bool,
+    pub show_saves_modal: bool,
     pub show_full_stockpile: bool,
     pub show_tech_panel: bool,
     pub show_trade_panel: bool,
@@ -64,6 +125,17 @@ pub struct UiState {
     pub popups: Vec<FloatingPopup>,
     pub projectiles: Vec<ProjectileFx>,
     pub pointer_over_ui: bool,
+    pub keyboard_captured_by_ui: bool,
+    pub ui_settings: UiSettings,
+    // Named savegames UI state
+    pub save_name_input: String,
+    pub active_save_name: Option<String>,
+    pub saves_cache: Vec<SaveEntry>,
+    pub saves_cache_revision: u64,
+    pub saves_cache_loaded: bool,
+    pub rename_target_path: Option<PathBuf>,
+    pub rename_draft: String,
+    pub delete_confirm_path: Option<PathBuf>,
 }
 
 impl Default for UiState {
@@ -80,6 +152,7 @@ impl Default for UiState {
             show_packs_modal: false,
             show_updater_modal: false,
             show_game_menu: false,
+            show_saves_modal: false,
             show_full_stockpile: false,
             show_tech_panel: false,
             show_trade_panel: false,
@@ -97,6 +170,16 @@ impl Default for UiState {
             popups: Vec::new(),
             projectiles: Vec::new(),
             pointer_over_ui: false,
+            keyboard_captured_by_ui: false,
+            ui_settings: UiSettings::load(),
+            save_name_input: "Standard Archipelago".to_string(),
+            active_save_name: None,
+            saves_cache: Vec::new(),
+            saves_cache_revision: 0,
+            saves_cache_loaded: false,
+            rename_target_path: None,
+            rename_draft: String::new(),
+            delete_confirm_path: None,
         }
     }
 }

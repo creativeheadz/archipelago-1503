@@ -1205,3 +1205,213 @@ fn test_digital_age_epoch_tier5_and_flying_craft() {
         dist
     );
 }
+
+
+#[test]
+fn test_training_backlog_rally_point_and_neat_formations() {
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    sim.economy.gold = 25_000.0;
+    sim.economy.total_population = 24;
+    let all_res: Vec<String> = sim.registry.resources.keys().cloned().collect();
+    for res in all_res {
+        *sim.stockpile.entry(res).or_insert(0) += 200;
+    }
+
+    // Place a Barracks on open land near the starter hub
+    let (hx, hy) = sim.map.starter_hub_tile;
+    let mut barracks_id = None;
+    'outer: for r in 2..=14_i32 {
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let tx = (hx as i32 + dx).clamp(1, sim.map.width as i32 - 3) as u16;
+                let ty = (hy as i32 + dy).clamp(1, sim.map.height as i32 - 3) as u16;
+                if sim.can_place_building("barracks", tx, ty) == PlacementResult::Ok {
+                    sim.issue_command(SimCommand::PlaceBuilding {
+                        def_id: "barracks".into(),
+                        tile_x: tx,
+                        tile_y: ty,
+                    })
+                    .unwrap();
+                    barracks_id = sim.buildings.last().map(|b| b.id);
+                    break 'outer;
+                }
+            }
+        }
+    }
+    let bid = barracks_id.expect("Should place a Barracks on starter island");
+
+    // Pick a walkable open-land Meeting Point several tiles away from the Barracks
+    let (bx, by) = sim.buildings.iter().find(|b| b.id == bid).unwrap().center();
+    let mut rally_pos = None;
+    for r in 3..=10_i32 {
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let tx = (bx as i32 + dx).clamp(2, sim.map.width as i32 - 3) as u16;
+                let ty = (by as i32 + dy).clamp(2, sim.map.height as i32 - 3) as u16;
+                let t = sim.map.get(tx, ty);
+                if t.terrain.is_walkable_land() && t.building_id.is_none() {
+                    rally_pos = Some((tx as f32 + 0.5, ty as f32 + 0.5));
+                    break;
+                }
+            }
+            if rally_pos.is_some() {
+                break;
+            }
+        }
+        if rally_pos.is_some() {
+            break;
+        }
+    }
+    let (rx, ry) = rally_pos.expect("Should find walkable land for rally point");
+
+    // Reject water as a Barracks rally point
+    assert!(
+        sim.issue_command(SimCommand::SetBuildingRallyPoint {
+            building_id: bid,
+            x: 1.5,
+            y: 1.5,
+        })
+        .is_err(),
+        "Barracks rally point should reject water tiles"
+    );
+
+    // Set valid walkable land Meeting Point
+    sim.issue_command(SimCommand::SetBuildingRallyPoint {
+        building_id: bid,
+        x: rx,
+        y: ry,
+    })
+    .unwrap();
+    assert_eq!(
+        sim.buildings.iter().find(|b| b.id == bid).unwrap().rally_point,
+        Some((rx, ry))
+    );
+
+    // Rapidly click Train 6 times to build a backlog, then cancel item #2 and verify full refund
+    let gold_before_cancel_test = sim.economy.gold;
+    for _ in 0..6 {
+        sim.issue_command(SimCommand::TrainUnit {
+            building_id: bid,
+            profession_id: "militiaman".into(),
+        })
+        .unwrap();
+    }
+    assert_eq!(
+        sim.buildings
+            .iter()
+            .find(|b| b.id == bid)
+            .unwrap()
+            .train_queue
+            .len(),
+        6
+    );
+    let gold_after_6 = sim.economy.gold;
+    let one_cost = (gold_before_cancel_test - gold_after_6) / 6.0;
+    sim.issue_command(SimCommand::CancelQueuedUnit {
+        building_id: bid,
+        queue_index: 2,
+    })
+    .unwrap();
+    assert_eq!(
+        sim.buildings
+            .iter()
+            .find(|b| b.id == bid)
+            .unwrap()
+            .train_queue
+            .len(),
+        5
+    );
+    assert!(
+        (sim.economy.gold - (gold_after_6 + one_cost)).abs() < 0.01,
+        "Cancelling a queued unit should refund 100% of its gold cost"
+    );
+
+    // Step simulation long enough for all 5 militiamen to train and march to the Meeting Point
+    for _ in 0..700 {
+        sim.step(0.1);
+    }
+    assert!(
+        sim.buildings
+            .iter()
+            .find(|b| b.id == bid)
+            .unwrap()
+            .train_queue
+            .is_empty(),
+        "All 5 queued militiamen should finish training without blocking each other"
+    );
+
+    let militia: Vec<&crate::units::UnitEntity> = sim
+        .units
+        .iter()
+        .filter(|u| u.profession_id == "militiaman")
+        .collect();
+    assert_eq!(militia.len(), 5, "All 5 militiamen should spawn");
+
+    // Verify they arrived near the Meeting Point AND stand in distinct non-overlapping slots
+    for u in &militia {
+        let d = ((u.x - rx).powi(2) + (u.y - ry).powi(2)).sqrt();
+        assert!(
+            d < 5.5,
+            "Unit {} should rally near meeting point (dist={:.2})",
+            u.id,
+            d
+        );
+    }
+    for i in 0..militia.len() {
+        for j in (i + 1)..militia.len() {
+            let d = ((militia[i].x - militia[j].x).powi(2)
+                + (militia[i].y - militia[j].y).powi(2))
+            .sqrt();
+            assert!(
+                d >= 0.45,
+                "Militiamen {} and {} must not stack on the same spot (dist={:.2})",
+                militia[i].id,
+                militia[j].id,
+                d
+            );
+        }
+    }
+
+    // Command them into Line formation and verify they re-arrange cleanly without stacking
+    let militia_ids: Vec<u32> = militia.iter().map(|u| u.id).collect();
+    sim.issue_command(SimCommand::ArrangeUnitsFormation {
+        unit_ids: militia_ids.clone(),
+        formation: crate::units::FormationKind::Line,
+    })
+    .unwrap();
+    assert_eq!(sim.unit_formation, crate::units::FormationKind::Line);
+    for _ in 0..120 {
+        sim.step(0.1);
+    }
+    let militia_after: Vec<&crate::units::UnitEntity> = sim
+        .units
+        .iter()
+        .filter(|u| militia_ids.contains(&u.id))
+        .collect();
+    for i in 0..militia_after.len() {
+        for j in (i + 1)..militia_after.len() {
+            let d = ((militia_after[i].x - militia_after[j].x).powi(2)
+                + (militia_after[i].y - militia_after[j].y).powi(2))
+            .sqrt();
+            assert!(
+                d >= 0.45,
+                "Line formation units must keep neat separation (dist={:.2})",
+                d
+            );
+        }
+    }
+
+    // Verify rally_point & unit_formation survive save/load roundtrip
+    let json = sim.save_json().unwrap();
+    let loaded = Simulation::load_json(&json).unwrap();
+    assert_eq!(loaded.unit_formation, crate::units::FormationKind::Line);
+    assert_eq!(
+        loaded
+            .buildings
+            .iter()
+            .find(|b| b.id == bid)
+            .unwrap()
+            .rally_point,
+        Some((rx, ry))
+    );
+}

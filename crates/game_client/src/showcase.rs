@@ -8,6 +8,7 @@ use std::path::PathBuf;
 #[derive(Resource)]
 pub struct ShowcaseRunner {
     pub out_dir: PathBuf,
+    pub verify_ui: bool,
     pub frame: u32,
     pub initialized: bool,
     pub center_x: f32,
@@ -23,8 +24,12 @@ impl ShowcaseRunner {
         let dir = std::env::var_os("ARCHIPELAGO_SCREENSHOT_DIR")?;
         let out_dir = PathBuf::from(dir);
         let _ = std::fs::create_dir_all(&out_dir);
+        let verify_ui = std::env::var("ARCHIPELAGO_SCREENSHOT_VERIFY_UI")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
         Some(Self {
             out_dir,
+            verify_ui,
             frame: 0,
             initialized: false,
             center_x: 24.0,
@@ -226,7 +231,110 @@ pub fn tick_showcase_screenshots(
             let path = r.out_dir.join("merchants_and_digital_age.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        150 => {
+        142 if r.verify_ui => {
+            // Select a townsfolk / unit with an NPC profile to verify readable Inspector & Build Palette
+            ui.selected_building_id = None;
+            ui.selected_unit_ids.clear();
+            ui.selected_actor_id = game
+                .sim
+                .actors
+                .iter()
+                .find(|a| a.profile.is_some())
+                .map(|a| a.id);
+            if ui.selected_actor_id.is_none() {
+                if let Some(u) = game.sim.units.iter().find(|u| u.profile.is_some()) {
+                    ui.selected_unit_ids.insert(u.id);
+                }
+            }
+            rig.focus = Vec3::new(r.center_x, 0.0, r.center_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 17.5;
+            rig.target_distance = 17.5;
+        }
+        155 if r.verify_ui => {
+            let path = r.out_dir.join("verify_npc_inspector.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        162 if r.verify_ui => {
+            // Select Barracks, set Meeting Point, queue 4 soldiers, and spawn 6 militiamen in formation
+            ui.selected_actor_id = None;
+            ui.selected_unit_ids.clear();
+            if let Some(bid) = game
+                .sim
+                .buildings
+                .iter()
+                .find(|b| b.def_id == "barracks")
+                .map(|b| b.id)
+            {
+                let (bx, by) = game.sim.buildings.iter().find(|b| b.id == bid).unwrap().center();
+                let mut rally = None;
+                for r_off in 3..=7_i32 {
+                    for dy in -r_off..=r_off {
+                        for dx in -r_off..=r_off {
+                            let tx = (bx as i32 + dx).clamp(2, game.sim.map.width as i32 - 3) as u16;
+                            let ty = (by as i32 + dy).clamp(2, game.sim.map.height as i32 - 3) as u16;
+                            let t = game.sim.map.get(tx, ty);
+                            if t.terrain.is_walkable_land() && t.building_id.is_none() {
+                                rally = Some((tx as f32 + 0.5, ty as f32 + 0.5));
+                                break;
+                            }
+                        }
+                        if rally.is_some() {
+                            break;
+                        }
+                    }
+                    if rally.is_some() {
+                        break;
+                    }
+                }
+                if let Some((rx, ry)) = rally {
+                    let _ = game.sim.issue_command(SimCommand::SetBuildingRallyPoint {
+                        building_id: bid,
+                        x: rx,
+                        y: ry,
+                    });
+                    let mut ids = Vec::new();
+                    for _ in 0..6 {
+                        if let Some(uid) =
+                            game.sim.spawn_unit("militiaman", UnitFaction::Player, rx, ry)
+                        {
+                            ids.push(uid);
+                        }
+                    }
+                    let _ = game.sim.issue_command(SimCommand::ArrangeUnitsFormation {
+                        unit_ids: ids,
+                        formation: sim_core::FormationKind::Box,
+                    });
+                    for _ in 0..40 {
+                        game.sim.step(0.1);
+                    }
+                    rig.focus = Vec3::new((bx + rx) * 0.5, 0.0, (by + ry) * 0.5);
+                    rig.target_focus = rig.focus;
+                }
+                for _ in 0..4 {
+                    let _ = game.sim.issue_command(SimCommand::TrainUnit {
+                        building_id: bid,
+                        profession_id: "militiaman".into(),
+                    });
+                }
+                ui.selected_building_id = Some(bid);
+            }
+        }
+        178 if r.verify_ui => {
+            let path = r.out_dir.join("verify_barracks_rally_formation.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        185 if r.verify_ui => {
+            ui.show_saves_modal = true;
+        }
+        198 if r.verify_ui => {
+            let path = r.out_dir.join("verify_saves_modal.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        212 if r.verify_ui => {
+            exit.write(AppExit::Success);
+        }
+        150 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

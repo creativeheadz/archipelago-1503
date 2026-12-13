@@ -1891,6 +1891,61 @@ pub fn sync_entities_and_fx(
                     );
                 }
             }
+
+            // 3D Meeting Point (Rally Point) flag & dashed guidance line for selected training building
+            if let Some((rx, rz)) = b.rally_point {
+                let rtx = rx.clamp(0.0, (game.sim.map.width - 1) as f32) as u16;
+                let rtz = rz.clamp(0.0, (game.sim.map.height - 1) as f32) as u16;
+                let rt = game.sim.map.get(rtx, rtz);
+                let ry = tile_surface_y(rt.terrain, rt.elevation) + 0.14;
+                let flag_col = Color::srgb(0.98, 0.84, 0.28);
+                let pennant_col = Color::srgb(0.95, 0.34, 0.24);
+                let start = Vec3::new(cx, y + 0.25, cz);
+                let end = Vec3::new(rx, ry + 0.08, rz);
+                let segs = 12;
+                for s in 0..segs {
+                    if s % 2 == 0 {
+                        let t0 = s as f32 / segs as f32;
+                        let t1 = (s as f32 + 0.72) / segs as f32;
+                        gizmos.line(start.lerp(end, t0), start.lerp(end, t1), flag_col);
+                    }
+                }
+                let flag_iso = Isometry3d::new(
+                    Vec3::new(rx, ry, rz),
+                    Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                );
+                gizmos.circle(flag_iso, 0.42, flag_col);
+                // Flagpole + waving pennant
+                let pole_base = Vec3::new(rx, ry, rz);
+                let pole_top = Vec3::new(rx, ry + 1.55, rz);
+                gizmos.line(pole_base, pole_top, flag_col);
+                let wave = (elapsed * 4.5).sin() * 0.12;
+                let tip = Vec3::new(rx + 0.68, ry + 1.32 + wave, rz + 0.12);
+                let mid = Vec3::new(rx, ry + 1.06, rz);
+                gizmos.line(pole_top, tip, pennant_col);
+                gizmos.line(tip, mid, pennant_col);
+                gizmos.line(pole_top, Vec3::new(rx + 0.48, ry + 1.24 + wave * 0.6, rz + 0.08), pennant_col);
+            }
+        }
+    }
+
+    // Live preview when placing a building Meeting Point
+    if let (ToolMode::SetRallyPoint(bid), Some((tx, ty))) = (&ui.tool, ui.hovered_tile) {
+        if let Some(b) = game.sim.buildings.iter().find(|b| b.id == *bid) {
+            let (cx, cz) = b.center();
+            let bt = game.sim.map.get(b.tile_x, b.tile_y);
+            let by = tile_surface_y(bt.terrain, bt.elevation) + 0.35;
+            let ht = game.sim.map.get(tx, ty);
+            let hy = tile_surface_y(ht.terrain, ht.elevation) + 0.14;
+            let hx = tx as f32 + 0.5;
+            let hz = ty as f32 + 0.5;
+            let preview_col = Color::srgba(0.45, 0.92, 0.98, 0.9);
+            gizmos.line(Vec3::new(cx, by, cz), Vec3::new(hx, hy + 0.08, hz), preview_col);
+            let iso = Isometry3d::new(
+                Vec3::new(hx, hy, hz),
+                Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+            );
+            gizmos.circle(iso, 0.48, preview_col);
         }
     }
 
