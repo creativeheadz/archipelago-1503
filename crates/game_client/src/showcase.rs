@@ -9,6 +9,8 @@ use std::path::PathBuf;
 pub struct ShowcaseRunner {
     pub out_dir: PathBuf,
     pub verify_ui: bool,
+    /// Skip the README shots and capture only the staged siege (quick visual check of war effects).
+    pub siege_only: bool,
     pub frame: u32,
     pub initialized: bool,
     pub center_x: f32,
@@ -27,9 +29,13 @@ impl ShowcaseRunner {
         let verify_ui = std::env::var("ARCHIPELAGO_SCREENSHOT_VERIFY_UI")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
+        let siege_only = std::env::var("ARCHIPELAGO_SCREENSHOT_SIEGE_ONLY")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
         Some(Self {
             out_dir,
             verify_ui,
+            siege_only,
             frame: 0,
             initialized: false,
             center_x: 24.0,
@@ -186,9 +192,45 @@ pub fn tick_showcase_screenshots(
         r.ind_z = ind.1;
         r.mod_x = mod_pt.0 + 1.5;
         r.mod_z = mod_pt.1 - 0.5;
+
+        // Keep the staged town close to its opening state while the README shots are taken,
+        // however slowly the frames render (software rendering runs at a few frames a second).
+        if !r.siege_only {
+            game.sim.speed_multiplier = 0.08;
+        }
+
+        // Cobble the roads nearest the Contor and pause one workshop, so both show in the shots
+        for t in &mut game.sim.map.tiles {
+            let near = (t.x as i32 - hx as i32).abs() + (t.y as i32 - hy as i32).abs() <= 7;
+            if t.has_road && near {
+                t.road_paved = true;
+            }
+        }
+        if let Some(id) = game
+            .sim
+            .buildings
+            .iter()
+            .find(|b| b.owner_culture_id.is_none() && b.def_id == "woodcutter")
+            .map(|b| b.id)
+        {
+            let _ = game
+                .sim
+                .issue_command(SimCommand::TogglePauseBuilding { building_id: id });
+        }
     }
 
-    match r.frame {
+    // In siege-only mode the staging, capture and exit steps run straight away.
+    let step = if r.siege_only {
+        match r.frame {
+            12 => 140,
+            70 => 300,
+            78 => 312,
+            _ => 0,
+        }
+    } else {
+        r.frame
+    };
+    match step {
         5 => {
             rig.focus = Vec3::new(r.center_x, 0.0, r.center_z);
             rig.target_focus = rig.focus;
@@ -334,7 +376,96 @@ pub fn tick_showcase_screenshots(
         212 if r.verify_ui => {
             exit.write(AppExit::Success);
         }
-        150 if !r.verify_ui => {
+        140 if !r.verify_ui => {
+            // Stage a siege of the rival culture's town so the war visuals can be checked and shown.
+            let Some((cid, hub)) = game.sim.cultures.first().map(|c| (c.id, c.hub_tile)) else {
+                return;
+            };
+            game.sim.map.reveal_radius(hub.0 as f32, hub.1 as f32, 26.0);
+            if let Some(c) = game.sim.cultures.iter_mut().find(|c| c.id == cid) {
+                c.discovered = true;
+            }
+            let _ = game.sim.issue_command(SimCommand::DiplomacySetRelation {
+                culture_id: cid,
+                relation: sim_core::DiplomaticRelation::War,
+            });
+
+            let houses: Vec<u32> = game
+                .sim
+                .buildings
+                .iter()
+                .filter(|b| b.owner_culture_id == Some(cid) && b.house.is_some())
+                .map(|b| b.id)
+                .collect();
+            let market = game
+                .sim
+                .buildings
+                .iter()
+                .find(|b| b.owner_culture_id == Some(cid) && b.def_id == "marketplace")
+                .map(|b| b.id);
+            // One house about to fall, one in flames, the Marketplace smoking
+            for (k, ratio) in [(0usize, 0.12_f32), (1, 0.26)] {
+                if let Some(b) = houses
+                    .get(k)
+                    .and_then(|id| game.sim.buildings.iter_mut().find(|b| b.id == *id))
+                {
+                    b.hp = (b.max_hp as f32 * ratio) as i32;
+                }
+            }
+            if let Some(b) = market.and_then(|id| game.sim.buildings.iter_mut().find(|b| b.id == id)) {
+                b.hp = (b.max_hp as f32 * 0.5) as i32;
+            }
+
+            let muster = |sim: &mut sim_core::Simulation, target: Option<u32>, prof: &str, n: usize| {
+                let Some(bid) = target else {
+                    return;
+                };
+                let Some(spots) = sim
+                    .buildings
+                    .iter()
+                    .find(|b| b.id == bid)
+                    .map(|b| b.adjacent_open_tiles(&sim.map))
+                else {
+                    return;
+                };
+                if spots.is_empty() {
+                    return;
+                }
+                let ids: Vec<u32> = (0..n)
+                    .filter_map(|k| {
+                        let (tx, ty) = spots[k % spots.len()];
+                        sim.spawn_unit(
+                            prof,
+                            UnitFaction::Player,
+                            tx as f32 + 0.35 + 0.3 * (k / spots.len()) as f32,
+                            ty as f32 + 0.5,
+                        )
+                    })
+                    .collect();
+                let _ = sim.issue_command(SimCommand::CommandUnitsAttackBuilding {
+                    unit_ids: ids,
+                    building_id: bid,
+                });
+            };
+            muster(&mut game.sim, houses.first().copied(), "militiaman", 4);
+            muster(&mut game.sim, houses.get(1).copied(), "militiaman", 3);
+            muster(&mut game.sim, market, "crossbowman", 4);
+
+            game.sim.speed_multiplier = 2.0;
+            rig.focus = Vec3::new(hub.0 as f32 + 3.0, 0.0, hub.1 as f32 - 1.0);
+            rig.target_focus = rig.focus;
+            rig.distance = 15.5;
+            rig.target_distance = 15.5;
+            rig.yaw = 0.62;
+            rig.target_yaw = 0.62;
+            rig.pitch = 0.66;
+            rig.target_pitch = 0.66;
+        }
+        300 if !r.verify_ui => {
+            let path = r.out_dir.join("siege_at_war.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        312 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

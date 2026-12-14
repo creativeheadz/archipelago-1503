@@ -115,6 +115,9 @@ pub struct ProfessionDef {
     pub attack_range: f32,
     #[serde(default = "default_cd")]
     pub attack_cooldown: f32,
+    /// Share of `attack_damage` this unit deals to buildings (1.0 = full, crossbows far less).
+    #[serde(default = "default_building_damage_mult")]
+    pub building_damage_mult: f32,
     #[serde(default = "default_train_time")]
     pub train_time: f32,
     #[serde(default)]
@@ -155,6 +158,12 @@ fn default_cd() -> f32 {
 }
 fn default_train_time() -> f32 {
     8.0
+}
+fn default_building_damage_mult() -> f32 {
+    1.0
+}
+fn default_building_hp() -> i32 {
+    500
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +248,12 @@ pub struct BuildingDef {
     pub model_offset: [f32; 3],
     #[serde(default)]
     pub smoke_offset: Option<[f32; 3]>,
+    /// Hit points of a finished building; it collapses when attackers reduce them to zero.
+    #[serde(default = "default_building_hp")]
+    pub max_hp: i32,
+    /// For `archetype = "road"`: a paved surface that may also be laid over an existing Dirt Road.
+    #[serde(default)]
+    pub paved: bool,
     #[serde(default = "default_color")]
     pub color: [f32; 3],
     #[serde(default)]

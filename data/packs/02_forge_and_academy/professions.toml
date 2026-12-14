@@ -21,6 +21,7 @@ description = "Produces Manuscripts and accelerates research inside the Royal Ac
 [[professions]]
 id = "crossbowman"
 name = "Crossbowman"
+building_damage_mult = 0.35
 role = "soldier"
 move_speed = 3.2
 carry_capacity = 0

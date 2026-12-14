@@ -110,6 +110,164 @@ pub fn draw_hud(
             }
         }
 
+        // Preview of a road being dragged: the snapped run of tiles and what it will cost
+        if let (ToolMode::Build(def_id), false) = (&ui_state.tool, ui_state.road_drag_path.is_empty()) {
+            if let Some(def) = game.sim.registry.buildings.get(def_id) {
+                let mut layable = 0i32;
+                for &(tx, ty) in &ui_state.road_drag_path {
+                    let ok = game.sim.can_place_building(def_id, tx, ty) == PlacementResult::Ok;
+                    if ok {
+                        layable += 1;
+                    }
+                    let t = game.sim.map.get(tx, ty);
+                    let y = crate::world_render::tile_surface_y(t.terrain, t.elevation) + 0.09;
+                    let corners = [
+                        (tx as f32 + 0.06, ty as f32 + 0.06),
+                        (tx as f32 + 0.94, ty as f32 + 0.06),
+                        (tx as f32 + 0.94, ty as f32 + 0.94),
+                        (tx as f32 + 0.06, ty as f32 + 0.94),
+                    ];
+                    let pts: Vec<egui::Pos2> = corners
+                        .iter()
+                        .filter_map(|(wx, wz)| {
+                            camera
+                                .world_to_viewport(cam_gt, Vec3::new(*wx, y, *wz))
+                                .ok()
+                                .map(|vp| egui::pos2(vp.x / zoom, vp.y / zoom))
+                        })
+                        .collect();
+                    if pts.len() == 4 {
+                        let (fill, edge) = if ok {
+                            (
+                                egui::Color32::from_rgba_unmultiplied(143, 191, 106, 120),
+                                egui::Color32::from_rgb(190, 230, 150),
+                            )
+                        } else {
+                            (
+                                egui::Color32::from_rgba_unmultiplied(188, 174, 146, 55),
+                                egui::Color32::from_rgba_unmultiplied(188, 174, 146, 150),
+                            )
+                        };
+                        painter.add(egui::Shape::convex_polygon(
+                            pts,
+                            fill,
+                            egui::Stroke::new(1.2, edge),
+                        ));
+                    }
+                }
+                if let Some(&(lx, lz)) = ui_state.road_drag_path.last() {
+                    let t = game.sim.map.get(lx, lz);
+                    let y = crate::world_render::tile_surface_y(t.terrain, t.elevation) + 0.9;
+                    if let Ok(vp) =
+                        camera.world_to_viewport(cam_gt, Vec3::new(lx as f32 + 0.5, y, lz as f32 + 0.5))
+                    {
+                        let mut parts = vec![
+                            format!("{} tiles", layable),
+                            format!("{}g", layable * def.gold_cost),
+                        ];
+                        for (res, amt) in &def.resource_cost {
+                            parts.push(format!(
+                                "{} {}",
+                                layable * amt,
+                                res_display_name(&game.sim.registry, res)
+                            ));
+                        }
+                        let pos = egui::pos2(vp.x / zoom, vp.y / zoom);
+                        let galley = painter.layout_no_wrap(
+                            parts.join(" · "),
+                            egui::FontId::proportional(14.5),
+                            PARCHMENT,
+                        );
+                        let rect = egui::Rect::from_center_size(pos, galley.size() + egui::vec2(14.0, 8.0));
+                        painter.rect_filled(rect, 4.0, egui::Color32::from_rgba_unmultiplied(30, 24, 18, 225));
+                        painter.galley(rect.min + egui::vec2(7.0, 4.0), galley, PARCHMENT);
+                    }
+                }
+            }
+        }
+
+        // Health bars over damaged buildings and wounded units; an attack hint over a hovered enemy building
+        let bar_good = egui::Color32::from_rgb(143, 191, 106);
+        let bar_warn = egui::Color32::from_rgb(224, 168, 60);
+        let bar_bad = egui::Color32::from_rgb(212, 106, 85);
+        let bar_back = egui::Color32::from_rgba_unmultiplied(20, 16, 12, 215);
+        let hostile_cultures = game.sim.hostile_culture_ids();
+        let hovered_building = ui_state
+            .hovered_tile
+            .and_then(|(tx, ty)| game.sim.map.get(tx, ty).building_id);
+        let army_selected = !ui_state.selected_unit_ids.is_empty();
+        for b in &game.sim.buildings {
+            let hostile = b
+                .owner_culture_id
+                .is_some_and(|cid| hostile_cultures.contains(&cid));
+            let attack_hint = army_selected && hostile && hovered_building == Some(b.id);
+            if (b.hp >= b.max_hp && !attack_hint)
+                || !game.sim.map.get(b.tile_x, b.tile_y).explored
+            {
+                continue;
+            }
+            let (cx, cz) = b.center();
+            let Ok(vp) = camera.world_to_viewport(cam_gt, Vec3::new(cx, 2.3, cz)) else {
+                continue;
+            };
+            let pos = egui::pos2(vp.x / zoom, vp.y / zoom);
+            let w = 40.0 + 10.0 * b.width as f32;
+            let rect = egui::Rect::from_center_size(pos, egui::vec2(w, 6.0));
+            let ratio = b.hp_ratio();
+            let col = if hostile || ratio <= 0.25 {
+                bar_bad
+            } else if ratio <= 0.55 {
+                bar_warn
+            } else {
+                bar_good
+            };
+            painter.rect_filled(rect.expand(1.5), 2.0, bar_back);
+            painter.rect_filled(
+                egui::Rect::from_min_size(rect.min, egui::vec2(w * ratio, 6.0)),
+                1.5,
+                col,
+            );
+            if attack_hint {
+                painter.text(
+                    pos - egui::vec2(0.0, 9.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    "Right-click to attack",
+                    egui::FontId::proportional(13.5),
+                    bar_bad,
+                );
+            }
+        }
+        for u in &game.sim.units {
+            if u.hp <= 0 || u.hp >= u.max_hp {
+                continue;
+            }
+            let ux = (u.x.max(0.0) as u16).min(game.sim.map.width - 1);
+            let uy = (u.y.max(0.0) as u16).min(game.sim.map.height - 1);
+            if !game.sim.map.get(ux, uy).explored {
+                continue;
+            }
+            let height = if u.is_flying { 3.1 } else { 1.05 };
+            let Ok(vp) = camera.world_to_viewport(cam_gt, Vec3::new(u.x, height, u.y)) else {
+                continue;
+            };
+            let pos = egui::pos2(vp.x / zoom, vp.y / zoom);
+            let rect = egui::Rect::from_center_size(pos, egui::vec2(26.0, 4.0));
+            let ratio = (u.hp as f32 / u.max_hp.max(1) as f32).clamp(0.0, 1.0);
+            let col = if u.faction != UnitFaction::Player {
+                bar_bad
+            } else if ratio <= 0.35 {
+                bar_warn
+            } else {
+                bar_good
+            };
+            painter.rect_filled(rect.expand(1.0), 1.5, bar_back);
+            painter.rect_filled(
+                egui::Rect::from_min_size(rect.min, egui::vec2(26.0 * ratio, 4.0)),
+                1.0,
+                col,
+            );
+        }
+
         // Hover / selected connectivity warning caption directly above the floating 3D warning sign
         let hovered_bid = if !ui_state.pointer_over_ui {
             ui_state
@@ -645,12 +803,50 @@ pub fn draw_hud(
                     );
                 }
 
+                let hostile_on_map = game.sim.hostile_culture_ids();
+                for b in &game.sim.buildings {
+                    let hostile = b
+                        .owner_culture_id
+                        .is_some_and(|cid| hostile_on_map.contains(&cid));
+                    if !hostile || !game.sim.map.get(b.tile_x, b.tile_y).explored {
+                        continue;
+                    }
+                    mp.rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::pos2(
+                                rect.left() + b.tile_x as f32 * tile_px,
+                                rect.top() + b.tile_y as f32 * tile_px,
+                            ),
+                            egui::vec2(
+                                (b.width as f32 * tile_px).max(3.0),
+                                (b.height as f32 * tile_px).max(3.0),
+                            ),
+                        ),
+                        0.0,
+                        egui::Color32::from_rgb(214, 62, 52),
+                    );
+                }
+
                 for u in &game.sim.units {
-                    let col = if u.faction == UnitFaction::Player {
-                        egui::Color32::from_rgb(70, 210, 255)
-                    } else {
-                        egui::Color32::from_rgb(245, 65, 65)
+                    let col = match u.faction {
+                        UnitFaction::Player => egui::Color32::from_rgb(70, 210, 255),
+                        UnitFaction::Raider => egui::Color32::from_rgb(245, 65, 65),
+                        UnitFaction::Culture(cid) if hostile_on_map.contains(&cid) => {
+                            egui::Color32::from_rgb(245, 65, 65)
+                        }
+                        UnitFaction::Culture(_) => egui::Color32::from_rgb(
+                            (u.color[0] * 255.0) as u8,
+                            (u.color[1] * 255.0) as u8,
+                            (u.color[2] * 255.0) as u8,
+                        ),
                     };
+                    if u.faction != UnitFaction::Player {
+                        let ux = (u.x.max(0.0) as u16).min(game.sim.map.width - 1);
+                        let uy = (u.y.max(0.0) as u16).min(game.sim.map.height - 1);
+                        if !game.sim.map.get(ux, uy).explored {
+                            continue;
+                        }
+                    }
                     mp.circle_filled(
                         egui::pos2(rect.left() + u.x * tile_px, rect.top() + u.y * tile_px),
                         2.5,
@@ -1551,6 +1747,7 @@ pub fn draw_hud(
                             let secret_count = new_sim.map.secrets.len();
                             game.sim = new_sim;
                             clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                            ui_state.rubble.clear();
                             rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
                             rig.target_focus = rig.focus;
                             ui_state.selected_building_id = None;
@@ -1850,6 +2047,7 @@ pub fn draw_hud(
                             game.sim = new_sim;
                             game.enabled_pack_ids = ids;
                             clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
+                            ui_state.rubble.clear();
                             ui_state.selected_building_id = None;
                             ui_state.selected_actor_id = None;
                             ui_state.selected_unit_ids.clear();
@@ -1992,6 +2190,7 @@ pub fn draw_hud(
                                         &mut world_cache,
                                         &mut vis_map,
                                     );
+                                    ui_state.rubble.clear();
                                     ui_state.selected_building_id = None;
                                     ui_state.selected_actor_id = None;
                                     ui_state.selected_unit_ids.clear();
@@ -3448,6 +3647,12 @@ fn clear_visual_caches(
     if let Some(ent) = vis_map.ghost.take() {
         commands.entity(ent).despawn();
     }
+    for (_, ent) in vis_map.rubble.drain() {
+        commands.entity(ent).despawn();
+    }
+    for (_, (ent, _)) in vis_map.paused_badges.drain() {
+        commands.entity(ent).despawn();
+    }
 }
 
 fn draw_diplomacy_window(
@@ -3502,6 +3707,14 @@ fn draw_diplomacy_window(
                         DiplomaticRelation::TradePact => egui::Color32::from_rgb(120, 205, 248),
                         DiplomaticRelation::Neutral => BRASS_BRIGHT,
                         DiplomaticRelation::War => egui::Color32::from_rgb(245, 105, 95),
+                        DiplomaticRelation::Vassal => egui::Color32::from_rgb(224, 168, 60),
+                    };
+                    let status_label = if c.defeated {
+                        "Annexed"
+                    } else if c.capitulated {
+                        "Surrendered"
+                    } else {
+                        c.relation.label()
                     };
                     let banner_col = egui::Color32::from_rgb(
                         (c.color[0] * 255.0) as u8,
@@ -3522,7 +3735,7 @@ fn draw_diplomacy_window(
                                         .color(BRASS_BRIGHT),
                                 );
                                 ui.label(
-                                    egui::RichText::new(format!("[{}]", c.relation.label()))
+                                    egui::RichText::new(format!("[{}]", status_label))
                                         .strong()
                                         .color(rel_col),
                                 );
@@ -3563,7 +3776,100 @@ fn draw_diplomacy_window(
                                 .small()
                                 .color(PARCHMENT),
                             );
+                            if c.defeated {
+                                ui.label(
+                                    egui::RichText::new(
+                                        "This island is yours now. Its town answers to your Marketplace and Contor.",
+                                    )
+                                    .small()
+                                    .color(PARCHMENT_DIM),
+                                );
+                            } else if c.capitulated {
+                                ui.label(
+                                    egui::RichText::new(
+                                        "Their Contor has fallen and they await your terms.",
+                                    )
+                                    .color(BRASS_BRIGHT),
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    let tribute = (60.0 + c.population as f32 * 0.2).min(200.0) as i32;
+                                    if ui
+                                        .button(format!("Demand Tribute (+{}g/min)", tribute))
+                                        .on_hover_text(
+                                            "They keep their island as your vassal, pay tribute every minute and trade with you.",
+                                        )
+                                        .clicked()
+                                    {
+                                        sound.play(SoundEffect::CoinChime);
+                                        if let Err(err) = game.sim.issue_command(
+                                            SimCommand::DiplomacyResolveCapitulation {
+                                                culture_id: c.id,
+                                                annex: false,
+                                            },
+                                        ) {
+                                            ui_state.status_banner = Some((err, 3.0));
+                                        }
+                                    }
+                                    if ui
+                                        .button(
+                                            egui::RichText::new("Annex the Island")
+                                                .color(egui::Color32::from_rgb(245, 115, 105)),
+                                        )
+                                        .on_hover_text(
+                                            "Their buildings and treasury become yours and the culture is gone for good. Other cultures will think less of you.",
+                                        )
+                                        .clicked()
+                                    {
+                                        sound.play(SoundEffect::TierUpgrade);
+                                        if let Err(err) = game.sim.issue_command(
+                                            SimCommand::DiplomacyResolveCapitulation {
+                                                culture_id: c.id,
+                                                annex: true,
+                                            },
+                                        ) {
+                                            ui_state.status_banner = Some((err, 3.0));
+                                        }
+                                    }
+                                });
+                            } else if c.relation == DiplomaticRelation::War {
+                                let standing = game
+                                    .sim
+                                    .buildings
+                                    .iter()
+                                    .filter(|b| b.owner_culture_id == Some(c.id))
+                                    .count();
+                                let garrison = game
+                                    .sim
+                                    .units
+                                    .iter()
+                                    .filter(|u| {
+                                        u.faction == UnitFaction::Culture(c.id)
+                                            && !u.is_ship
+                                            && !u.is_flying
+                                    })
+                                    .count();
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "At war: {} buildings standing, {} defenders. Select soldiers and right-click a building to attack it. Take their Contor to force a surrender.",
+                                        standing, garrison
+                                    ))
+                                    .small()
+                                    .color(egui::Color32::from_rgb(245, 150, 135)),
+                                );
+                            } else if c.relation == DiplomaticRelation::Vassal {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Vassal: pays {}g tribute per minute.",
+                                        c.tribute_per_min as i32
+                                    ))
+                                    .small()
+                                    .color(BRASS_BRIGHT),
+                                );
+                            }
                             ui.horizontal_wrapped(|ui| {
+                                if c.defeated || c.capitulated {
+                                    return;
+                                }
                                 if ui.button("Gift 100g (+Attitude)").clicked() {
                                     sound.play(SoundEffect::UiClick);
                                     if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyOfferGift {
@@ -3597,7 +3903,9 @@ fn draw_diplomacy_window(
                                 }
                                 if matches!(
                                     c.relation,
-                                    DiplomaticRelation::TradePact | DiplomaticRelation::Alliance
+                                    DiplomaticRelation::TradePact
+                                        | DiplomaticRelation::Alliance
+                                        | DiplomaticRelation::Vassal
                                 ) {
                                     if ui
                                         .button(format!("Buy 5 {}", c.specialty_export))
@@ -3627,7 +3935,14 @@ fn draw_diplomacy_window(
                                     }
                                 }
                                 if c.relation == DiplomaticRelation::War {
-                                    if ui.button("Negotiate Peace (120g)").clicked() {
+                                    let reparations = (120 + c.war_damage_taken / 8).min(3000);
+                                    if ui
+                                        .button(format!("Negotiate Peace ({}g)", reparations))
+                                        .on_hover_text(
+                                            "Reparations grow with the damage your soldiers have done.",
+                                        )
+                                        .clicked()
+                                    {
                                         sound.play(SoundEffect::UiClick);
                                         if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
                                             culture_id: c.id,
@@ -3638,6 +3953,9 @@ fn draw_diplomacy_window(
                                     }
                                 } else if ui
                                     .button(egui::RichText::new("Declare War").color(egui::Color32::from_rgb(245, 115, 105)))
+                                    .on_hover_text(
+                                        "Trade and tribute stop. Your soldiers may attack their buildings, their towers fire on you and they muster defenders. Taking their Contor forces a surrender. Other cultures lose trust in you.",
+                                    )
                                     .clicked()
                                 {
                                     sound.play(SoundEffect::RaidHorn);
@@ -3754,6 +4072,7 @@ fn load_save_entry(
             let size_label = map_size_short_name(loaded.map.width, loaded.map.height);
             game.sim = loaded;
             clear_visual_caches(commands, world_cache, vis_map);
+            ui_state.rubble.clear();
             if map_changed {
                 rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
                 rig.target_focus = rig.focus;

@@ -101,9 +101,32 @@ pub struct BuildingEntity {
     pub rally_point: Option<(f32, f32)>,
     #[serde(default)]
     pub owner_culture_id: Option<u32>,
+    /// Simulation time at which this building last took damage (0 = never).
+    #[serde(default)]
+    pub last_damage_time: f32,
 }
 
 impl BuildingEntity {
+    /// Remaining hit points as a 0..1 share of the maximum.
+    pub fn hp_ratio(&self) -> f32 {
+        if self.max_hp <= 0 {
+            1.0
+        } else {
+            (self.hp as f32 / self.max_hp as f32).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Shortest distance from a world position to this building's footprint (0 when inside it).
+    pub fn distance_to_footprint(&self, x: f32, y: f32) -> f32 {
+        let x0 = self.tile_x as f32;
+        let y0 = self.tile_y as f32;
+        let x1 = x0 + self.width as f32;
+        let y1 = y0 + self.height as f32;
+        let dx = (x0 - x).max(0.0).max(x - x1);
+        let dy = (y0 - y).max(0.0).max(y - y1);
+        (dx * dx + dy * dy).sqrt()
+    }
+
     pub fn center(&self) -> (f32, f32) {
         (
             self.tile_x as f32 + self.width as f32 * 0.5,

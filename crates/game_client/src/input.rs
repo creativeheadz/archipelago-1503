@@ -143,6 +143,42 @@ pub fn update_camera_and_cursor(
     }
 }
 
+/// Tiles for a road dragged from `start` to `end`: one straight run, or an L with the long leg first.
+/// A sideways wobble of a single tile on a longer drag is ignored, so the run stays straight.
+pub fn snapped_road_path(start: (u16, u16), end: (u16, u16)) -> Vec<(u16, u16)> {
+    let (sx, sy) = (start.0 as i32, start.1 as i32);
+    let (mut ex, mut ey) = (end.0 as i32, end.1 as i32);
+    let (dx, dy) = (ex - sx, ey - sy);
+    if dx.abs() >= 3 && dy.abs() <= 1 {
+        ey = sy;
+    } else if dy.abs() >= 3 && dx.abs() <= 1 {
+        ex = sx;
+    }
+    let horizontal_first = (ex - sx).abs() >= (ey - sy).abs();
+    let (mut x, mut y) = (sx, sy);
+    let mut out = vec![(x as u16, y as u16)];
+    let walk_x = |x: &mut i32, y: i32, out: &mut Vec<(u16, u16)>| {
+        while *x != ex {
+            *x += (ex - *x).signum();
+            out.push((*x as u16, y as u16));
+        }
+    };
+    let walk_y = |x: i32, y: &mut i32, out: &mut Vec<(u16, u16)>| {
+        while *y != ey {
+            *y += (ey - *y).signum();
+            out.push((x as u16, *y as u16));
+        }
+    };
+    if horizontal_first {
+        walk_x(&mut x, y, &mut out);
+        walk_y(x, &mut y, &mut out);
+    } else {
+        walk_y(x, &mut y, &mut out);
+        walk_x(&mut x, y, &mut out);
+    }
+    out
+}
+
 pub fn handle_world_clicks(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -151,7 +187,13 @@ pub fn handle_world_clicks(
     mut game: ResMut<GameSim>,
     mut ui: ResMut<UiState>,
     sound: Res<SoundSystem>,
+    time: Res<Time>,
 ) {
+    // A road drag ends as soon as the button is up, wherever the pointer is.
+    if !mouse.pressed(MouseButton::Left) && !mouse.just_released(MouseButton::Left) {
+        ui.road_drag_start = None;
+        ui.road_drag_path.clear();
+    }
     if ui.pointer_over_ui {
         return;
     }
@@ -173,6 +215,8 @@ pub fn handle_world_clicks(
     if mouse.just_pressed(MouseButton::Right) {
         if ui.tool != ToolMode::Select {
             ui.tool = ToolMode::Select;
+            ui.road_drag_start = None;
+            ui.road_drag_path.clear();
             return;
         }
         if !ui.selected_unit_ids.is_empty() {
@@ -181,13 +225,7 @@ pub fn handle_world_clicks(
                 let wy = ty as f32 + 0.5;
                 let unit_ids: Vec<u32> = ui.selected_unit_ids.iter().copied().collect();
 
-                let war_cultures: std::collections::HashSet<u32> = game
-                    .sim
-                    .cultures
-                    .iter()
-                    .filter(|c| c.relation == sim_core::DiplomaticRelation::War)
-                    .map(|c| c.id)
-                    .collect();
+                let war_cultures = game.sim.hostile_culture_ids();
                 let target_enemy = game
                     .sim
                     .units
@@ -208,6 +246,24 @@ pub fn handle_world_clicks(
                         target_unit_id: tid,
                     });
                     sound.play(SoundEffect::UiClick);
+                    return;
+                }
+
+                // Right-click a building of a culture you are at war with -> besiege it
+                let target_building = game.sim.map.get(tx, ty).building_id.filter(|bid| {
+                    game.sim
+                        .buildings
+                        .iter()
+                        .any(|b| b.id == *bid && game.sim.is_building_hostile_to_player(b))
+                });
+                if let Some(building_id) = target_building {
+                    match game.sim.issue_command(SimCommand::CommandUnitsAttackBuilding {
+                        unit_ids,
+                        building_id,
+                    }) {
+                        Ok(()) => sound.play(SoundEffect::UiClick),
+                        Err(err) => ui.status_banner = Some((err, 3.0)),
+                    }
                     return;
                 }
 
@@ -335,9 +391,60 @@ pub fn handle_world_clicks(
     }
 
     match ui.tool.clone() {
+        ToolMode::Build(def_id)
+            if game
+                .sim
+                .registry
+                .buildings
+                .get(&def_id)
+                .is_some_and(|d| d.archetype == "road") =>
+        {
+            // Roads are dragged: press, pull out a straight run or an L, release to lay it.
+            if mouse.just_pressed(MouseButton::Left) {
+                ui.road_drag_start = ui.hovered_tile;
+            }
+            if mouse.pressed(MouseButton::Left) {
+                if let (Some(start), Some(end)) = (ui.road_drag_start, ui.hovered_tile) {
+                    ui.road_drag_path = snapped_road_path(start, end);
+                }
+            }
+            if mouse.just_released(MouseButton::Left) {
+                let path = std::mem::take(&mut ui.road_drag_path);
+                ui.road_drag_start = None;
+                let mut laid = 0usize;
+                let mut refused: Option<String> = None;
+                for (tx, ty) in path {
+                    match game.sim.issue_command(SimCommand::PlaceBuilding {
+                        def_id: def_id.clone(),
+                        tile_x: tx,
+                        tile_y: ty,
+                    }) {
+                        Ok(()) => laid += 1,
+                        // Crossing an existing road or building is expected; keep the first real reason.
+                        Err(msg) => {
+                            if !msg.contains("occupied") && refused.is_none() {
+                                refused = Some(msg);
+                            }
+                        }
+                    }
+                }
+                if laid > 0 {
+                    sound.play(SoundEffect::BuildPlace);
+                }
+                if let Some(msg) = refused {
+                    ui.status_banner = Some((
+                        if laid > 0 {
+                            format!("Laid {} tiles, then stopped: {}", laid, msg)
+                        } else {
+                            msg
+                        },
+                        3.5,
+                    ));
+                }
+            }
+        }
         ToolMode::Build(def_id) => {
-            let paint_road = def_id == "road" && mouse.pressed(MouseButton::Left);
-            if mouse.just_pressed(MouseButton::Left) || paint_road {
+            if mouse.just_pressed(MouseButton::Left) {
                 if let Some((tx, ty)) = ui.hovered_tile {
                     match game.sim.issue_command(SimCommand::PlaceBuilding {
                         def_id: def_id.clone(),
@@ -345,20 +452,13 @@ pub fn handle_world_clicks(
                         tile_y: ty,
                     }) {
                         Ok(()) => {
-                            if def_id != "road" || mouse.just_pressed(MouseButton::Left) {
-                                sound.play(SoundEffect::BuildPlace);
-                            }
-                            if !keys.pressed(KeyCode::ShiftLeft)
-                                && def_id != "road"
-                                && def_id != "pioneer_house"
-                            {
+                            sound.play(SoundEffect::BuildPlace);
+                            if !keys.pressed(KeyCode::ShiftLeft) && def_id != "pioneer_house" {
                                 ui.tool = ToolMode::Select;
                             }
                         }
                         Err(msg) => {
-                            if mouse.just_pressed(MouseButton::Left) {
-                                ui.status_banner = Some((msg, 3.0));
-                            }
+                            ui.status_banner = Some((msg, 3.0));
                         }
                     }
                 }
@@ -460,6 +560,46 @@ pub fn handle_world_clicks(
                         ui.selected_building_id = None;
                         ui.selected_actor_id = None;
                         sound.play(SoundEffect::UiClick);
+
+                        // Double-click: select every unit of the same type that is on screen.
+                        let kind = game
+                            .sim
+                            .units
+                            .iter()
+                            .find(|u| u.id == uid)
+                            .map(|u| (u.profession_id.clone(), u.name.clone()));
+                        if let Some((prof, name)) = kind {
+                            let now = time.elapsed_secs_f64();
+                            let is_double = ui
+                                .last_unit_click
+                                .as_ref()
+                                .is_some_and(|(at, p)| now - *at < 0.45 && *p == prof);
+                            ui.last_unit_click = Some((now, prof.clone()));
+                            if let (true, Ok((camera, cam_gt))) = (is_double, cam_q.single()) {
+                                let (vw, vh) = (win.width(), win.height());
+                                for u in &game.sim.units {
+                                    if u.faction != UnitFaction::Player || u.profession_id != prof {
+                                        continue;
+                                    }
+                                    if let Ok(vp) =
+                                        camera.world_to_viewport(cam_gt, Vec3::new(u.x, 0.35, u.y))
+                                    {
+                                        if vp.x >= 0.0 && vp.x <= vw && vp.y >= 0.0 && vp.y <= vh {
+                                            ui.selected_unit_ids.insert(u.id);
+                                        }
+                                    }
+                                }
+                                ui.last_unit_click = None;
+                                ui.status_banner = Some((
+                                    format!(
+                                        "Selected {} × {} in view",
+                                        ui.selected_unit_ids.len(),
+                                        name
+                                    ),
+                                    2.5,
+                                ));
+                            }
+                        }
                     } else if let Some(aid) = game
                         .sim
                         .actors
@@ -485,5 +625,44 @@ pub fn handle_world_clicks(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snapped_road_path;
+
+    #[test]
+    fn test_road_drag_snaps_to_straight_runs_and_neat_corners() {
+        // A straight drag is a straight run, both ends included.
+        let run = snapped_road_path((2, 2), (7, 2));
+        assert_eq!(run.len(), 6);
+        assert!(run.iter().all(|&(_, y)| y == 2));
+
+        // One tile of sideways wobble on a longer drag is forgiven.
+        let wobbly = snapped_road_path((2, 2), (8, 3));
+        assert_eq!(wobbly.len(), 7);
+        assert!(wobbly.iter().all(|&(_, y)| y == 2));
+        let wobbly_down = snapped_road_path((5, 9), (4, 2));
+        assert!(wobbly_down.iter().all(|&(x, _)| x == 5));
+        assert_eq!(wobbly_down.last(), Some(&(5, 2)));
+
+        // A real corner becomes an L with the long leg first and exactly one bend.
+        let corner = snapped_road_path((2, 2), (6, 5));
+        assert_eq!(corner.first(), Some(&(2, 2)));
+        assert_eq!(corner.last(), Some(&(6, 5)));
+        assert_eq!(corner.len(), 8);
+        assert_eq!(corner[4], (6, 2), "the long leg runs along the row first");
+        for pair in corner.windows(2) {
+            let step = (pair[0].0 as i32 - pair[1].0 as i32).abs()
+                + (pair[0].1 as i32 - pair[1].1 as i32).abs();
+            assert_eq!(step, 1, "tiles must be edge-adjacent, never diagonal");
+        }
+
+        let tall = snapped_road_path((2, 2), (4, 9));
+        assert_eq!(tall[7], (2, 9), "the long leg runs down the column first");
+        assert_eq!(tall.last(), Some(&(4, 9)));
+
+        assert_eq!(snapped_road_path((3, 3), (3, 3)), vec![(3, 3)]);
     }
 }

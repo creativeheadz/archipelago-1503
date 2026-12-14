@@ -182,6 +182,7 @@ fn main() {
                 sync_world_visuals,
                 sync_entities_and_fx,
                 spin_rotors,
+                building_art::animate_grazers,
                 tick_showcase_screenshots,
             )
                 .chain(),

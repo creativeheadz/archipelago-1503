@@ -130,6 +130,13 @@ pub fn init_asset_bank(
             perceptual_roughness: 0.90,
             ..default()
         }),
+        mat_dirt_road: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.54, 0.42, 0.29),
+            base_color_texture: Some(tex.terrain_albedo.clone()),
+            normal_map_texture: Some(tex.terrain_normal.clone()),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
         mat_water: materials.add(StandardMaterial {
             base_color: Color::srgba(0.11, 0.44, 0.62, 0.62),
             normal_map_texture: Some(tex.water_normal.clone()),
@@ -392,7 +399,8 @@ pub fn sync_world_visuals(
     for (i, t) in game.sim.map.tiles.iter().enumerate() {
         let code = (t.terrain as u64)
             | ((t.has_road as u64) << 4)
-            | ((t.explored as u64) << 5);
+            | ((t.explored as u64) << 5)
+            | ((t.road_paved as u64) << 6);
         sum = sum.wrapping_add(code.wrapping_mul((i as u64).wrapping_add(13)));
     }
     for s in &game.sim.map.secrets {
@@ -442,7 +450,7 @@ pub fn sync_world_visuals(
                 11
             }
         } else if tile.has_road && tile.building_id.is_none() {
-            1
+            if tile.road_paved { 13 } else { 1 }
         } else if tile.building_id.is_some() {
             0
         } else {
@@ -477,13 +485,25 @@ pub fn sync_world_visuals(
 
         let ent = match desired_kind {
             1 => {
-                // Cobble/dirt road slab
+                // Dirt road: a full-tile strip of trodden earth, so neighbouring tiles join into one track
+                commands
+                    .spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(bank.mat_dirt_road.clone()),
+                        Transform::from_xyz(wx, wy + 0.02, wz)
+                            .with_scale(Vec3::new(1.0, 0.04, 1.0)),
+                        TileProp,
+                    ))
+                    .id()
+            }
+            13 => {
+                // Cobbled road: raised paving stones
                 commands
                     .spawn((
                         Mesh3d(bank.cube.clone()),
                         MeshMaterial3d(bank.mat_road.clone()),
-                        Transform::from_xyz(wx, wy + 0.03, wz)
-                            .with_scale(Vec3::new(0.92, 0.06, 0.92)),
+                        Transform::from_xyz(wx, wy + 0.035, wz)
+                            .with_scale(Vec3::new(0.97, 0.07, 0.97)),
                         TileProp,
                     ))
                     .id()

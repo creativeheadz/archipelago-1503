@@ -7,6 +7,8 @@ pub enum DiplomaticRelation {
     TradePact,
     Alliance,
     War,
+    /// A culture that surrendered and now pays tribute.
+    Vassal,
 }
 
 impl DiplomaticRelation {
@@ -16,6 +18,7 @@ impl DiplomaticRelation {
             Self::TradePact => "Trade Pact",
             Self::Alliance => "Allied",
             Self::War => "At War",
+            Self::Vassal => "Vassal",
         }
     }
 }
@@ -39,6 +42,21 @@ pub struct AiCulture {
     pub desired_import: String,
     pub development_timer: f32,
     pub trade_income_timer: f32,
+    /// Countdown to the next defender mustered at the Contor while at war.
+    #[serde(default)]
+    pub garrison_timer: f32,
+    /// The Contor has fallen and the culture awaits the victor's terms.
+    #[serde(default)]
+    pub capitulated: bool,
+    /// The island was annexed; the culture no longer acts.
+    #[serde(default)]
+    pub defeated: bool,
+    /// Gold per minute paid to the player while a Vassal.
+    #[serde(default)]
+    pub tribute_per_min: f32,
+    /// Damage the player dealt to this culture's buildings in the current war (sets reparations).
+    #[serde(default)]
+    pub war_damage_taken: i32,
 }
 
 impl AiCulture {

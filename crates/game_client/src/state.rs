@@ -88,6 +88,17 @@ pub struct FloatingPopup {
     pub duration: f32,
 }
 
+/// Rubble left where a building collapsed; cleared away after a while.
+#[derive(Debug, Clone)]
+pub struct RubbleFx {
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub width: u8,
+    pub height: u8,
+    pub age: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct ProjectileFx {
     pub from: Vec3,
@@ -124,6 +135,13 @@ pub struct UiState {
     pub status_banner: Option<(String, f32)>,
     pub popups: Vec<FloatingPopup>,
     pub projectiles: Vec<ProjectileFx>,
+    pub rubble: Vec<RubbleFx>,
+    pub next_rubble_id: u32,
+    /// Tile where a road drag began, and the snapped run of tiles it currently covers
+    pub road_drag_start: Option<(u16, u16)>,
+    pub road_drag_path: Vec<(u16, u16)>,
+    /// Time and unit type of the last unit click, for double-click "select all of this type"
+    pub last_unit_click: Option<(f64, String)>,
     pub pointer_over_ui: bool,
     pub keyboard_captured_by_ui: bool,
     pub ui_settings: UiSettings,
@@ -169,6 +187,11 @@ impl Default for UiState {
             )),
             popups: Vec::new(),
             projectiles: Vec::new(),
+            rubble: Vec::new(),
+            next_rubble_id: 1,
+            road_drag_start: None,
+            road_drag_path: Vec::new(),
+            last_unit_click: None,
             pointer_over_ui: false,
             keyboard_captured_by_ui: false,
             ui_settings: UiSettings::load(),
@@ -234,6 +257,7 @@ pub struct AssetBank {
     pub mat_iron: Handle<StandardMaterial>,
     pub mat_salt: Handle<StandardMaterial>,
     pub mat_road: Handle<StandardMaterial>,
+    pub mat_dirt_road: Handle<StandardMaterial>,
     pub mat_water: Handle<StandardMaterial>,
     pub mat_fish: Handle<StandardMaterial>,
     pub mat_ghost_ok: Handle<StandardMaterial>,

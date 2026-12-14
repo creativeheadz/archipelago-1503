@@ -41,6 +41,7 @@ description = "Produces aerospace Composites and maintains clean solar power gri
 [[professions]]
 id = "scout_gyro"
 name = "Recon Gyrocopter"
+building_damage_mult = 0.5
 role = "aircraft"
 move_speed = 7.4
 carry_capacity = 0

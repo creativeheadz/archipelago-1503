@@ -54,6 +54,9 @@ pub struct Tile {
     pub island_id: u16,
     pub building_id: Option<u32>,
     pub has_road: bool,
+    /// The road on this tile is cobbled (faster than dirt).
+    #[serde(default)]
+    pub road_paved: bool,
     pub resource_remaining: i32,
     pub tree_regrow_timer: f32,
     pub has_fish_shoal: bool,
@@ -358,6 +361,7 @@ impl WorldMap {
                     island_id: 0,
                     building_id: None,
                     has_road: false,
+                    road_paved: false,
                     resource_remaining: 0,
                     tree_regrow_timer: 0.0,
                     has_fish_shoal,

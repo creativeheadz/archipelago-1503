@@ -170,6 +170,7 @@ description = "Evaporates brine over wood fires to crystallize fine salt."
 [[professions]]
 id = "villager"
 name = "Villager"
+building_damage_mult = 0.6
 role = "villager"
 move_speed = 3.2
 carry_capacity = 5
@@ -186,6 +187,7 @@ description = "Directable worker: command to chop trees, quarry stone, or defend
 [[professions]]
 id = "scout"
 name = "Island Scout"
+building_damage_mult = 0.5
 role = "scout"
 move_speed = 5.0
 carry_capacity = 0
@@ -234,6 +236,7 @@ description = "Agile coastal fishing boat: right-click offshore water or fish sh
 [[professions]]
 id = "trade_ship"
 name = "Cog / Trade Ship"
+building_damage_mult = 0.7
 role = "ship"
 move_speed = 4.2
 carry_capacity = 15
@@ -250,6 +253,7 @@ description = "Goods transport vessel: carries island cargo, explores uncharted 
 [[professions]]
 id = "troop_transport"
 name = "Troop Transport"
+building_damage_mult = 0.7
 role = "ship"
 move_speed = 4.0
 carry_capacity = 4

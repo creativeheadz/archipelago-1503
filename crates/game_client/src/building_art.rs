@@ -960,18 +960,97 @@ fn spawn_sheep_farm(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palett
     box_part(p, &bank.cube, &pal.dark_oak, [w * 0.20, 0.26, d * 0.38], [w * 0.48, 0.05, 0.04]);
     box_part(p, &bank.cube, &pal.dark_oak, [w * 0.20, 0.26, -d * 0.38], [w * 0.48, 0.05, 0.04]);
     box_part(p, &bank.cube, &pal.dark_oak, [w * 0.44, 0.26, 0.0], [0.04, 0.05, d * 0.78]);
-    // 3 cute 3D woolly sheep in the paddock!
-    for &(sx, sz) in &[(w * 0.14, -d * 0.16), (w * 0.30, 0.06), (w * 0.16, d * 0.20)] {
+    // Three woolly sheep that wander and graze inside the fold
+    let fold_centre = Vec3::new(w * 0.20, 0.17, 0.0);
+    for (k, &(sx, sz)) in [(w * 0.14, -d * 0.16), (w * 0.30, 0.06), (w * 0.16, d * 0.20)]
+        .iter()
+        .enumerate()
+    {
         p.spawn((
-            Mesh3d(bank.sphere.clone()),
-            MeshMaterial3d(pal.salt_white.clone()),
-            Transform::from_xyz(sx, 0.28, sz).with_scale(Vec3::new(0.24, 0.20, 0.30)),
-        ));
-        p.spawn((
-            Mesh3d(bank.sphere.clone()),
-            MeshMaterial3d(pal.coal_black.clone()),
-            Transform::from_xyz(sx, 0.30, sz + 0.14).with_scale(Vec3::splat(0.11)),
-        ));
+            Transform::from_xyz(sx, 0.17, sz),
+            Visibility::default(),
+            Grazer {
+                centre: fold_centre,
+                reach: Vec2::new(w * 0.17, d * 0.27),
+                phase: k as f32 * 2.3 + w * 0.7,
+                clock: k as f32 * 4.1,
+            },
+        ))
+        .with_children(|sheep| {
+            // Fleece, dark face, four short legs (the sheep faces +Z)
+            sheep.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(pal.salt_white.clone()),
+                Transform::from_xyz(0.0, 0.12, 0.0).with_scale(Vec3::new(0.22, 0.19, 0.30)),
+            ));
+            sheep.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(pal.coal_black.clone()),
+                Transform::from_xyz(0.0, 0.14, 0.16).with_scale(Vec3::splat(0.10)),
+                GrazerHead,
+            ));
+            for (lx, lz) in [(-0.06, -0.09), (0.06, -0.09), (-0.06, 0.09), (0.06, 0.09)] {
+                sheep.spawn((
+                    Mesh3d(bank.cylinder.clone()),
+                    MeshMaterial3d(pal.coal_black.clone()),
+                    Transform::from_xyz(lx, 0.03, lz).with_scale(Vec3::new(0.035, 0.09, 0.035)),
+                ));
+            }
+        });
+    }
+}
+
+/// An animal that ambles around a small enclosure, stopping now and then to graze.
+#[derive(Component)]
+pub struct Grazer {
+    /// Centre of the enclosure in the building's local space
+    pub centre: Vec3,
+    /// How far from the centre it may roam along local X and Z
+    pub reach: Vec2,
+    pub phase: f32,
+    /// Advances only while the animal is walking, so pauses hold its place
+    pub clock: f32,
+}
+
+/// Marks the head of a [`Grazer`], which dips while it grazes.
+#[derive(Component)]
+pub struct GrazerHead;
+
+pub fn animate_grazers(
+    time: Res<Time>,
+    mut grazers: Query<(&mut Transform, &mut Grazer, &Children), Without<GrazerHead>>,
+    mut heads: Query<&mut Transform, With<GrazerHead>>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    let now = time.elapsed_secs();
+    for (mut tf, mut g, children) in &mut grazers {
+        // Walk for a while, then stand and graze for a while
+        let walking = (now * 0.23 + g.phase).sin() > -0.15;
+        if walking {
+            g.clock += dt;
+        }
+        let at = |t: f32| -> Vec3 {
+            Vec3::new(
+                g.centre.x + (t * 0.31 + g.phase).sin() * g.reach.x,
+                g.centre.y,
+                g.centre.z + (t * 0.23 + g.phase * 1.7).sin() * g.reach.y,
+            )
+        };
+        let pos = at(g.clock);
+        let ahead = at(g.clock + 0.4) - pos;
+        tf.translation = pos;
+        if walking && ahead.length_squared() > 1e-6 {
+            let yaw = ahead.x.atan2(ahead.z);
+            tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(yaw), (dt * 4.0).min(1.0));
+        }
+        // Head down to the grass while standing, with a slow chewing nod
+        let dip = if walking { 0.0 } else { 0.07 + (now * 3.0 + g.phase).sin() * 0.012 };
+        for child in children.iter() {
+            if let Ok(mut head) = heads.get_mut(child) {
+                let target = Vec3::new(0.0, 0.14 - dip, 0.16 + dip * 0.4);
+                head.translation = head.translation.lerp(target, (dt * 5.0).min(1.0));
+            }
+        }
     }
 }
 

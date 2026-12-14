@@ -158,6 +158,9 @@ pub enum UnitOrder {
     AttackTarget {
         target_unit_id: u32,
     },
+    AttackBuilding {
+        building_id: u32,
+    },
     Patrol {
         ax: f32,
         ay: f32,

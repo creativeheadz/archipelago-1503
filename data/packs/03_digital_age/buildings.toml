@@ -3,6 +3,7 @@
 [[buildings]]
 id = "solar_plant"
 name = "Solar Power Station"
+max_hp = 600
 category = "infrastructure"
 footprint = [3, 2]
 placement = "land"
@@ -80,6 +81,7 @@ description = "Combines Microchips and technical Manuscripts into Consumer Elect
 [[buildings]]
 id = "tech_stall"
 name = "Tech Exchange Hub"
+max_hp = 200
 category = "civic"
 footprint = [1, 1]
 placement = "land"
@@ -97,6 +99,7 @@ description = "Modern kiosk distributing Consumer Electronics at high profit to 
 [[buildings]]
 id = "data_tower"
 name = "Broadcast & Data Tower"
+max_hp = 700
 category = "civic"
 footprint = [2, 2]
 placement = "land"
@@ -114,6 +117,7 @@ description = "High-speed communications spire providing island-wide Telecom cov
 [[buildings]]
 id = "aerodrome"
 name = "Skyport Aerodrome"
+max_hp = 1000
 category = "military"
 footprint = [3, 2]
 placement = "land"

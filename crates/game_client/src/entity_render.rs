@@ -45,6 +45,8 @@ pub struct SmokePuff {
     pub end_scale: f32,
     pub seed: f32,
     pub is_dark: bool,
+    /// A lick of flame on a burning building: keeps its own glowing material and shrinks away.
+    pub is_flame: bool,
 }
 
 #[derive(Component)]
@@ -62,12 +64,19 @@ pub struct RotorSpin {
 pub struct EntityVisualMap {
     pub buildings: HashMap<u32, (Entity, String)>,
     pub warning_badges: HashMap<u32, (Entity, ConnectivityWarning, String)>,
+    /// "Production paused" signs, with whether each is raised above a connectivity warning
+    pub paused_badges: HashMap<u32, (Entity, bool)>,
+    paused_mat: Option<Handle<StandardMaterial>>,
     pub actors: HashMap<u32, (Entity, bool)>,
     pub units: HashMap<u32, Entity>,
     pub ruins_landmark: Option<(Entity, (u16, u16))>,
     pub ghost: Option<Entity>,
     pub smoke_timer: f32,
     pub mountain_smoke_timer: f32,
+    pub damage_fx_timer: f32,
+    /// Rubble piles by `RubbleFx::id`
+    pub rubble: HashMap<u32, Entity>,
+    flame_mat: Option<Handle<StandardMaterial>>,
     smoke_light_mats: Vec<Handle<StandardMaterial>>,
     smoke_dark_mats: Vec<Handle<StandardMaterial>>,
     warning_road_mat: Option<Handle<StandardMaterial>>,
@@ -890,6 +899,75 @@ pub fn sync_entities_and_fx(
         }
     }
 
+    // 1a'. "Production paused" sign above buildings the player has paused
+    let paused_mat = vis_map
+        .paused_mat
+        .get_or_insert_with(|| {
+            materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                base_color_texture: Some(tex.paused_sign.clone()),
+                alpha_mode: AlphaMode::Blend,
+                double_sided: true,
+                cull_mode: None,
+                unlit: true,
+                fog_enabled: false,
+                ..default()
+            })
+        })
+        .clone();
+    let paused_now: HashMap<u32, bool> = game
+        .sim
+        .buildings
+        .iter()
+        .filter(|b| b.paused && b.owner_culture_id.is_none())
+        .map(|b| (b.id, b.connectivity_warning.is_some()))
+        .collect();
+    let stale_paused: Vec<u32> = vis_map
+        .paused_badges
+        .iter()
+        .filter(|(id, (_, raised))| paused_now.get(*id) != Some(raised))
+        .map(|(id, _)| *id)
+        .collect();
+    for id in stale_paused {
+        if let Some((ent, _)) = vis_map.paused_badges.remove(&id) {
+            commands.entity(ent).despawn();
+        }
+    }
+    for b in &game.sim.buildings {
+        let Some(&raised) = paused_now.get(&b.id) else {
+            continue;
+        };
+        if vis_map.paused_badges.contains_key(&b.id) {
+            continue;
+        }
+        let Some(def) = game.sim.registry.buildings.get(&b.def_id) else {
+            continue;
+        };
+        let (cx, cz) = b.center();
+        let t = game.sim.map.get(b.tile_x, b.tile_y);
+        let lift = if raised { 0.95 } else { 0.0 };
+        let base_pos = Vec3::new(
+            cx,
+            tile_surface_y(t.terrain, t.elevation) + building_warning_height(b, def) + lift,
+            cz,
+        );
+        let ent = commands
+            .spawn((
+                Mesh3d(bank.quad.clone()),
+                MeshMaterial3d(paused_mat.clone()),
+                Transform::from_translation(base_pos)
+                    .with_rotation(cam_info.map(|(_, r)| r).unwrap_or(Quat::IDENTITY))
+                    .with_scale(Vec3::splat(0.9)),
+                NotShadowCaster,
+                WarningSignBadge {
+                    base_pos,
+                    phase: (b.id as f32 * 0.917) % std::f32::consts::TAU,
+                },
+            ))
+            .id();
+        vis_map.paused_badges.insert(b.id, (ent, raised));
+    }
+
     // Smooth vertical float + subtle pulse + camera billboarding (keeps floating gently even while paused!)
     for (mut tf, badge) in &mut warning_q {
         let bob = (elapsed * 2.8 + badge.phase).sin() * 0.16;
@@ -983,9 +1061,167 @@ pub fn sync_entities_and_fx(
                     end_scale: if is_dark { 0.68 } else { 0.44 },
                     seed,
                     is_dark,
+                    is_flame: false,
                 },
             ));
         }
+    }
+
+    // 1c. Smoke, then flames, on buildings damaged in a siege
+    vis_map.damage_fx_timer += dt;
+    if vis_map.damage_fx_timer >= 0.22 && !game.sim.paused {
+        vis_map.damage_fx_timer = 0.0;
+        let dark_mat = vis_map.smoke_dark_mats[0].clone();
+        let flame_mat = vis_map
+            .flame_mat
+            .get_or_insert_with(|| {
+                materials.add(StandardMaterial {
+                    base_color: Color::srgba(1.0, 0.62, 0.18, 0.88),
+                    emissive: LinearRgba::new(6.0, 2.2, 0.4, 1.0),
+                    alpha_mode: AlphaMode::Blend,
+                    unlit: true,
+                    ..default()
+                })
+            })
+            .clone();
+        for b in &game.sim.buildings {
+            let ratio = b.hp_ratio();
+            let t = game.sim.map.get(b.tile_x, b.tile_y);
+            if ratio >= 0.6 || !t.explored {
+                continue;
+            }
+            let (cx, cz) = b.center();
+            let ground_y = tile_surface_y(t.terrain, t.elevation);
+            let seed = b.id as f32 * 2.3 + elapsed * 3.0;
+            let ox = (seed * 1.7).sin() * b.width as f32 * 0.30;
+            let oz = (seed * 2.1).cos() * b.height as f32 * 0.30;
+            commands.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(dark_mat.clone()),
+                Transform::from_xyz(cx + ox, ground_y + 1.0, cz + oz).with_scale(Vec3::splat(0.2)),
+                NotShadowCaster,
+                SmokePuff {
+                    vel: Vec3::new(
+                        game.sim.wind_angle_rad.cos() * (0.20 + game.sim.wind_strength * 0.36),
+                        0.9,
+                        game.sim.wind_angle_rad.sin() * (0.20 + game.sim.wind_strength * 0.36),
+                    ),
+                    age: 0.0,
+                    lifetime: 2.6,
+                    start_scale: 0.20,
+                    end_scale: 0.80,
+                    seed,
+                    is_dark: true,
+                    is_flame: false,
+                },
+            ));
+            if ratio < 0.3 {
+                commands.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(flame_mat.clone()),
+                    Transform::from_xyz(cx - oz * 0.8, ground_y + 0.55, cz + ox * 0.8)
+                        .with_scale(Vec3::splat(0.30)),
+                    NotShadowCaster,
+                    SmokePuff {
+                        vel: Vec3::new(0.0, 0.75, 0.0),
+                        age: 0.0,
+                        lifetime: 0.7,
+                        start_scale: 0.30,
+                        end_scale: 0.05,
+                        seed,
+                        is_dark: false,
+                        is_flame: true,
+                    },
+                ));
+            }
+        }
+    }
+
+    // 1d. Rubble where buildings collapsed
+    let live_rubble: HashSet<u32> = ui.rubble.iter().map(|r| r.id).collect();
+    let cleared: Vec<u32> = vis_map
+        .rubble
+        .keys()
+        .filter(|id| !live_rubble.contains(id))
+        .copied()
+        .collect();
+    for id in cleared {
+        if let Some(ent) = vis_map.rubble.remove(&id) {
+            commands.entity(ent).despawn();
+        }
+    }
+    for r in &ui.rubble {
+        if vis_map.rubble.contains_key(&r.id) {
+            continue;
+        }
+        let tx = (r.x.floor().max(0.0) as u16).min(game.sim.map.width - 1);
+        let ty = (r.y.floor().max(0.0) as u16).min(game.sim.map.height - 1);
+        let t = game.sim.map.get(tx, ty);
+        let ground_y = tile_surface_y(t.terrain, t.elevation);
+        let stone = get_or_make_pbr_mat(
+            &mut vis_map.mat_cache,
+            &mut materials,
+            &tex,
+            MatKind::Stone,
+            [0.56, 0.54, 0.50],
+        );
+        let timber = get_or_make_pbr_mat(
+            &mut vis_map.mat_cache,
+            &mut materials,
+            &tex,
+            MatKind::Timber,
+            [0.36, 0.26, 0.19],
+        );
+        let ash = get_or_make_pbr_mat(
+            &mut vis_map.mat_cache,
+            &mut materials,
+            &tex,
+            MatKind::Plain,
+            [0.20, 0.18, 0.17],
+        );
+        let w = r.width as f32 * 0.9;
+        let d = r.height as f32 * 0.9;
+        let rid = r.id;
+        let ent = commands
+            .spawn((
+                Transform::from_xyz(r.x, ground_y, r.y),
+                Visibility::default(),
+            ))
+            .with_children(|p| {
+                // Scorched ground under the fallen walls
+                p.spawn((
+                    Mesh3d(bank.cube.clone()),
+                    MeshMaterial3d(ash.clone()),
+                    Transform::from_xyz(0.0, 0.03, 0.0).with_scale(Vec3::new(w, 0.05, d)),
+                ));
+                // Fallen stones and charred beams, laid out the same way every time for one pile
+                for k in 0..8u32 {
+                    let h = (rid.wrapping_mul(7919).wrapping_add(k * 104_729) % 10_000) as f32;
+                    let fx = (h * 0.37).sin() * w * 0.36;
+                    let fz = (h * 0.53).cos() * d * 0.36;
+                    let rot = Quat::from_euler(
+                        EulerRot::YXZ,
+                        h * 0.71,
+                        (h * 0.29).sin() * 0.45,
+                        (h * 0.41).cos() * 0.35,
+                    );
+                    let (mat, scale) = if k % 3 == 0 {
+                        (timber.clone(), Vec3::new(0.11, 0.10, 0.55 + (h * 0.13).sin().abs() * 0.5))
+                    } else {
+                        let sz = 0.20 + (h * 0.19).sin().abs() * 0.20;
+                        (stone.clone(), Vec3::new(sz * 1.3, sz * 0.8, sz))
+                    };
+                    p.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(mat),
+                        Transform::from_xyz(fx, 0.12 + (k % 2) as f32 * 0.07, fz)
+                            .with_rotation(rot)
+                            .with_scale(scale),
+                    ));
+                }
+            })
+            .id();
+        vis_map.rubble.insert(rid, ent);
     }
 
     // Alpine summit mist & Island 3 volcanic smoke plume
@@ -1043,6 +1279,7 @@ pub fn sync_entities_and_fx(
                         end_scale: 1.55,
                         seed,
                         is_dark: true,
+                        is_flame: false,
                     },
                 ));
             } else {
@@ -1064,6 +1301,7 @@ pub fn sync_entities_and_fx(
                         end_scale: 1.35,
                         seed,
                         is_dark: false,
+                        is_flame: false,
                     },
                 ));
             }
@@ -1088,6 +1326,7 @@ pub fn sync_entities_and_fx(
                     end_scale: 0.58,
                     seed: elapsed,
                     is_dark: false,
+                    is_flame: false,
                 },
             ));
         }
@@ -1108,6 +1347,9 @@ pub fn sync_entities_and_fx(
                 tf.scale = Vec3::new(k * 1.45, k * 0.48, k * 1.15);
             } else {
                 tf.scale = Vec3::splat(k);
+            }
+            if puff.is_flame {
+                continue;
             }
             let stage = ((t * 4.0).floor() as usize).min(3);
             let target_mat = if puff.is_dark {
@@ -2091,14 +2333,56 @@ pub fn pump_sim_events(
                 });
             }
             sim_core::SimEvent::BannerNotice { text } => {
-                if text.contains("Corsair") {
+                if text.contains("Corsair") || text.starts_with("War declared") {
                     sound.play(SoundEffect::RaidHorn);
                 } else if text.starts_with("Secret Discovered") {
                     sound.play(SoundEffect::TierUpgrade);
                 }
                 ui.status_banner = Some((text, 6.0));
             }
+            sim_core::SimEvent::BuildingDestroyed {
+                x,
+                y,
+                width,
+                height,
+                player_owned,
+                ..
+            } => {
+                sound.play(SoundEffect::Demolish);
+                if player_owned {
+                    sound.play(SoundEffect::RaidHorn);
+                }
+                let id = ui.next_rubble_id;
+                ui.next_rubble_id = ui.next_rubble_id.wrapping_add(1);
+                if ui.rubble.len() < 60 {
+                    ui.rubble.push(crate::state::RubbleFx {
+                        id,
+                        x,
+                        y,
+                        width,
+                        height,
+                        age: 0.0,
+                    });
+                }
+            }
+            sim_core::SimEvent::WarOutcome { victory, .. } => {
+                sound.play_stinger(victory);
+                if victory {
+                    // Bring up the terms: tribute or annexation
+                    ui.show_diplomacy_panel = true;
+                }
+            }
         }
+    }
+
+    // Battle music while the player's units or buildings are in a fight
+    sound.set_combat(game.sim.combat_heat > 0.0 && !game.sim.paused);
+
+    if !game.sim.paused {
+        for r in &mut ui.rubble {
+            r.age += dt;
+        }
+        ui.rubble.retain(|r| r.age < 75.0);
     }
 
     for p in &mut ui.popups {

@@ -73,6 +73,11 @@ pub enum SimCommand {
         unit_ids: Vec<u32>,
         target_unit_id: u32,
     },
+    /// Orders units to besiege a building of a culture the player is at war with.
+    CommandUnitsAttackBuilding {
+        unit_ids: Vec<u32>,
+        building_id: u32,
+    },
     CommandShipFish {
         ship_ids: Vec<u32>,
         x: f32,
@@ -99,6 +104,11 @@ pub enum SimCommand {
         culture_id: u32,
         buy_export: bool,
         amount: i32,
+    },
+    /// Settles a war after a culture's Contor has fallen: annex its island or take tribute.
+    DiplomacyResolveCapitulation {
+        culture_id: u32,
+        annex: bool,
     },
     SpawnRaiderWave,
     SetPeacefulMode(bool),
@@ -177,6 +187,13 @@ pub struct Simulation {
     #[serde(default)]
     pub unit_formation: FormationKind,
     pub pending_events: Vec<SimEvent>,
+    /// Seconds of recent fighting that involved the player (drives battle music); decays to 0.
+    #[serde(default)]
+    pub combat_heat: f32,
+    #[serde(default)]
+    repair_timer: f32,
+    #[serde(default)]
+    defeat_notice_cooldown: f32,
     #[serde(skip)]
     pub behaviors: BehaviorRegistry,
     #[serde(skip)]
@@ -243,6 +260,9 @@ impl Simulation {
             cultures: Vec::new(),
             unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
+            combat_heat: 0.0,
+            repair_timer: 0.0,
+            defeat_notice_cooldown: 0.0,
             behaviors: BehaviorRegistry::with_defaults(),
             connectivity_valid: false,
             last_connectivity_strict_roads: true,
@@ -369,15 +389,17 @@ impl Simulation {
             sy as f32 + 0.5,
         );
 
-        // Outlying Corsair raiders on Island 3
-        let (rx, ry) = self.map.raider_camp_tile;
-        self.spawn_unit("raider", UnitFaction::Raider, rx as f32 + 0.5, ry as f32 + 0.5);
-        self.spawn_unit(
-            "raider",
-            UnitFaction::Raider,
-            rx as f32 + 1.5,
-            ry as f32 + 0.8,
-        );
+        // Outlying Corsair raiders guard their camp, but only in Skirmish worlds
+        if !self.peaceful_mode {
+            let (rx, ry) = self.map.raider_camp_tile;
+            self.spawn_unit("raider", UnitFaction::Raider, rx as f32 + 0.5, ry as f32 + 0.5);
+            self.spawn_unit(
+                "raider",
+                UnitFaction::Raider,
+                rx as f32 + 1.5,
+                ry as f32 + 0.8,
+            );
+        }
     }
 
     pub fn spawn_unit(
@@ -502,7 +524,13 @@ impl Simulation {
                 if !t.terrain.is_buildable_land() {
                     return PlacementResult::InvalidTerrain("Must place on buildable land".into());
                 }
-                if t.building_id.is_some() || t.has_road {
+                // Cobbles may be laid over an existing Dirt Road; nothing else may share a tile.
+                let paving_over = def.archetype == "road"
+                    && def.paved
+                    && t.has_road
+                    && !t.road_paved
+                    && t.building_id.is_none();
+                if (t.building_id.is_some() || t.has_road) && !paving_over {
                     return PlacementResult::InvalidTerrain("Tile is already occupied".into());
                 }
                 if self.map.is_coastal_land(tile_x + dx, tile_y + dy) {
@@ -550,10 +578,8 @@ impl Simulation {
         }
 
         // Territory check: non-hub buildings must lie within a Warehouse/Marketplace catchment
-        let is_hub = matches!(
-            def.id.as_str(),
-            "warehouse" | "marketplace" | "harbor" | "road"
-        );
+        let is_hub = matches!(def.id.as_str(), "warehouse" | "marketplace" | "harbor")
+            || def.archetype == "road";
         if !is_hub {
             let in_territory = self.buildings.iter().any(|b| {
                 if b.owner_culture_id.is_some() || b.island_id != island_id {
@@ -586,9 +612,12 @@ impl Simulation {
         let id = self.alloc_id();
         let island_id = self.map.get(tile_x, tile_y).island_id;
 
-        if def.id == "road" {
+        if def.archetype == "road" {
             let t = self.map.get_mut(tile_x, tile_y);
             t.has_road = true;
+            if def.paved {
+                t.road_paved = true;
+            }
             if t.terrain == TerrainKind::Forest {
                 t.terrain = TerrainKind::Grass;
                 t.resource_remaining = 0;
@@ -634,8 +663,8 @@ impl Simulation {
             width: def.footprint[0],
             height: def.footprint[1],
             island_id,
-            hp: 250,
-            max_hp: 250,
+            hp: def.max_hp,
+            max_hp: def.max_hp,
             paused: false,
             connected_to_market: true,
             road_connected_to_marketplace: true,
@@ -649,6 +678,7 @@ impl Simulation {
             train_queue: Vec::new(),
             rally_point: None,
             owner_culture_id: None,
+            last_damage_time: 0.0,
         };
 
         let (cx, cy) = entity.center();
@@ -827,8 +857,15 @@ impl Simulation {
                 }
                 let t = self.map.get(tile_x, tile_y).clone();
                 if t.has_road && t.building_id.is_none() {
-                    self.map.get_mut(tile_x, tile_y).has_road = false;
-                    if let Some(road_def) = self.registry.buildings.get("road") {
+                    let tile = self.map.get_mut(tile_x, tile_y);
+                    tile.has_road = false;
+                    tile.road_paved = false;
+                    let road_def = self
+                        .registry
+                        .buildings
+                        .values()
+                        .find(|d| d.archetype == "road" && d.paved == t.road_paved);
+                    if let Some(road_def) = road_def {
                         let gold_back = road_def.gold_cost / 2;
                         if gold_back > 0 {
                             self.economy.gold += gold_back as f32;
@@ -1166,6 +1203,37 @@ impl Simulation {
                 }
                 Ok(())
             }
+            SimCommand::CommandUnitsAttackBuilding {
+                unit_ids,
+                building_id,
+            } => {
+                let Some(target) = self.buildings.iter().find(|b| b.id == building_id) else {
+                    return Err("That building no longer stands".into());
+                };
+                if !self.is_building_hostile_to_player(target) {
+                    return Err("You are not at war with the owner of that building".into());
+                }
+                let mut any = false;
+                for uid in unit_ids {
+                    if let Some(u) = self
+                        .units
+                        .iter_mut()
+                        .find(|u| u.id == uid && u.faction == UnitFaction::Player)
+                    {
+                        if u.attack_damage <= 0 {
+                            continue;
+                        }
+                        u.path.clear();
+                        u.order = UnitOrder::AttackBuilding { building_id };
+                        any = true;
+                    }
+                }
+                if any {
+                    Ok(())
+                } else {
+                    Err("The selected units cannot attack buildings".into())
+                }
+            }
             SimCommand::CommandShipFish { ship_ids, x, y } => {
                 let tx = x.clamp(0.0, (self.map.width - 1) as f32) as u16;
                 let ty = y.clamp(0.0, (self.map.height - 1) as f32) as u16;
@@ -1286,13 +1354,13 @@ impl Simulation {
                 let c = self
                     .cultures
                     .iter_mut()
-                    .find(|c| c.id == culture_id && c.discovered)
+                    .find(|c| c.id == culture_id && c.discovered && !c.defeated)
                     .ok_or_else(|| "Culture not yet discovered".to_string())?;
                 self.economy.gold -= gold as f32;
                 c.treasury += gold as f32;
                 let gain = (gold / 10).clamp(5, 25);
                 c.attitude = (c.attitude + gain).min(100);
-                if c.relation == DiplomaticRelation::War && c.attitude >= 45 {
+                if c.relation == DiplomaticRelation::War && c.attitude >= 45 && !c.capitulated {
                     c.relation = DiplomaticRelation::Neutral;
                 }
                 let cname = c.name.clone();
@@ -1309,25 +1377,38 @@ impl Simulation {
                 culture_id,
                 relation,
             } => {
-                let c = self
+                let ci = self
                     .cultures
-                    .iter_mut()
-                    .find(|c| c.id == culture_id && c.discovered)
+                    .iter()
+                    .position(|c| c.id == culture_id && c.discovered && !c.defeated)
                     .ok_or_else(|| "Culture not yet discovered".to_string())?;
+                let cname = self.cultures[ci].name.clone();
+                let current = self.cultures[ci].relation;
+                if self.cultures[ci].capitulated {
+                    return Err(format!(
+                        "{} has surrendered — demand tribute or annex the island first",
+                        cname
+                    ));
+                }
                 match relation {
                     DiplomaticRelation::TradePact => {
-                        if c.attitude < 50 {
+                        if current == DiplomaticRelation::Vassal {
+                            return Err("A vassal already trades with you and pays tribute".into());
+                        }
+                        if self.cultures[ci].attitude < 50 {
                             return Err("Requires Attitude 50+ to sign a Trade Pact".into());
                         }
-                        c.relation = DiplomaticRelation::TradePact;
+                        self.cultures[ci].relation = DiplomaticRelation::TradePact;
                     }
                     DiplomaticRelation::Alliance => {
-                        if c.attitude < 75 {
+                        if current == DiplomaticRelation::Vassal {
+                            return Err("A vassal already trades with you and pays tribute".into());
+                        }
+                        if self.cultures[ci].attitude < 75 {
                             return Err("Requires Attitude 75+ to form an Alliance".into());
                         }
-                        c.relation = DiplomaticRelation::Alliance;
-                        let (hx, hy) = c.hub_tile;
-                        let cname = c.name.clone();
+                        self.cultures[ci].relation = DiplomaticRelation::Alliance;
+                        let (hx, hy) = self.cultures[ci].hub_tile;
                         self.map.reveal_radius(hx as f32, hy as f32, 18.0);
                         self.pending_events.push(SimEvent::BannerNotice {
                             text: format!("Formal Alliance forged with {}! Charts shared.", cname),
@@ -1335,24 +1416,126 @@ impl Simulation {
                         return Ok(());
                     }
                     DiplomaticRelation::War => {
+                        if current == DiplomaticRelation::War {
+                            return Ok(());
+                        }
+                        // Turning on a partner or a neutral neighbour alarms everyone else.
+                        let unprovoked = self.cultures[ci].attitude >= 30;
+                        let c = &mut self.cultures[ci];
                         c.relation = DiplomaticRelation::War;
                         c.attitude = (c.attitude - 40).max(0);
+                        c.garrison_timer = 4.0;
+                        c.war_damage_taken = 0;
+                        c.tribute_per_min = 0.0;
+                        if unprovoked {
+                            for other in &mut self.cultures {
+                                if other.id != culture_id && !other.defeated {
+                                    other.attitude = (other.attitude - 8).max(0);
+                                }
+                            }
+                        }
+                        self.pending_events.push(SimEvent::BannerNotice {
+                            text: format!(
+                                "War declared on {}. Select soldiers and right-click their buildings to attack; their garrison will defend. Take the Contor to force a surrender.",
+                                cname
+                            ),
+                        });
+                        return Ok(());
                     }
                     DiplomaticRelation::Neutral => {
-                        if c.relation == DiplomaticRelation::War {
-                            if self.economy.gold < 120.0 {
-                                return Err("Peace Treaty requires 120g reparations".into());
+                        if current == DiplomaticRelation::War {
+                            let reparations =
+                                (120 + self.cultures[ci].war_damage_taken / 8).min(3000);
+                            if self.economy.gold < reparations as f32 {
+                                return Err(format!(
+                                    "Peace Treaty requires {}g reparations",
+                                    reparations
+                                ));
                             }
-                            self.economy.gold -= 120.0;
-                            c.attitude = 40;
+                            self.economy.gold -= reparations as f32;
+                            self.cultures[ci].treasury += reparations as f32;
+                            self.cultures[ci].attitude = 40;
+                            self.cultures[ci].war_damage_taken = 0;
                         }
-                        c.relation = DiplomaticRelation::Neutral;
+                        self.cultures[ci].tribute_per_min = 0.0;
+                        self.cultures[ci].relation = DiplomaticRelation::Neutral;
+                    }
+                    DiplomaticRelation::Vassal => {
+                        return Err("A culture only becomes a vassal by surrendering".into());
                     }
                 }
-                let cname = c.name.clone();
                 self.pending_events.push(SimEvent::BannerNotice {
                     text: format!("Diplomatic status with {}: {}", cname, relation.label()),
                 });
+                Ok(())
+            }
+            SimCommand::DiplomacyResolveCapitulation { culture_id, annex } => {
+                let ci = self
+                    .cultures
+                    .iter()
+                    .position(|c| c.id == culture_id && c.capitulated && !c.defeated)
+                    .ok_or_else(|| "That culture has not surrendered".to_string())?;
+                let cname = self.cultures[ci].name.clone();
+                if annex {
+                    let spoils = self.cultures[ci].treasury.max(0.0);
+                    {
+                        let c = &mut self.cultures[ci];
+                        c.capitulated = false;
+                        c.defeated = true;
+                        c.relation = DiplomaticRelation::Neutral;
+                        c.tribute_per_min = 0.0;
+                        c.treasury = 0.0;
+                        c.population = 0;
+                    }
+                    let mut taken = 0usize;
+                    for b in &mut self.buildings {
+                        if b.owner_culture_id == Some(culture_id) {
+                            b.owner_culture_id = None;
+                            taken += 1;
+                        }
+                    }
+                    self.units
+                        .retain(|u| u.faction != UnitFaction::Culture(culture_id));
+                    self.economy.gold += spoils;
+                    for other in &mut self.cultures {
+                        if other.id != culture_id && !other.defeated {
+                            other.attitude = (other.attitude - 10).max(0);
+                        }
+                    }
+                    self.connectivity_valid = false;
+                    self.refresh_connectivity();
+                    self.refresh_economy_summary();
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: format!(
+                            "{} annexed: {} buildings and {}g are yours. Lay Dirt Roads to bind the town to its Marketplace.",
+                            cname, taken, spoils as i32
+                        ),
+                    });
+                } else {
+                    let seat = self.cultures[ci].hub_tile;
+                    let c = &mut self.cultures[ci];
+                    c.capitulated = false;
+                    c.relation = DiplomaticRelation::Vassal;
+                    c.tribute_per_min = (60.0 + c.population as f32 * 0.2).min(200.0);
+                    c.attitude = 30;
+                    c.war_damage_taken = 0;
+                    c.trade_income_timer = 15.0;
+                    let tribute = c.tribute_per_min;
+                    for b in &mut self.buildings {
+                        if b.owner_culture_id == Some(culture_id)
+                            && b.def_id == "warehouse"
+                            && (b.tile_x, b.tile_y) == seat
+                        {
+                            b.hp = b.hp.max(b.max_hp / 2);
+                        }
+                    }
+                    self.pending_events.push(SimEvent::BannerNotice {
+                        text: format!(
+                            "{} is now your vassal and pays {}g tribute per minute.",
+                            cname, tribute as i32
+                        ),
+                    });
+                }
                 Ok(())
             }
             SimCommand::DiplomacyTrade {
@@ -1366,14 +1549,16 @@ impl Simulation {
                 let c = self
                     .cultures
                     .iter()
-                    .find(|c| c.id == culture_id && c.discovered)
+                    .find(|c| c.id == culture_id && c.discovered && !c.defeated)
                     .cloned()
                     .ok_or_else(|| "Culture not discovered".to_string())?;
                 if !matches!(
                     c.relation,
-                    DiplomaticRelation::TradePact | DiplomaticRelation::Alliance
+                    DiplomaticRelation::TradePact
+                        | DiplomaticRelation::Alliance
+                        | DiplomaticRelation::Vassal
                 ) {
-                    return Err("Requires an active Trade Pact or Alliance".into());
+                    return Err("Requires an active Trade Pact, Alliance or Vassal".into());
                 }
                 if buy_export {
                     let res_id = &c.specialty_export;
@@ -1580,6 +1765,20 @@ impl Simulation {
             self.wind_strength = 0.40 + (((h >> 16) % 60) as f32 / 100.0);
         }
 
+        // 5e. Fighting cools down; buildings left alone for a while are patched up again
+        self.combat_heat = (self.combat_heat - dt).max(0.0);
+        self.defeat_notice_cooldown = (self.defeat_notice_cooldown - dt).max(0.0);
+        self.repair_timer += dt;
+        if self.repair_timer >= 1.0 {
+            self.repair_timer -= 1.0;
+            let now = self.sim_time;
+            for b in &mut self.buildings {
+                if b.hp < b.max_hp && now - b.last_damage_time > 20.0 {
+                    b.hp = (b.hp + (b.max_hp / 100).max(3)).min(b.max_hp);
+                }
+            }
+        }
+
         // 6. Regrow harvested forest tiles slowly
         for tile in &mut self.map.tiles {
             if tile.tree_regrow_timer > 0.0 {
@@ -1685,40 +1884,42 @@ impl Simulation {
             }
         }
 
-        // Plug-and-play BehaviorRegistry evaluation!
-        let unit_snap: Vec<(u32, f32, f32, bool)> = self
+        // Plug-and-play BehaviorRegistry evaluation, for the player's and every culture's buildings.
+        let war = self.hostile_culture_ids();
+        let live_units: Vec<(u32, f32, f32, UnitFaction)> = self
             .units
             .iter()
             .filter(|u| u.hp > 0)
-            .map(|u| (u.id, u.x, u.y, u.faction == UnitFaction::Raider))
+            .map(|u| (u.id, u.x, u.y, u.faction))
             .collect();
 
-        let b_views: Vec<(u32, String, f32, f32, u16, f32, bool, Option<String>)> = self
-            .buildings
-            .iter()
-            .filter_map(|b| {
-                if b.owner_culture_id.is_some() {
-                    return None;
-                }
-                let def = self.registry.buildings.get(&b.def_id)?;
-                let (cx, cy) = b.center();
-                Some((
-                    b.id,
-                    b.def_id.clone(),
-                    cx,
-                    cy,
-                    b.island_id,
-                    def.influence_radius,
-                    !b.paused && b.connected_to_market,
-                    def.behavior_id.clone(),
-                ))
-            })
-            .collect();
+        // (index into self.buildings, def id, centre, island, radius, active, behaviour id, owner)
+        let b_views: Vec<(usize, u32, String, f32, f32, u16, f32, bool, Option<String>, Option<u32>)> =
+            self.buildings
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, b)| {
+                    let def = self.registry.buildings.get(&b.def_id)?;
+                    let (cx, cy) = b.center();
+                    Some((
+                        idx,
+                        b.id,
+                        b.def_id.clone(),
+                        cx,
+                        cy,
+                        b.island_id,
+                        def.influence_radius,
+                        !b.paused && b.connected_to_market,
+                        def.behavior_id.clone(),
+                        b.owner_culture_id,
+                    ))
+                })
+                .collect();
 
         let view_refs: Vec<BuildingBehaviorView<'_>> = b_views
             .iter()
             .map(
-                |(id, def_id, cx, cy, isl, rad, active, _)| BuildingBehaviorView {
+                |(_, id, def_id, cx, cy, isl, rad, active, _, owner)| BuildingBehaviorView {
                     building_id: *id,
                     def_id: def_id.as_str(),
                     center_x: *cx,
@@ -1726,31 +1927,49 @@ impl Simulation {
                     island_id: *isl,
                     influence_radius: *rad,
                     active: *active,
+                    owner_culture_id: *owner,
                 },
             )
             .collect();
 
-        let snap = WorldSnapshotForBehavior {
-            dt,
-            buildings: &view_refs,
-            units: &unit_snap,
-        };
+        // Each owner sees the same units, but judges hostility from its own side.
+        let mut unit_snaps: HashMap<Option<u32>, Vec<(u32, f32, f32, bool)>> = HashMap::new();
 
         let mut research_bonus = 0.0_f32;
         let mut speed_bonuses: HashMap<u32, f32> = HashMap::new();
         let mut tower_shots: Vec<(f32, f32, u32, i32)> = Vec::new();
 
-        for (idx, (_, _, cx, cy, _, _, _, beh_id)) in b_views.iter().enumerate() {
+        for (view_idx, (b_idx, _, _, cx, cy, _, _, _, beh_id, owner)) in b_views.iter().enumerate() {
             let Some(bid_str) = beh_id else {
                 continue;
             };
             let Some(beh) = self.behaviors.get(bid_str) else {
                 continue;
             };
-            let mut cd = self.buildings[idx].behavior_cooldown;
-            let out = beh.evaluate(&view_refs[idx], &snap, &mut cd);
-            self.buildings[idx].behavior_cooldown = cd;
-            research_bonus += out.research_speed_bonus;
+            let owner_faction = match owner {
+                Some(cid) => UnitFaction::Culture(*cid),
+                None => UnitFaction::Player,
+            };
+            let units_for_owner = unit_snaps.entry(*owner).or_insert_with(|| {
+                live_units
+                    .iter()
+                    .map(|(id, x, y, fac)| {
+                        (*id, *x, *y, Self::factions_hostile(owner_faction, *fac, &war))
+                    })
+                    .collect()
+            });
+            let snap = WorldSnapshotForBehavior {
+                dt,
+                buildings: &view_refs,
+                units: units_for_owner,
+            };
+            let mut cd = self.buildings[*b_idx].behavior_cooldown;
+            let out = beh.evaluate(&view_refs[view_idx], &snap, &mut cd);
+            self.buildings[*b_idx].behavior_cooldown = cd;
+            // Only the player's academies speed up the player's research.
+            if owner.is_none() {
+                research_bonus += out.research_speed_bonus;
+            }
             for (target_b, bonus) in out.building_speed_bonuses {
                 *speed_bonuses.entry(target_b).or_insert(0.0) += bonus;
             }
@@ -1766,8 +1985,10 @@ impl Simulation {
         }
 
         for (fx, fy, target_uid, dmg) in tower_shots {
+            let mut player_involved = false;
             if let Some(target) = self.units.iter_mut().find(|u| u.id == target_uid && u.hp > 0) {
                 target.hp -= dmg;
+                player_involved = true;
                 self.pending_events.push(SimEvent::Projectile {
                     from_x: fx,
                     from_y: fy,
@@ -1776,13 +1997,25 @@ impl Simulation {
                     color: [0.95, 0.85, 0.35],
                 });
                 if target.hp <= 0 {
+                    let (text, color) = match target.faction {
+                        UnitFaction::Raider => ("Raider felled!".to_string(), [0.95, 0.65, 0.25]),
+                        UnitFaction::Culture(_) => {
+                            ("Defender felled!".to_string(), [0.95, 0.65, 0.25])
+                        }
+                        UnitFaction::Player => {
+                            (format!("{} has fallen", target.name), [0.95, 0.40, 0.35])
+                        }
+                    };
                     self.pending_events.push(SimEvent::FloatingText {
                         x: target.x,
                         y: target.y,
-                        text: "Raider felled!".into(),
-                        color: [0.95, 0.65, 0.25],
+                        text,
+                        color,
                     });
                 }
+            }
+            if player_involved {
+                self.combat_heat = 10.0;
             }
         }
 
@@ -1860,7 +2093,9 @@ impl Simulation {
                 None
             };
             let terrain_mult = if let Some(t) = cur_tile {
-                if t.has_road {
+                if t.road_paved {
+                    2.05
+                } else if t.has_road {
                     1.65
                 } else {
                     match t.terrain {
@@ -2247,7 +2482,24 @@ impl Simulation {
 
                 if let Some((_, nx, ny)) = best {
                     let start = (self.actors[i].x as u16, self.actors[i].y as u16);
-                    if let Some(path) = find_land_path(&self.map, start, (nx, ny), false) {
+                    if let Some(mut path) = find_land_path(&self.map, start, (nx, ny), false) {
+                        // Work at the edge of the deposit or tree, not from inside it.
+                        if target_tag != "water" {
+                            if let Some(&(lx, ly)) = path.last() {
+                                let (px, py) = if path.len() >= 2 {
+                                    path[path.len() - 2]
+                                } else {
+                                    (self.actors[i].x, self.actors[i].y)
+                                };
+                                let (dx, dy) = (px - lx, py - ly);
+                                let len = (dx * dx + dy * dy).sqrt();
+                                if len > 0.01 {
+                                    if let Some(last) = path.last_mut() {
+                                        *last = (lx + dx / len * 0.47, ly + dy / len * 0.47);
+                                    }
+                                }
+                            }
+                        }
                         self.actors[i].path = path;
                         self.actors[i].task = ActorTask::HarvesterGoToNode {
                             node_x: nx,
@@ -3078,6 +3330,17 @@ impl Simulation {
             .map(|u| (u.id, u.faction, u.x, u.y, u.hp))
             .collect();
 
+        let war = self.hostile_culture_ids();
+        // Culture id -> (island, Contor tile) for garrison decisions
+        let culture_seats: HashMap<u32, (u16, (u16, u16))> = self
+            .cultures
+            .iter()
+            .filter(|c| !c.defeated)
+            .map(|c| (c.id, (c.island_id, c.hub_tile)))
+            .collect();
+        // (building id, damage, attacker)
+        let mut building_hits: Vec<(u32, i32, UnitFaction)> = Vec::new();
+
         let len = self.units.len();
         for i in 0..len {
             if self.units[i].hp <= 0 {
@@ -3090,40 +3353,24 @@ impl Simulation {
                 self.map.reveal_radius(self.units[i].x, self.units[i].y, rad);
             }
 
-            let war_cultures: HashSet<u32> = self
-                .cultures
-                .iter()
-                .filter(|c| c.relation == DiplomaticRelation::War)
-                .map(|c| c.id)
-                .collect();
-            let factions_hostile = |a: UnitFaction, b: UnitFaction| -> bool {
-                match (a, b) {
-                    (UnitFaction::Player, UnitFaction::Raider)
-                    | (UnitFaction::Raider, UnitFaction::Player) => true,
-                    (UnitFaction::Player, UnitFaction::Culture(cid))
-                    | (UnitFaction::Culture(cid), UnitFaction::Player) => {
-                        war_cultures.contains(&cid)
-                    }
-                    _ => false,
-                }
-            };
-
             let order = self.units[i].order.clone();
             match order {
                 UnitOrder::Idle => {
-                    // Auto-acquire nearby enemies for soldiers / raiders / hostile warships
-                    let is_combat = self.units[i].attack_damage >= 8
-                        || self.units[i].faction == UnitFaction::Raider;
+                    let ux = self.units[i].x;
+                    let uy = self.units[i].y;
+                    let my_fac = self.units[i].faction;
+                    let on_foot = !self.units[i].is_ship && !self.units[i].is_flying;
+                    // Auto-acquire nearby enemies for soldiers / raiders / armed ships
+                    let is_combat =
+                        self.units[i].attack_damage >= 8 || my_fac == UnitFaction::Raider;
+                    let mut engaged = false;
                     if is_combat {
-                        let ux = self.units[i].x;
-                        let uy = self.units[i].y;
-                        let my_fac = self.units[i].faction;
                         let aggro_r2 = 7.0_f32.powi(2);
                         if let Some((tid, _, _, _, _)) = snapshot
                             .iter()
                             .filter(|(_, fac, tx, ty, hp)| {
                                 *hp > 0
-                                    && factions_hostile(my_fac, *fac)
+                                    && Self::factions_hostile(my_fac, *fac, &war)
                                     && (*tx - ux).powi(2) + (*ty - uy).powi(2) <= aggro_r2
                             })
                             .min_by(|a, b| {
@@ -3135,6 +3382,68 @@ impl Simulation {
                             self.units[i].order = UnitOrder::AttackTarget {
                                 target_unit_id: *tid,
                             };
+                            engaged = true;
+                        }
+                    }
+
+                    // Raiders (Skirmish only) and wartime garrisons then go for enemy buildings.
+                    // The player's idle soldiers only answer enemy towers that can fire on them.
+                    if !engaged && is_combat && on_foot {
+                        let towers_only = my_fac == UnitFaction::Player;
+                        let seek: Option<(f32, Option<u16>)> = match my_fac {
+                            UnitFaction::Raider if !self.peaceful_mode => Some((12.0, None)),
+                            UnitFaction::Culture(cid) if war.contains(&cid) => {
+                                culture_seats.get(&cid).map(|(isl, _)| (18.0, Some(*isl)))
+                            }
+                            UnitFaction::Player if !war.is_empty() => Some((8.5, None)),
+                            _ => None,
+                        };
+                        if let Some((radius, island)) = seek {
+                            let target = self
+                                .buildings
+                                .iter()
+                                .filter(|b| {
+                                    Self::factions_hostile(my_fac, Self::building_faction(b), &war)
+                                        && island.map_or(true, |isl| b.island_id == isl)
+                                        && (!towers_only
+                                            || self.registry.buildings.get(&b.def_id).is_some_and(
+                                                |d| d.behavior_id.as_deref() == Some("watchtower_defense"),
+                                            ))
+                                })
+                                .map(|b| (b.id, b.distance_to_footprint(ux, uy)))
+                                .filter(|(_, d)| *d <= radius)
+                                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                                .map(|(id, _)| id);
+                            if let Some(building_id) = target {
+                                self.units[i].path.clear();
+                                self.units[i].order = UnitOrder::AttackBuilding { building_id };
+                                engaged = true;
+                            }
+                        }
+                    }
+
+                    // Garrison troops with nothing to fight drift back to their Contor.
+                    if !engaged && on_foot {
+                        if let UnitFaction::Culture(cid) = my_fac {
+                            if let Some((_, (hx, hy))) = culture_seats.get(&cid).copied() {
+                                let far = (ux - hx as f32).powi(2) + (uy - hy as f32).powi(2)
+                                    > 7.0_f32.powi(2);
+                                if far {
+                                    if let Some((gx, gy)) = self.find_nearest_walkable_land(hx, hy) {
+                                        let sx = ux.clamp(0.0, (self.map.width - 1) as f32) as u16;
+                                        let sy = uy.clamp(0.0, (self.map.height - 1) as f32) as u16;
+                                        if let Some(path) =
+                                            find_land_path(&self.map, (sx, sy), (gx, gy), false)
+                                        {
+                                            self.units[i].path = path;
+                                            self.units[i].order = UnitOrder::MoveTo {
+                                                x: gx as f32 + 0.5,
+                                                y: gy as f32 + 0.5,
+                                            };
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -3154,7 +3463,13 @@ impl Simulation {
                     if !returning {
                         let gx = tile_x as f32 + 0.5;
                         let gy = tile_y as f32 + 0.5;
-                        if self.move_unit_along_path(i, dt, gx, gy) {
+                        // Villagers work from the edge of the tile, not from inside the trees or rocks.
+                        let near = (self.units[i].x - gx).powi(2) + (self.units[i].y - gy).powi(2)
+                            <= 0.52_f32.powi(2);
+                        if near {
+                            self.units[i].path.clear();
+                        }
+                        if near || self.move_unit_along_path(i, dt, gx, gy) {
                             timer += dt;
                             if timer >= 2.2 {
                                 let is_coastal = self.map.is_coastal_land(tile_x, tile_y);
@@ -3440,11 +3755,16 @@ impl Simulation {
                     }
                 }
                 UnitOrder::AttackTarget { target_unit_id } => {
+                    let my_fac = self.units[i].faction;
                     let target_pos = snapshot
                         .iter()
-                        .find(|(id, _, _, _, hp)| *id == target_unit_id && *hp > 0)
-                        .map(|(_, _, tx, ty, _)| (*tx, *ty));
-                    if let Some((tx, ty)) = target_pos {
+                        .find(|(id, fac, _, _, hp)| {
+                            *id == target_unit_id
+                                && *hp > 0
+                                && Self::factions_hostile(my_fac, *fac, &war)
+                        })
+                        .map(|(_, fac, tx, ty, _)| (*tx, *ty, *fac));
+                    if let Some((tx, ty, target_fac)) = target_pos {
                         let dx = tx - self.units[i].x;
                         let dy = ty - self.units[i].y;
                         let dist = (dx * dx + dy * dy).sqrt();
@@ -3465,6 +3785,10 @@ impl Simulation {
                                         to_y: t.y,
                                         color: [0.95, 0.35, 0.25],
                                     });
+                                }
+                                if my_fac == UnitFaction::Player || target_fac == UnitFaction::Player
+                                {
+                                    self.combat_heat = 10.0;
                                 }
                             }
                         } else {
@@ -3492,6 +3816,97 @@ impl Simulation {
                         self.units[i].order = UnitOrder::Idle;
                     }
                 }
+                UnitOrder::AttackBuilding { building_id } => {
+                    let my_fac = self.units[i].faction;
+                    let ux = self.units[i].x;
+                    let uy = self.units[i].y;
+                    let target = self
+                        .buildings
+                        .iter()
+                        .find(|b| b.id == building_id)
+                        .map(|b| (Self::building_faction(b), b.distance_to_footprint(ux, uy), b.center()));
+                    let Some((b_fac, dist, (bcx, bcy))) = target else {
+                        self.units[i].path.clear();
+                        self.units[i].order = UnitOrder::Idle;
+                        continue;
+                    };
+                    if !Self::factions_hostile(my_fac, b_fac, &war) {
+                        self.units[i].path.clear();
+                        self.units[i].order = UnitOrder::Idle;
+                        continue;
+                    }
+
+                    // Garrisons and raiders drop the siege to answer soldiers who come close.
+                    if my_fac != UnitFaction::Player {
+                        let near = snapshot
+                            .iter()
+                            .filter(|(_, fac, tx, ty, hp)| {
+                                *hp > 0
+                                    && Self::factions_hostile(my_fac, *fac, &war)
+                                    && (*tx - ux).powi(2) + (*ty - uy).powi(2) <= 4.5_f32.powi(2)
+                            })
+                            .map(|(id, _, _, _, _)| *id)
+                            .next();
+                        if let Some(tid) = near {
+                            self.units[i].path.clear();
+                            self.units[i].order = UnitOrder::AttackTarget { target_unit_id: tid };
+                            continue;
+                        }
+                    }
+
+                    let reach = self.units[i].attack_range.max(1.0) + 0.15;
+                    if dist <= reach {
+                        self.units[i].path.clear();
+                        if self.units[i].cooldown_timer <= 0.0 {
+                            self.units[i].cooldown_timer = self.units[i].attack_cooldown;
+                            let mult = self
+                                .registry
+                                .professions
+                                .get(&self.units[i].profession_id)
+                                .map_or(1.0, |p| p.building_damage_mult);
+                            let dmg = ((self.units[i].attack_damage as f32) * mult)
+                                .round()
+                                .max(1.0) as i32;
+                            building_hits.push((building_id, dmg, my_fac));
+                            self.pending_events.push(SimEvent::Projectile {
+                                from_x: ux,
+                                from_y: uy,
+                                to_x: bcx,
+                                to_y: bcy,
+                                color: [0.98, 0.55, 0.22],
+                            });
+                        }
+                    } else {
+                        let flying = self.units[i].is_flying;
+                        if !flying && self.units[i].path.is_empty() {
+                            let planned = self.plan_approach_to_building(i, building_id);
+                            let pointless = planned
+                                && self.units[i].path.len() == 1
+                                && self.units[i].path.first().is_some_and(|(px, py)| {
+                                    (px - ux).powi(2) + (py - uy).powi(2) < 0.09
+                                });
+                            if !planned || pointless {
+                                self.units[i].path.clear();
+                                self.units[i].order = UnitOrder::Idle;
+                                if my_fac == UnitFaction::Player {
+                                    self.pending_events.push(SimEvent::FloatingText {
+                                        x: ux,
+                                        y: uy,
+                                        text: "No way to reach that building".into(),
+                                        color: [0.95, 0.70, 0.35],
+                                    });
+                                }
+                                continue;
+                            }
+                        }
+                        let (fx, fy) = if flying {
+                            (bcx, bcy)
+                        } else {
+                            self.units[i].path.last().copied().unwrap_or((ux, uy))
+                        };
+                        self.move_unit_along_path(i, dt, fx, fy);
+                    }
+                }
                 UnitOrder::Patrol {
                     ax,
                     ay,
@@ -3513,8 +3928,232 @@ impl Simulation {
             }
         }
 
+        self.apply_building_hits(building_hits);
         self.units.retain(|u| u.hp > 0);
         self.separate_overlapping_idle_units(dt);
+    }
+
+    /// Cultures the player is actively fighting: at war, not yet surrendered, not annexed.
+    pub fn hostile_culture_ids(&self) -> HashSet<u32> {
+        self.cultures
+            .iter()
+            .filter(|c| c.relation == DiplomaticRelation::War && !c.capitulated && !c.defeated)
+            .map(|c| c.id)
+            .collect()
+    }
+
+    fn factions_hostile(a: UnitFaction, b: UnitFaction, war: &HashSet<u32>) -> bool {
+        match (a, b) {
+            (UnitFaction::Player, UnitFaction::Raider)
+            | (UnitFaction::Raider, UnitFaction::Player) => true,
+            (UnitFaction::Player, UnitFaction::Culture(cid))
+            | (UnitFaction::Culture(cid), UnitFaction::Player) => war.contains(&cid),
+            _ => false,
+        }
+    }
+
+    fn building_faction(b: &BuildingEntity) -> UnitFaction {
+        match b.owner_culture_id {
+            Some(cid) => UnitFaction::Culture(cid),
+            None => UnitFaction::Player,
+        }
+    }
+
+    /// True when the player's units may attack this building (its owner is at war with the player).
+    pub fn is_building_hostile_to_player(&self, b: &BuildingEntity) -> bool {
+        match b.owner_culture_id {
+            Some(cid) => self.hostile_culture_ids().contains(&cid),
+            None => false,
+        }
+    }
+
+    /// Routes unit `i` to a spot from which it can strike the building; false if none is reachable.
+    fn plan_approach_to_building(&mut self, i: usize, building_id: u32) -> bool {
+        let Some(bi) = self.buildings.iter().position(|b| b.id == building_id) else {
+            return false;
+        };
+        let ux = self.units[i].x;
+        let uy = self.units[i].y;
+        let sx = ux.clamp(0.0, (self.map.width - 1) as f32) as u16;
+        let sy = uy.clamp(0.0, (self.map.height - 1) as f32) as u16;
+
+        let path = if self.units[i].is_ship {
+            // Anchor on the nearest water tile from which the guns still reach the walls.
+            let reach = (self.units[i].attack_range - 0.4).max(0.6);
+            let pad = reach.ceil() as i32 + 1;
+            let b = &self.buildings[bi];
+            let mut best: Option<(f32, u16, u16)> = None;
+            for ty in (b.tile_y as i32 - pad)..=(b.tile_y as i32 + b.height as i32 + pad) {
+                for tx in (b.tile_x as i32 - pad)..=(b.tile_x as i32 + b.width as i32 + pad) {
+                    if !self.map.in_bounds(tx, ty) {
+                        continue;
+                    }
+                    let (tx, ty) = (tx as u16, ty as u16);
+                    if !self.map.get(tx, ty).terrain.is_water() {
+                        continue;
+                    }
+                    let (cx, cy) = (tx as f32 + 0.5, ty as f32 + 0.5);
+                    if b.distance_to_footprint(cx, cy) > reach {
+                        continue;
+                    }
+                    let d2 = (cx - ux).powi(2) + (cy - uy).powi(2);
+                    if best.map_or(true, |(bd, _, _)| d2 < bd) {
+                        best = Some((d2, tx, ty));
+                    }
+                }
+            }
+            best.and_then(|(_, wx, wy)| find_water_path(&self.map, (sx, sy), (wx, wy)))
+        } else {
+            let goals = self.buildings[bi].adjacent_open_tiles(&self.map);
+            find_land_path_to_any(&self.map, (sx, sy), &goals)
+        };
+
+        match path {
+            Some(p) => {
+                self.units[i].path = p;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn apply_building_hits(&mut self, hits: Vec<(u32, i32, UnitFaction)>) {
+        for (building_id, dmg, attacker) in hits {
+            let Some(idx) = self.buildings.iter().position(|b| b.id == building_id) else {
+                continue;
+            };
+            let owner = self.buildings[idx].owner_culture_id;
+            // A surrender earlier in the same tick ends the bombardment at once.
+            if let Some(cid) = owner {
+                if self.cultures.iter().any(|c| c.id == cid && (c.capitulated || c.defeated)) {
+                    continue;
+                }
+            }
+            self.buildings[idx].hp -= dmg;
+            self.buildings[idx].last_damage_time = self.sim_time;
+            if attacker == UnitFaction::Player || owner.is_none() {
+                self.combat_heat = 10.0;
+            }
+            if let (Some(cid), UnitFaction::Player) = (owner, attacker) {
+                if let Some(c) = self.cultures.iter_mut().find(|c| c.id == cid) {
+                    c.war_damage_taken += dmg;
+                }
+            }
+            if self.buildings[idx].hp <= 0 {
+                self.on_building_destroyed(idx, attacker);
+            }
+        }
+    }
+
+    fn on_building_destroyed(&mut self, idx: usize, attacker: UnitFaction) {
+        let owner = self.buildings[idx].owner_culture_id;
+        let def_id = self.buildings[idx].def_id.clone();
+        let (cx, cy) = self.buildings[idx].center();
+        let name = self
+            .registry
+            .buildings
+            .get(&def_id)
+            .map(|d| d.name.clone())
+            .unwrap_or_else(|| def_id.clone());
+
+        // A culture whose Contor falls surrenders; the Contor itself is left standing in ruins.
+        if let Some(cid) = owner {
+            let is_seat = def_id == "warehouse"
+                && self
+                    .cultures
+                    .iter()
+                    .any(|c| c.id == cid && c.hub_tile == (self.buildings[idx].tile_x, self.buildings[idx].tile_y));
+            if is_seat {
+                self.buildings[idx].hp = 1;
+                let mut cname = String::new();
+                if let Some(c) = self.cultures.iter_mut().find(|c| c.id == cid) {
+                    c.capitulated = true;
+                    c.attitude = c.attitude.min(15);
+                    cname = c.name.clone();
+                }
+                for u in &mut self.units {
+                    if u.faction == UnitFaction::Culture(cid) {
+                        u.order = UnitOrder::Idle;
+                        u.path.clear();
+                    }
+                }
+                self.pending_events.push(SimEvent::BannerNotice {
+                    text: format!(
+                        "{} has surrendered! Open Diplomacy to demand tribute or annex the island.",
+                        cname
+                    ),
+                });
+                self.pending_events.push(SimEvent::WarOutcome {
+                    culture_id: cid,
+                    victory: true,
+                });
+                return;
+            }
+        } else if def_id == "warehouse"
+            && self
+                .buildings
+                .iter()
+                .filter(|b| b.owner_culture_id.is_none() && b.def_id == "warehouse")
+                .count()
+                <= 1
+        {
+            // The player's last Contor cannot be lost outright (real defeat arrives with victory conditions).
+            self.buildings[idx].hp = 1;
+            if self.defeat_notice_cooldown <= 0.0 {
+                self.defeat_notice_cooldown = 90.0;
+                self.pending_events.push(SimEvent::BannerNotice {
+                    text: "Your last Contor lies in ruins! Drive off the attackers so it can be repaired.".into(),
+                });
+                self.pending_events.push(SimEvent::WarOutcome {
+                    culture_id: 0,
+                    victory: false,
+                });
+            }
+            return;
+        }
+
+        let b = self.buildings.remove(idx);
+        for dy in 0..b.height as u16 {
+            for dx in 0..b.width as u16 {
+                self.map.get_mut(b.tile_x + dx, b.tile_y + dy).building_id = None;
+            }
+        }
+        self.actors.retain(|a| a.home_building_id != b.id);
+        self.pending_events.push(SimEvent::BuildingDestroyed {
+            x: cx,
+            y: cy,
+            width: b.width,
+            height: b.height,
+            def_id: def_id.clone(),
+            player_owned: owner.is_none(),
+        });
+
+        match owner {
+            Some(cid) => {
+                if let Some(c) = self.cultures.iter_mut().find(|c| c.id == cid) {
+                    if b.house.is_some() {
+                        c.population = (c.population - c.population / 10).max(8);
+                    }
+                    if attacker == UnitFaction::Player {
+                        let loot = c.treasury.min(40.0).max(0.0);
+                        c.treasury -= loot;
+                        self.economy.gold += loot;
+                        self.pending_events.push(SimEvent::FloatingText {
+                            x: cx,
+                            y: cy,
+                            text: format!("{} destroyed (+{}g plundered)", name, loot as i32),
+                            color: [0.98, 0.84, 0.25],
+                        });
+                    }
+                }
+            }
+            None => {
+                self.pending_events.push(SimEvent::BannerNotice {
+                    text: format!("Your {} was destroyed by attackers!", name),
+                });
+            }
+        }
+        self.connectivity_valid = false;
     }
 
     /// Gently nudges apart idle same-faction units that are stacked closer than `min_d`
@@ -3619,7 +4258,9 @@ impl Simulation {
                 target_x.clamp(0.0, (self.map.width - 1) as f32) as u16,
                 target_y.clamp(0.0, (self.map.height - 1) as f32) as u16,
             );
-            let base = if ct.has_road {
+            let base = if ct.road_paved {
+                2.0
+            } else if ct.has_road {
                 1.60
             } else {
                 match ct.terrain {
@@ -3716,13 +4357,17 @@ impl Simulation {
     }
 
     fn spawn_raider_skirmish(&mut self) {
-        // Spawn 2 raiders on the far side of Island 1 to test defenses!
+        // Land a small raiding party on the far side of the player's home island.
         let (hx, hy) = self.map.starter_hub_tile;
+        let home_island = self.map.get(hx, hy).island_id;
         let mut best: Option<(f32, u16, u16)> = None;
         for y in 2..(self.map.height - 2) {
             for x in 2..(self.map.width - 2) {
                 let t = self.map.get(x, y);
-                if t.island_id == 1 && t.terrain == TerrainKind::Grass && t.building_id.is_none() {
+                if t.island_id == home_island
+                    && t.terrain == TerrainKind::Grass
+                    && t.building_id.is_none()
+                {
                     let d2 = (x as f32 - hx as f32).powi(2) + (y as f32 - hy as f32).powi(2);
                     if d2 > 14.0_f32.powi(2) && best.map_or(true, |(bd, _, _)| d2 > bd) {
                         best = Some((d2, x, y));
@@ -3731,6 +4376,10 @@ impl Simulation {
             }
         }
         if let Some((_, sx, sy)) = best {
+            let goal = self
+                .find_nearest_walkable_land(hx, hy.saturating_sub(2))
+                .unwrap_or((hx, hy));
+            let path = find_land_path(&self.map, (sx, sy), goal, false);
             for k in 0..2 {
                 if let Some(uid) = self.spawn_unit(
                     "raider",
@@ -3739,9 +4388,10 @@ impl Simulation {
                     sy as f32 + 0.5,
                 ) {
                     if let Some(u) = self.units.iter_mut().find(|u| u.id == uid) {
+                        u.path = path.clone().unwrap_or_default();
                         u.order = UnitOrder::MoveTo {
-                            x: hx as f32 + 2.0,
-                            y: hy as f32 - 2.0,
+                            x: goal.0 as f32 + 0.5,
+                            y: goal.1 as f32 + 0.5,
                         };
                     }
                 }
@@ -3837,6 +4487,16 @@ impl Simulation {
 
         for id in fresh.resources.keys() {
             self.stockpile.entry(id.clone()).or_insert(0);
+        }
+        // Buildings keep their state of repair when a definition's hit points change.
+        for b in &mut self.buildings {
+            if let Some(def) = fresh.buildings.get(&b.def_id) {
+                if def.max_hp > 0 && def.max_hp != b.max_hp {
+                    let ratio = b.hp_ratio();
+                    b.max_hp = def.max_hp;
+                    b.hp = ((def.max_hp as f32) * ratio).round().max(1.0) as i32;
+                }
+            }
         }
         self.registry = fresh;
         self.packs_dir = packs_dir.to_path_buf();
@@ -5085,6 +5745,11 @@ impl Simulation {
                 desired_import: tpl.import.to_string(),
                 development_timer: 18.0 + idx as f32 * 5.0,
                 trade_income_timer: 14.0,
+                garrison_timer: 0.0,
+                capitulated: false,
+                defeated: false,
+                tribute_per_min: 0.0,
+                war_damage_taken: 0,
             });
 
             self.place_ai_building(cid, iid, "warehouse", hub_tile.0, hub_tile.1);
@@ -5171,8 +5836,8 @@ impl Simulation {
             width: def.footprint[0],
             height: def.footprint[1],
             island_id,
-            hp: 250,
-            max_hp: 250,
+            hp: def.max_hp,
+            max_hp: def.max_hp,
             paused: false,
             connected_to_market: true,
             road_connected_to_marketplace: true,
@@ -5186,6 +5851,7 @@ impl Simulation {
             train_queue: Vec::new(),
             rally_point: None,
             owner_culture_id: Some(culture_id),
+            last_damage_time: 0.0,
         });
         Some(id)
     }
@@ -5219,8 +5885,13 @@ impl Simulation {
         let mut newly_discovered: Vec<String> = Vec::new();
         let mut grow_actions: Vec<(u32, u16, (u16, u16), String)> = Vec::new();
         let mut trade_gold = 0.0_f32;
+        // (culture id, Contor tile, colour, already standing) for defenders mustered this tick
+        let mut musters: Vec<(u32, (u16, u16), [f32; 3], usize)> = Vec::new();
 
         for c in &mut self.cultures {
+            if c.defeated {
+                continue;
+            }
             if !c.discovered {
                 let (hx, hy) = c.hub_tile;
                 let mut seen = false;
@@ -5240,6 +5911,29 @@ impl Simulation {
                 }
             }
 
+            // At war a culture musters defenders at its Contor while its treasury lasts.
+            if c.relation == DiplomaticRelation::War && !c.capitulated {
+                c.garrison_timer -= dt;
+                if c.garrison_timer <= 0.0 {
+                    c.garrison_timer = 12.0;
+                    let cap = (3 + c.population / 60).clamp(3, 10) as usize;
+                    let standing = self
+                        .units
+                        .iter()
+                        .filter(|u| {
+                            u.faction == UnitFaction::Culture(c.id)
+                                && !u.is_ship
+                                && !u.is_flying
+                                && u.hp > 0
+                        })
+                        .count();
+                    if standing < cap && c.treasury >= 45.0 {
+                        c.treasury -= 45.0;
+                        musters.push((c.id, c.hub_tile, c.color, standing));
+                    }
+                }
+            }
+
             c.development_timer -= dt;
             if c.development_timer <= 0.0 {
                 c.development_timer = 24.0;
@@ -5252,21 +5946,50 @@ impl Simulation {
                 } else {
                     "settlers".to_string()
                 };
-                grow_actions.push((c.id, c.island_id, c.hub_tile, c.tier_id.clone()));
+                // Towns only grow and rebuild in peacetime.
+                if c.relation != DiplomaticRelation::War {
+                    grow_actions.push((c.id, c.island_id, c.hub_tile, c.tier_id.clone()));
+                }
             }
 
             if matches!(
                 c.relation,
-                DiplomaticRelation::TradePact | DiplomaticRelation::Alliance
+                DiplomaticRelation::TradePact
+                    | DiplomaticRelation::Alliance
+                    | DiplomaticRelation::Vassal
             ) {
                 c.trade_income_timer -= dt;
                 if c.trade_income_timer <= 0.0 {
                     c.trade_income_timer = 15.0;
-                    trade_gold += if c.relation == DiplomaticRelation::Alliance {
-                        22.0
-                    } else {
-                        12.0
+                    trade_gold += match c.relation {
+                        DiplomaticRelation::Alliance => 22.0,
+                        DiplomaticRelation::Vassal => c.tribute_per_min / 4.0,
+                        _ => 12.0,
                     };
+                }
+            }
+        }
+
+        for (cid, hub, color, standing) in musters {
+            let Some((gx, gy)) = self.find_nearest_walkable_land(hub.0, hub.1) else {
+                continue;
+            };
+            // Every third defender is a crossbowman where the packs provide one.
+            let prof = if standing % 3 == 2 && self.registry.professions.contains_key("crossbowman")
+            {
+                "crossbowman"
+            } else {
+                "militiaman"
+            };
+            let jitter = (standing % 4) as f32 * 0.22 - 0.33;
+            if let Some(uid) = self.spawn_unit(
+                prof,
+                UnitFaction::Culture(cid),
+                gx as f32 + 0.5 + jitter,
+                gy as f32 + 0.5 - jitter,
+            ) {
+                if let Some(u) = self.units.iter_mut().find(|u| u.id == uid) {
+                    u.color = color;
                 }
             }
         }
@@ -5286,7 +6009,7 @@ impl Simulation {
             self.pending_events.push(SimEvent::FloatingText {
                 x: hx as f32 + 1.5,
                 y: hy as f32 + 1.5,
-                text: format!("Trade Pact +{}g", trade_gold as i32),
+                text: format!("Trade & Tribute +{}g", trade_gold as i32),
                 color: [0.42, 0.92, 0.66],
             });
         }

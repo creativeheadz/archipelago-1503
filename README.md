@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.10`)
+# Archipelago (`v0.2.11`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.10)
+## Screenshots (In-Game v0.2.11)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -16,6 +16,9 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ### Guildfolk Townhouses, Royal Academy & Digital Age Epoch with Flying Craft
 ![Guildfolk and Digital Age](assets/screenshots/guildfolk_and_digital_age.png)
+
+### War: A Rival Town Under Siege, with Health Bars, Smoke and Rubble
+![Siege at War](assets/screenshots/siege_at_war.png)
 
 ---
 
@@ -46,16 +49,18 @@ You can also build the AppImage locally from source anytime:
 ## Highlights
 
 - **Cohesive, Self-Explanatory Visual Language (`building_art.rs` + `ui_art.rs`):**
-  - Every building has a distinct, readable 3D silhouette and matching 2D UI card icon—tell an **Iron Ore Mine** (timber headframe, pulley, ore cart) from a **Salt Mine** (crystalline salt dome, brine rocker pump, aqua trough) or **Salt Works** (evaporation pans & salt pyramids), a **Sheep Farm** (grazing 3D sheep) from a **Hop Plantation** (oast house & green trellises), and a **Coastal Contor** from a **Harbor Shipyard** (sloped slipway & ship hull ribs) at a glance.
+  - Every building has a distinct, readable 3D silhouette and matching 2D UI card icon—tell an **Iron Ore Mine** (timber headframe, pulley, ore cart) from a **Salt Mine** (crystalline salt dome, brine rocker pump, aqua trough) or **Salt Works** (evaporation pans & salt pyramids), a **Sheep Farm** (sheep that wander and graze in their fold) from a **Hop Plantation** (oast house & green trellises), and a **Coastal Contor** from a **Harbor Shipyard** (sloped slipway & ship hull ribs) at a glance.
   - **Authentic Multi-Variant Housing:** Houses across all 5 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—and solar-roofed **Digital Citizen** eco-homes).
   - **256×256 Procedural PBR Surfaces:** Tileable normal-mapped *Fachwerk*, timber planks, clay/slate shingles, kiln brick, straw thatch, ashlar stone, photovoltaic solar cells, cleanroom panels, and cobblestone roads (all user-overridable via `assets/templates/`).
 - **Island Economy & Naval Shipyard:**
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
-  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops.
+  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops. A slate-blue pause badge marks any building whose production you have paused.
+  - **Cobbled Roads:** Pave new roads, or existing Dirt Roads, with cobbles for 1 Stone a tile; carts and townsfolk move about a quarter faster on them. Roads are drawn by dragging: the run snaps to a straight line or a neat corner and shows its length and cost before you let go.
 - **Large Archipelagos, Autonomous Cultures & Diplomacy:**
   - Generate worlds across **5 map sizes**: `Standard (72×56 · 3 Islands)`, `Large (128×96 · 8 Islands)`, `Huge (192×144 · 14 Islands)`, `Grand (256×192 · 22 Islands)`, and `Continental (320×240 · 30 Islands)`, populated with hidden secrets & shipwrecks.
   - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
+  - **War That Matters:** Declare war and your soldiers can besiege a rival's buildings: health bars, smoke, flames and finally rubble. The rival's Watchtowers fire back and its Contor musters defenders while its treasury lasts. Take the Contor to force a **surrender**, then **demand tribute** (the culture becomes your vassal) or **annex the island** with its buildings and treasury. In Skirmish mode Corsair Raiders now damage your buildings too; undisturbed buildings are repaired over time. Battle, victory and defeat music accompany the fighting.
 - **Civilization Epochs & Flying Craft (`03_digital_age`):**
   - Progress from **Founders → Homesteaders → Townsfolk → Guildfolk → Digital Citizens**!
   - Slot in **Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Tech Exchange Hub**, **Broadcast & Data Tower**, and the **Skyport Aerodrome** to build **Recon Gyrocopters** and **Sky-Courier Airships** that fly smoothly over oceans, mountains, and islands.
@@ -145,10 +150,12 @@ cargo test --workspace
 | `R` / `F` | Tilt camera pitch |
 | Mouse Wheel | Zoom in / out |
 | Click / Drag Minimap | Jump camera directly to any island |
-| Left-Click (Build Mode) | Place building (`Shift+Click` to keep placing; drag for Dirt Roads) |
+| Left-Click (Build Mode) | Place building (`Shift+Click` to keep placing) |
+| Left-Drag (Road selected) | Press, drag and release to lay a **Dirt Road** or **Cobbled Road**: the run snaps to a straight line or one neat corner, and the preview shows tiles and cost |
 | Right-Click / `Esc` | Cancel Build/Demolish mode |
 | Left-Click / Drag Box (Select Mode) | Select building, NPC, or box-select units, ships & aircraft |
-| Right-Click (Units Selected) | **Move in formation** (land/water/air), **Gather** (Villagers), **Fish** (Fishing Boats on water), **Board** (land units onto Troop Transport), **Disembark** (loaded Transport onto shore), or **Attack** enemies |
+| Double-Click a Unit | Select **every unit of that type in view** (for example all Crossbowmen on screen) |
+| Right-Click (Units Selected) | **Move in formation** (land/water/air), **Gather** (Villagers), **Fish** (Fishing Boats on water), **Board** (land units onto Troop Transport), **Disembark** (loaded Transport onto shore), **Attack** enemy units, or **Besiege** a building of a culture you are at war with |
 | Right-Click (Training Building Selected) | Set the **Meeting Point (Rally Point)** flag where newly trained units march & form up (`Shift+Click` train buttons to queue 5) |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | Adjust **UI Scale** (100%–200% / Auto for 1440p & 4K displays; persisted) |
 | `X` | Toggle Demolish mode (50% Gold & goods refund) |
@@ -181,7 +188,7 @@ All content is loaded from `data/packs/` in ascending `load_order`:
    load_order = 40
    enabled_by_default = true
    ```
-2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, and `techs.toml`.
+2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, and `techs.toml`. Buildings accept `max_hp` (default 500) and units `building_damage_mult` (default 1.0; how much of their attack reaches a building).
 3. **Automatic 3D Rendering & Custom `.glb` Drop-Ins:** Any building defining an `archetype` renders immediately with cohesive procedural PBR materials, or place a custom `.glb` under `assets/models/` and set `model`, `model_scale`, `model_yaw_deg`, and `model_offset` in `buildings.toml` or `professions.toml` (see [assets/models/README.md](assets/models/README.md)).
 4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers.
 5. **Custom Rust Logic:** Implement `sim_core::BuildingBehavior` in `crates/sim_core/src/plugin.rs`, register it in `BehaviorRegistry`, and reference its ID via `behavior_id = "..."` in `buildings.toml`.
@@ -201,10 +208,11 @@ archipelago-1503/
 │   └── ROADMAP.md                     # Improvement catalog & release-by-release task list
 ├── scripts/
 │   ├── build-appimage.sh              # Local AppImage builder
-│   └── check-readme-sync.sh           # Enforces README <-> repo & screenshot sync
+│   ├── check-readme-sync.sh           # Enforces README <-> repo & screenshot sync
+│   └── capture-screenshots.sh         # Renders the README screenshots on a hidden virtual display
 ├── assets/
 │   ├── screenshots/                   # In-game screenshots for README
-│   ├── sounds/                        # Maritime ambience & 13 CC0 music tracks (10 on the radio; 3 combat cues await the war update)
+│   ├── sounds/                        # Maritime ambience & 13 CC0 music tracks (10 on the radio, 3 combat cues)
 │   ├── templates/                     # 2D paintable PNG texture/skin templates
 │   └── models/                        # Custom .glb model drop-in slot
 ├── data/packs/

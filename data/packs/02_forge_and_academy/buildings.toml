@@ -23,6 +23,7 @@ description = "Forges Iron & Charcoal into Steel. Grants +20% speed aura to near
 [[buildings]]
 id = "academy"
 name = "Royal Academy"
+max_hp = 900
 category = "civic"
 footprint = [3, 3]
 placement = "land"
@@ -45,6 +46,7 @@ description = "Produces Manuscripts, provides Academy education required for Tow
 [[buildings]]
 id = "archery_range"
 name = "Archery Range"
+max_hp = 1000
 category = "military"
 footprint = [3, 2]
 placement = "land"

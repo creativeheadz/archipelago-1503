@@ -21,6 +21,20 @@ pub enum SimEvent {
     BannerNotice {
         text: String,
     },
+    /// A building collapsed under attack; the client leaves rubble on its footprint.
+    BuildingDestroyed {
+        x: f32,
+        y: f32,
+        width: u8,
+        height: u8,
+        def_id: String,
+        player_owned: bool,
+    },
+    /// A war was decided: a rival surrendered (`victory`) or the player's last Contor fell.
+    WarOutcome {
+        culture_id: u32,
+        victory: bool,
+    },
 }
 
 /// Snapshot passed to custom BuildingBehavior plugins so they can read surroundings and apply modifiers.
@@ -32,6 +46,8 @@ pub struct BuildingBehaviorView<'a> {
     pub island_id: u16,
     pub influence_radius: f32,
     pub active: bool,
+    /// `None` for the player's buildings, otherwise the owning culture.
+    pub owner_culture_id: Option<u32>,
 }
 
 #[derive(Debug, Default)]
@@ -48,7 +64,7 @@ pub struct BehaviorOutput {
 pub struct WorldSnapshotForBehavior<'a> {
     pub dt: f32,
     pub buildings: &'a [BuildingBehaviorView<'a>],
-    /// (unit_id, x, y, is_hostile)
+    /// (unit_id, x, y, is_hostile) — hostility is judged from the evaluated building's owner.
     pub units: &'a [(u32, f32, f32, bool)],
 }
 
@@ -86,7 +102,8 @@ impl BuildingBehavior for ForgeAuraBehavior {
         }
         let r2 = me.influence_radius * me.influence_radius;
         for other in world.buildings {
-            if other.building_id == me.building_id {
+            if other.building_id == me.building_id || other.owner_culture_id != me.owner_culture_id
+            {
                 continue;
             }
             if matches!(
@@ -136,7 +153,7 @@ impl BuildingBehavior for WatchtowerDefenseBehavior {
         "watchtower_defense"
     }
     fn description(&self) -> &'static str {
-        "Automatically fires defensive bolts at hostile raiders within 7.5 tiles."
+        "Automatically fires defensive bolts at raiders and wartime enemies within 7.5 tiles."
     }
     fn evaluate(
         &self,

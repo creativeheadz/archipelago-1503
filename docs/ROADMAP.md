@@ -28,7 +28,7 @@ ship as two halves, each still testable on its own.
 | # | Release | Track | Size | Needs | What you get to test |
 | :-- | :--- | :--- | :-- | :--- | :--- |
 | R00 | A Name of Its Own (v0.2.9 and v0.2.10, shipped) | Identity | S | — | The game is Archipelago; own tier and pack names; three new radio tracks |
-| R01 | War Means War | Conflict | L | — | Soldiers destroy enemy buildings; enemies fight back; battle, victory and defeat music |
+| R01 | War Means War, with Paving and Polish (v0.2.11, shipped) | Conflict, feel | L | — | Soldiers destroy enemy buildings; enemies fight back; surrender terms; Cobbled Roads; snapped road drawing; paused badge; double-click select |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
 | R04 | Timber and Tile | Look | L | R02 | New surfaces; rebuilt houses for four tiers; yards instead of slabs |
@@ -54,7 +54,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 is v0.2.11, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -88,7 +88,7 @@ Guildfolk. Open Packs: "Dawn of the Archipelago" is the locked base pack. Open A
 through the radio: ten tracks, three of them new. In v0.2.10, open Diplomacy: each discovered
 culture's line reads "Pop … (Guildfolk)" rather than "(merchants)".
 
-## R01 — War Means War
+## R01 — War Means War (v0.2.11, shipped 2026-12-14)
 
 **Why.** In a v0.2.8 Continental save examined on 2026-12-14, the player is at war with a rival
 culture and has a Contor, an Archery Range, three Watchtowers and fourteen soldiers on that
@@ -106,28 +106,28 @@ culture's island. All eleven of its buildings are at 250 of 250 health. The caus
 
 **Tasks**
 
-- [ ] **MIL-01** Attack-building order: `SimCommand::CommandUnitsAttackBuilding`,
+- [x] **MIL-01** Attack-building order: `SimCommand::CommandUnitsAttackBuilding`,
   `UnitOrder::AttackBuilding`, right-click on a hostile building with a red hover outline, units
   path to an adjacent tile. Damage against buildings per profession from TOML
   (`building_damage_mult`; melee 1.0, crossbow 0.35 by default).
-- [ ] **MIL-02** Damage and destruction: health bar when damaged, smoke below 60%, fire below
+- [x] **MIL-02** Damage and destruction: health bar when damaged, smoke below 60%, fire below
   30%, removal at zero with tiles freed and rubble for a minute (our own mesh), gold looted from
   the culture's treasury.
-- [ ] **MIL-03** Hostility by faction: towers on both sides shoot units of anyone they are at
+- [x] **MIL-03** Hostility by faction: towers on both sides shoot units of anyone they are at
   war with; culture-owned buildings run their behaviours.
-- [ ] **MIL-04** Garrison: a culture at war musters militia and crossbowmen from its Contor,
+- [x] **MIL-04** Garrison: a culture at war musters militia and crossbowmen from its Contor,
   scaled by its population and treasury with a cap, defends its town and counter-attacks your
   buildings on its island. In peace it rebuilds.
-- [ ] **MIL-05** Outcome: destroying the Contor ends the war with a choice of tribute per minute
+- [x] **MIL-05** Outcome: destroying the Contor ends the war with a choice of tribute per minute
   or annexing the island. Unprovoked attacks lower every other culture's attitude. Peace
   reparations scale with the damage done.
-- [ ] **MIL-06** Diplomacy panel tells the truth: what war does, enemy buildings left, garrison
+- [x] **MIL-06** Diplomacy panel tells the truth: what war does, enemy buildings left, garrison
   size. Minimap marks hostile units and buildings.
-- [ ] **MIL-07** Raiders use the same order to damage buildings in Skirmish mode, and the two
+- [x] **MIL-07** Raiders use the same order to damage buildings in Skirmish mode, and the two
   camp raiders no longer spawn in Peaceful mode (`sim.rs:372`).
-- [ ] **BUG-01** Behaviour cooldown is read from and written to the wrong building: `b_views`
+- [x] **BUG-01** Behaviour cooldown is read from and written to the wrong building: `b_views`
   is filtered but indexed into the unfiltered list (`sim.rs:1696`, `sim.rs:1743`).
-- [ ] **AUD-01b** Wire the three combat cues already in `assets/sounds/`: Battle plays while
+- [x] **AUD-01b** Wire the three combat cues already in `assets/sounds/`: Battle plays while
   your units are fighting; Victory and Defeat play on capitulation and on losing your last
   Contor.
 - [ ] **BUG-02** Content sync is ignored inside the AppImage: `AppRun` exports
@@ -137,12 +137,44 @@ culture's island. All eleven of its buildings are at 250 of 250 health. The caus
   "Test it" steps.
 - [ ] **QA-02** A real v0.2.8 fixture save under `crates/sim_core/tests/fixtures/` with a load
   and rebind test (R00 tests this with a synthesised legacy save).
-- [ ] Simulation tests for the attack order, destruction, garrison and capitulation.
+- [x] Simulation tests for the attack order, destruction, garrison, surrender terms, raiders and
+  loading saves from before this update.
+
+Notes on what shipped:
+
+- Buildings now have hit points from their definitions (`max_hp`, 500 by default; Contor 2,400)
+  and units a `building_damage_mult` (crossbows 0.35). Older saves are rescaled on load.
+- A culture's Contor is not removed at zero: the culture surrenders, and the Diplomacy panel
+  offers tribute (it becomes a Vassal) or annexation (its buildings and treasury become yours).
+  This settles decision D7 by offering both.
+- The player's last Contor cannot be lost outright yet; it stays as a ruin and is repaired once
+  the attackers are gone. Real defeat arrives with GOAL-05.
+- Buildings left alone for 20 seconds are repaired at about one percent a second.
+- Raid waves now land on the player's own island (they used island 1 regardless of the map).
+- Still open from this release: BUG-02, QA-01 and QA-02 below.
 
 **Test it.** Load a save in which you are at war and have soldiers on the rival's island.
 Box-select them and right-click the rival's Marketplace. Expect a health bar that drops, smoke,
-then collapse; their militia come out and their Watchtower shoots; battle music starts. Destroy
-their Contor and choose tribute or annexation.
+then flames, then rubble; their militia come out and their Watchtower shoots; battle music
+starts. Bring their Contor down and choose tribute or annexation in Diplomacy.
+
+### Paving and Polish (same release, from Andrei's notes of 2026-12-14)
+
+- [x] **UI-10** A slate-blue pause badge floats over any building whose production is paused,
+  like the warning triangle for missing roads.
+- [x] **UI-11** Double-clicking a unit selects every unit of that type in view.
+- [x] **UI-12** Roads are drawn by dragging: the run snaps to a straight line or one neat
+  corner, forgives a one-tile wobble, and previews tiles and cost before release.
+- [x] **ECO-10** Cobbled Road: 3 gold and 1 Stone a tile, laid new or over a Dirt Road, about a
+  quarter faster for carts and people. Dirt Roads now look like trodden earth.
+- [x] **BUG-04** Harvesters and gathering Villagers work at the edge of a deposit or tree
+  instead of standing inside it.
+- [x] **ART-34** Sheep wander and graze inside the Sheep Farm's fold (first of the animals
+  planned in R21).
+
+**Test it.** Pause a workshop and look for the badge. Double-click a Crossbowman. Pick Dirt
+Road, press, drag and release. Pick Cobbled Road and drag it over a Dirt Road. Zoom in on an
+Iron Ore Mine and on a Sheep Farm.
 
 ## R02 — Golden Hour
 
@@ -323,7 +355,7 @@ makes and uses it and whether you are gaining or losing.
 
 - [ ] **ART-24** Roads as connected pieces chosen by their neighbours; a real dirt look for the
   Dirt Road. Today every road tile is a separate cobble slab with gaps (`world_render.rs:479`).
-- [ ] **ECO-10** Cobbled Road upgrade (stone, faster carts), drag to upgrade, town squares.
+- [ ] **ECO-10b** Town squares, and paving that follows prosperity by itself (ECO-10 shipped in v0.2.11).
 - [ ] **WLD-07** Timber bridges across one- and two-tile gaps.
 - [ ] **ART-25** Ground wears to dirt around busy buildings.
 
@@ -449,19 +481,24 @@ houses, because growth is a timer (`sim.rs:5194`). Raiders are always two men on
 | Area | Ids | Releases |
 | :--- | :--- | :--- |
 | Conflict and rivals | MIL-01 to MIL-12 | R01, R22 |
-| Art and immersion | ART-01 to ART-33 | R02–R06, R10, R13, R14, R16, R21 |
+| Art and immersion | ART-01 to ART-35 | R01–R06, R10, R13, R14, R16, R21 |
 | World | WLD-01 to WLD-07 | R07, R12, R13 |
 | Economy | ECO-01 to ECO-18 | R08, R09, R12–R15, R19 |
 | Eras and content | ERA-01 to ERA-11 | R17, R20, R23, R24 |
-| Interface | UI-01 to UI-09 | R08, R11, R25 |
+| Interface | UI-01 to UI-12 | R01, R08, R11, R25 |
 | Goals | GOAL-01 to GOAL-06 | R07, R18, R25 |
 | Audio | AUD-01a, AUD-01b, AUD-02 | R00, R01, R16 |
 | Framework | FW-01 to FW-06 | R05, R11, R17 |
 | Performance | PERF-01 to PERF-04 | R03, R07, R18, R25 |
 | Identity | ID-01 to ID-03 | R00, R25 |
-| Quality | QA-01 to QA-05, BUG-01 to BUG-03 | R00, R01, R02, R25 |
+| Quality | QA-01 to QA-05, BUG-01 to BUG-04 | R00, R01, R02, R25 |
 
 ## Unscheduled ideas
+
+- **ART-35** Trial a local generation pipeline on the in-house GPU box (12 GB): seamless
+  painted textures from an open image model with a tiling workflow, and image-to-3D meshes for
+  props, animals and figurines, cleaned up and decimated before use. Only models whose licences
+  allow commercial use in the UK. Needs decision D10 first.
 
 Seasons and snow on northern islands, weather beyond storms, a photo mode, a scenario editor,
 co-operative multiplayer, controller support, expeditions to an off-map region.
@@ -470,8 +507,8 @@ co-operative multiplayer, controller support, expeditions to an off-map region.
 
 D2 to D6 in section 20 of the Design Bible (D1 is decided), plus:
 
-- **D7** Whether R01 should let you annex a defeated culture's island outright or only take
-  tribute.
 - **D8** Whether to keep this order or pull the era releases (R20, R23, R24) forward.
 - **D9** Whether to also rename the repository, the AppImage file and the data folder
   (ID-03), or leave the technical slug as it is.
+- **D10** Whether textures and models generated on our own hardware with open models count as
+  "our own" assets for the Design Bible's ownership rule (ART-35).

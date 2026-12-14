@@ -15,8 +15,24 @@ color = [0.64, 0.53, 0.38]
 description = "Connects workshops to your Marketplace/Warehouse so Market Carts move swiftly."
 
 [[buildings]]
+id = "paved_road"
+name = "Cobbled Road"
+category = "infrastructure"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 3
+resource_cost = { stone = 1 }
+upkeep_per_min = 0.0
+unlock_min_pop = 8
+archetype = "road"
+paved = true
+color = [0.49, 0.48, 0.45]
+description = "Cobbles for a new road, or laid over a Dirt Road. Carts and townsfolk move about a quarter faster than on dirt."
+
+[[buildings]]
 id = "warehouse"
 name = "Coastal Contor"
+max_hp = 2400
 category = "infrastructure"
 footprint = [3, 2]
 placement = "coast"
@@ -34,6 +50,7 @@ description = "Your island's coastal hub & treasury storehouse. Claims territory
 [[buildings]]
 id = "marketplace"
 name = "Marketplace"
+max_hp = 1200
 category = "infrastructure"
 footprint = [3, 3]
 placement = "land"
@@ -137,6 +154,7 @@ description = "Hunts wild game in nearby forests to supply Meat."
 [[buildings]]
 id = "food_stall"
 name = "Food Market Stall"
+max_hp = 200
 category = "civic"
 footprint = [1, 1]
 placement = "land"
@@ -153,6 +171,7 @@ description = "Market stall selling Fish & Meat to nearby residents for Gold."
 [[buildings]]
 id = "chapel"
 name = "Chapel"
+max_hp = 800
 category = "civic"
 footprint = [2, 3]
 placement = "land"
@@ -204,6 +223,7 @@ description = "Weaves Wool into Cloth for Homesteader garments."
 [[buildings]]
 id = "cloth_stall"
 name = "Cloth Market Stall"
+max_hp = 200
 category = "civic"
 footprint = [1, 1]
 placement = "land"
@@ -256,6 +276,7 @@ description = "Brews Hops into Ale for your Tavern."
 [[buildings]]
 id = "tavern"
 name = "Tavern"
+max_hp = 800
 category = "civic"
 footprint = [2, 3]
 placement = "land"
@@ -401,6 +422,7 @@ description = "Refines Brine and Wood into Table Salt."
 [[buildings]]
 id = "salt_stall"
 name = "Salt Market Stall"
+max_hp = 200
 category = "civic"
 footprint = [1, 1]
 placement = "land"
@@ -418,6 +440,7 @@ description = "Sells Salt at high profit margins to Homesteaders and Townsfolk."
 [[buildings]]
 id = "harbor"
 name = "Harbor Shipyard"
+max_hp = 1000
 category = "military"
 footprint = [3, 2]
 placement = "coast"
@@ -433,6 +456,7 @@ description = "Coastal Shipyard: constructs Fishing Boats, Goods Trade Ships, an
 [[buildings]]
 id = "barracks"
 name = "Town Barracks"
+max_hp = 1000
 category = "military"
 footprint = [3, 3]
 placement = "land"
@@ -448,6 +472,7 @@ description = "Garrison and drill yard: trains directable Villagers, Scouts, and
 [[buildings]]
 id = "watchtower"
 name = "Watchtower"
+max_hp = 900
 category = "military"
 footprint = [1, 1]
 placement = "land"

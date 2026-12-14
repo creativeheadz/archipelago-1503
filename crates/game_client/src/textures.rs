@@ -35,6 +35,7 @@ pub struct ProceduralTextures {
     pub cloud_albedo: Handle<Image>,
     pub warning_sign_road: Handle<Image>,
     pub warning_sign_territory: Handle<Image>,
+    pub paused_sign: Handle<Image>,
     pub villager_skin: Option<Handle<Image>>,
     pub sail_emblem: Option<Handle<Image>>,
 }
@@ -560,6 +561,7 @@ pub fn build_procedural_textures(
     // 9. Crisp 2x2 supersampled floating Warning Sign icons (amber for missing road, crimson for territory/no marketplace)
     let warning_sign_road = images.add(build_warning_sign_image(128, false));
     let warning_sign_territory = images.add(build_warning_sign_image(128, true));
+    let paused_sign = images.add(build_paused_sign_image(128));
 
     let (terrain_albedo, terrain_normal) =
         load_surface_or_procedural(images, assets_dir, "terrain.png", size, terrain_rgb, &terrain_h, 2.4);
@@ -618,6 +620,7 @@ pub fn build_procedural_textures(
         cloud_albedo: images.add(cloud_img),
         warning_sign_road,
         warning_sign_territory,
+        paused_sign,
         villager_skin,
         sail_emblem,
     }
@@ -710,6 +713,59 @@ fn sd_triangle_2d(p: [f32; 2], p0: [f32; 2], p1: [f32; 2], p2: [f32; 2]) -> f32 
     let min_x = d0_x.min(d1_x).min(d2_x);
     let min_y = d0_y.min(d1_y).min(d2_y);
     -min_x.sqrt() * min_y.signum()
+}
+
+/// Round slate-blue badge with two pale bars: "production paused".
+fn build_paused_sign_image(size: u32) -> Image {
+    let s = size as usize;
+    let mut rgba = Vec::with_capacity(s * s * 4);
+    let smooth = |edge0: f32, edge1: f32, x: f32| -> f32 {
+        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    for y in 0..s {
+        for x in 0..s {
+            let u = (x as f32 + 0.5) / s as f32;
+            let v = (y as f32 + 0.5) / s as f32;
+            let r = ((u - 0.5).powi(2) + (v - 0.5).powi(2)).sqrt();
+            // Disc with a dark oak rim and a soft drop shadow underneath
+            let disc_a = 1.0 - smooth(0.405, 0.425, r);
+            let rim = smooth(0.335, 0.355, r);
+            let shadow_r = ((u - 0.5).powi(2) + (v - 0.53).powi(2)).sqrt();
+            let shadow_a = (1.0 - smooth(0.40, 0.48, shadow_r)) * 0.38;
+            // Two upright bars
+            let bar = |cx: f32| -> f32 {
+                let dx = (u - cx).abs();
+                let dy = (v - 0.5).abs();
+                (1.0 - smooth(0.050, 0.064, dx)) * (1.0 - smooth(0.170, 0.184, dy))
+            };
+            let bars = bar(0.405).max(bar(0.595));
+
+            let slate = [0.27_f32, 0.36, 0.48];
+            let oak = [0.16_f32, 0.12, 0.09];
+            let parchment = [0.93_f32, 0.88, 0.76];
+            let mut col = [
+                slate[0] + (oak[0] - slate[0]) * rim,
+                slate[1] + (oak[1] - slate[1]) * rim,
+                slate[2] + (oak[2] - slate[2]) * rim,
+            ];
+            for c in 0..3 {
+                col[c] += (parchment[c] - col[c]) * bars;
+            }
+            let (out, a) = if disc_a > 0.001 {
+                (col, disc_a.max(shadow_a))
+            } else {
+                ([0.0, 0.0, 0.0], shadow_a)
+            };
+            rgba.extend_from_slice(&[
+                (out[0] * 255.0) as u8,
+                (out[1] * 255.0) as u8,
+                (out[2] * 255.0) as u8,
+                (a.clamp(0.0, 1.0) * 255.0) as u8,
+            ]);
+        }
+    }
+    make_image(size, rgba, true)
 }
 
 fn build_warning_sign_image(size: u32, is_territory: bool) -> Image {

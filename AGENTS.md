@@ -9,6 +9,7 @@
 - Whenever any version bump (`Cargo.toml`), new content pack (`data/packs/*`), new map size, building, ship/unit, civilization tier, control/hotkey, or gameplay system is added or changed, **update `README.md` in the same change/release** before committing or tagging.
 - `README.md` must display the current workspace version from `Cargo.toml` (e.g. `vX.Y.Z`), document all active packs under `data/packs/`, list accurate controls/features/layout, and include up-to-date in-game screenshots under `assets/screenshots/`.
 - Run `./scripts/check-readme-sync.sh` before any release tag (`v*`); CI (`.github/workflows/release.yml`) also runs this check automatically.
+- Refresh screenshots with `./scripts/capture-screenshots.sh`. It renders on a hidden virtual display; never open the game window on the desktop to capture. Look at every captured image before committing it.
 
 ## Mandatory Rule: Every Release Is Immediately Testable
 - Each release ships something new that can be seen or played within two minutes of launching. Refactors, performance and framework work only ship attached to a visible change.

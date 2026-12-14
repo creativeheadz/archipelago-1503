@@ -1474,3 +1474,383 @@ fn test_population_tier_ladder_display_names() {
     );
     assert_eq!(reg.buildings["pioneer_house"].name, "House");
 }
+
+// ---------------------------------------------------------------------------------------------
+// War: sieges, garrisons, surrender
+// ---------------------------------------------------------------------------------------------
+
+/// A Large world with every tile charted so the first rival culture is already discovered.
+fn war_ready_sim(peaceful: bool) -> (Simulation, u32) {
+    let mut sim = Simulation::new_with_size(packs_path(), None, 11, peaceful, 128, 96).unwrap();
+    for t in &mut sim.map.tiles {
+        t.explored = true;
+    }
+    sim.step(0.1);
+    let cid = sim.cultures[0].id;
+    assert!(sim.cultures[0].discovered, "culture should be discovered once charted");
+    (sim, cid)
+}
+
+fn declare_war(sim: &mut Simulation, cid: u32) {
+    sim.issue_command(SimCommand::DiplomacySetRelation {
+        culture_id: cid,
+        relation: crate::DiplomaticRelation::War,
+    })
+    .unwrap();
+}
+
+/// Spawns `count` player militia on open ground beside the building and returns their ids.
+fn muster_beside(sim: &mut Simulation, building_id: u32, count: usize) -> Vec<u32> {
+    let b = sim.buildings.iter().find(|b| b.id == building_id).unwrap().clone();
+    let spots = b.adjacent_open_tiles(&sim.map);
+    assert!(!spots.is_empty(), "building needs open ground beside it");
+    (0..count)
+        .map(|k| {
+            let (tx, ty) = spots[k % spots.len()];
+            sim.spawn_unit(
+                "militiaman",
+                crate::UnitFaction::Player,
+                tx as f32 + 0.5,
+                ty as f32 + 0.5,
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+fn step_secs(sim: &mut Simulation, secs: f32) {
+    let mut left = secs;
+    while left > 0.0 {
+        sim.step(0.2);
+        left -= 0.2;
+    }
+}
+
+#[test]
+fn test_war_lets_soldiers_destroy_enemy_buildings() {
+    let (mut sim, cid) = war_ready_sim(true);
+    let house = sim
+        .buildings
+        .iter()
+        .find(|b| b.owner_culture_id == Some(cid) && b.house.is_some())
+        .unwrap()
+        .clone();
+    let soldiers = muster_beside(&mut sim, house.id, 8);
+
+    // In peacetime the order is refused and nothing is harmed.
+    assert!(sim
+        .issue_command(SimCommand::CommandUnitsAttackBuilding {
+            unit_ids: soldiers.clone(),
+            building_id: house.id,
+        })
+        .is_err());
+
+    declare_war(&mut sim, cid);
+    let gold_before = sim.economy.gold;
+    sim.drain_events();
+    sim.issue_command(SimCommand::CommandUnitsAttackBuilding {
+        unit_ids: soldiers,
+        building_id: house.id,
+    })
+    .unwrap();
+
+    let mut destroyed = false;
+    for _ in 0..300 {
+        sim.step(0.2);
+        if !sim.buildings.iter().any(|b| b.id == house.id) {
+            destroyed = true;
+            break;
+        }
+    }
+    assert!(destroyed, "eight militia should bring a house down within a minute");
+    assert!(sim.map.get(house.tile_x, house.tile_y).building_id.is_none());
+    assert!(sim.economy.gold > gold_before, "plunder should reach the treasury");
+    assert!(sim.combat_heat > 0.0);
+    let culture = sim.cultures.iter().find(|c| c.id == cid).unwrap();
+    assert!(culture.war_damage_taken >= house.max_hp);
+    let events = sim.drain_events();
+    assert!(events.iter().any(|e| matches!(
+        e,
+        crate::SimEvent::BuildingDestroyed { player_owned: false, .. }
+    )));
+}
+
+#[test]
+fn test_garrison_musters_only_at_war_and_towers_fire_on_enemies() {
+    let (mut sim, cid) = war_ready_sim(true);
+    let defenders = |sim: &Simulation| {
+        sim.units
+            .iter()
+            .filter(|u| u.faction == crate::UnitFaction::Culture(cid) && !u.is_ship)
+            .count()
+    };
+
+    step_secs(&mut sim, 30.0);
+    assert_eq!(defenders(&sim), 0, "no garrison in peacetime");
+
+    // A player scout beside the culture's Watchtower is left alone until war is declared.
+    let tower = sim
+        .buildings
+        .iter()
+        .find(|b| b.owner_culture_id == Some(cid) && b.def_id == "watchtower")
+        .cloned();
+    let scout = tower.as_ref().map(|t| {
+        let (tx, ty) = t.access_tile(&sim.map);
+        sim.spawn_unit("scout", crate::UnitFaction::Player, tx as f32 + 0.5, ty as f32 + 0.5)
+            .unwrap()
+    });
+    step_secs(&mut sim, 3.0);
+    if let Some(sid) = scout {
+        let u = sim.units.iter().find(|u| u.id == sid).unwrap();
+        assert_eq!(u.hp, u.max_hp, "towers hold fire in peacetime");
+    }
+
+    declare_war(&mut sim, cid);
+    step_secs(&mut sim, 3.0);
+    if let (Some(sid), Some(t)) = (scout, tower.as_ref()) {
+        let hurt = sim
+            .units
+            .iter()
+            .find(|u| u.id == sid)
+            .map_or(true, |u| u.hp < u.max_hp);
+        assert!(hurt, "the culture's Watchtower should fire on the scout at war");
+        // The cooldown must be stored on the tower itself, not on a neighbouring building.
+        let tower_now = sim.buildings.iter().find(|b| b.id == t.id).unwrap();
+        assert!(tower_now.behavior_cooldown > 0.0);
+    }
+
+    step_secs(&mut sim, 40.0);
+    assert!(defenders(&sim) >= 2, "defenders should muster at the Contor");
+    assert!(defenders(&sim) <= 10);
+}
+
+#[test]
+fn test_fallen_contor_forces_surrender_then_tribute_or_annexation() {
+    for annex in [false, true] {
+        let (mut sim, cid) = war_ready_sim(true);
+        let seat_tile = sim.cultures.iter().find(|c| c.id == cid).unwrap().hub_tile;
+        let contor_id = sim
+            .buildings
+            .iter()
+            .find(|b| b.owner_culture_id == Some(cid) && (b.tile_x, b.tile_y) == seat_tile)
+            .unwrap()
+            .id;
+        declare_war(&mut sim, cid);
+        let soldiers = muster_beside(&mut sim, contor_id, 6);
+        sim.buildings.iter_mut().find(|b| b.id == contor_id).unwrap().hp = 20;
+        sim.drain_events();
+        sim.issue_command(SimCommand::CommandUnitsAttackBuilding {
+            unit_ids: soldiers,
+            building_id: contor_id,
+        })
+        .unwrap();
+        step_secs(&mut sim, 6.0);
+
+        let culture = sim.cultures.iter().find(|c| c.id == cid).unwrap();
+        assert!(culture.capitulated, "a fallen Contor means surrender");
+        assert!(sim.buildings.iter().any(|b| b.id == contor_id), "the Contor stays as a ruin");
+        assert!(sim.hostile_culture_ids().is_empty(), "fighting stops on surrender");
+        assert!(sim.drain_events().iter().any(|e| matches!(
+            e,
+            crate::SimEvent::WarOutcome { victory: true, .. }
+        )));
+        // No ordinary peace while terms are outstanding.
+        assert!(sim
+            .issue_command(SimCommand::DiplomacySetRelation {
+                culture_id: cid,
+                relation: crate::DiplomaticRelation::Neutral,
+            })
+            .is_err());
+
+        let owned_before = sim.buildings.iter().filter(|b| b.owner_culture_id.is_none()).count();
+        let enemy_buildings = sim
+            .buildings
+            .iter()
+            .filter(|b| b.owner_culture_id == Some(cid))
+            .count();
+        sim.issue_command(SimCommand::DiplomacyResolveCapitulation { culture_id: cid, annex })
+            .unwrap();
+        let culture = sim.cultures.iter().find(|c| c.id == cid).unwrap().clone();
+        assert!(!culture.capitulated);
+
+        if annex {
+            assert!(culture.defeated);
+            assert_eq!(
+                sim.buildings.iter().filter(|b| b.owner_culture_id.is_none()).count(),
+                owned_before + enemy_buildings,
+                "every building of the annexed culture becomes the player's"
+            );
+            assert!(!sim
+                .units
+                .iter()
+                .any(|u| u.faction == crate::UnitFaction::Culture(cid)));
+            // An annexed culture can no longer be dealt with.
+            assert!(sim
+                .issue_command(SimCommand::DiplomacyOfferGift { culture_id: cid, gold: 50 })
+                .is_err());
+            step_secs(&mut sim, 5.0);
+        } else {
+            assert_eq!(culture.relation, crate::DiplomaticRelation::Vassal);
+            assert!(culture.tribute_per_min >= 60.0);
+            let gold = sim.economy.gold;
+            let net = sim.economy.net_gold_per_min;
+            step_secs(&mut sim, 16.0);
+            let expected_floor = gold + net * (16.0 / 60.0) + culture.tribute_per_min / 4.0 - 25.0;
+            assert!(
+                sim.economy.gold >= expected_floor,
+                "tribute should arrive: gold {} < {}",
+                sim.economy.gold,
+                expected_floor
+            );
+        }
+    }
+}
+
+#[test]
+fn test_raiders_only_threaten_buildings_in_skirmish_worlds() {
+    // Peaceful worlds have no camp raiders at all.
+    let peaceful = Simulation::new(packs_path(), None, 5, true).unwrap();
+    assert!(!peaceful
+        .units
+        .iter()
+        .any(|u| u.faction == crate::UnitFaction::Raider));
+
+    let mut sim = Simulation::new(packs_path(), None, 5, false).unwrap();
+    assert_eq!(
+        sim.units
+            .iter()
+            .filter(|u| u.faction == crate::UnitFaction::Raider)
+            .count(),
+        2
+    );
+    let house = sim
+        .buildings
+        .iter()
+        .find(|b| b.owner_culture_id.is_none() && b.house.is_some())
+        .unwrap()
+        .clone();
+    let (tx, ty) = house.access_tile(&sim.map);
+    // Clear the player's own fighters away so the raider goes for the house.
+    sim.units.retain(|u| u.faction != crate::UnitFaction::Player);
+    sim.spawn_unit("raider", crate::UnitFaction::Raider, tx as f32 + 0.5, ty as f32 + 0.5)
+        .unwrap();
+    step_secs(&mut sim, 6.0);
+    // The raider picks whichever of the player's buildings is nearest to where it stands.
+    let victim = sim
+        .buildings
+        .iter()
+        .find(|b| b.owner_culture_id.is_none() && b.hp < b.max_hp)
+        .map(|b| (b.id, b.hp));
+    let (victim_id, damaged_hp) =
+        victim.expect("a raider standing in the hamlet should start breaking a building");
+
+    // Left in peace, the building is patched up again.
+    sim.units.retain(|u| u.faction != crate::UnitFaction::Raider);
+    step_secs(&mut sim, 30.0);
+    assert!(sim.buildings.iter().find(|b| b.id == victim_id).unwrap().hp > damaged_hp);
+}
+
+#[test]
+fn test_saves_from_before_the_war_update_still_load() {
+    fn strip(v: &mut serde_json::Value, keys: &[&str]) {
+        match v {
+            serde_json::Value::Object(map) => {
+                for k in keys {
+                    map.remove(*k);
+                }
+                for child in map.values_mut() {
+                    strip(child, keys);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for child in items {
+                    strip(child, keys);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let sim = Simulation::new(packs_path(), None, 9, true).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    strip(
+        &mut value,
+        &[
+            "last_damage_time",
+            "garrison_timer",
+            "capitulated",
+            "defeated",
+            "tribute_per_min",
+            "war_damage_taken",
+            "combat_heat",
+            "repair_timer",
+            "defeat_notice_cooldown",
+            "building_damage_mult",
+        ],
+    );
+    // Older saves gave every building 250 hit points and had no per-definition value.
+    if let Some(defs) = value["registry"]["buildings"].as_object_mut() {
+        for def in defs.values_mut() {
+            def.as_object_mut().unwrap().remove("max_hp");
+        }
+    }
+    for b in value["buildings"].as_array_mut().unwrap() {
+        b["hp"] = serde_json::json!(125);
+        b["max_hp"] = serde_json::json!(250);
+    }
+
+    let mut loaded = Simulation::load_json(&value.to_string()).unwrap();
+    loaded.rebind_registry(&packs_path()).unwrap();
+    let contor = loaded.buildings.iter().find(|b| b.def_id == "warehouse").unwrap();
+    assert_eq!(contor.max_hp, 2400);
+    assert_eq!(contor.hp, 1200, "state of repair carries over to the new hit points");
+    assert!(loaded.cultures.iter().all(|c| !c.capitulated && !c.defeated));
+    step_secs(&mut loaded, 2.0);
+}
+
+#[test]
+fn test_cobbled_road_paves_over_dirt_and_costs_stone() {
+    let mut sim = Simulation::new(packs_path(), None, 3, true).unwrap();
+    sim.economy.total_population = 40; // past the Cobbled Road's population gate
+    sim.stockpile.insert("stone".into(), 10);
+    let (hx, hy) = sim.map.starter_hub_tile;
+    let island = sim.map.get(hx, hy).island_id;
+
+    // Any free, buildable tile on the home island will do.
+    let (tx, ty) = sim
+        .map
+        .tiles
+        .iter()
+        .find(|t| {
+            t.island_id == island
+                && t.terrain == TerrainKind::Grass
+                && t.building_id.is_none()
+                && !t.has_road
+        })
+        .map(|t| (t.x, t.y))
+        .unwrap();
+    let place = |sim: &mut Simulation, def: &str| {
+        // Commands refresh the population summary, so keep it past the gate for each attempt.
+        sim.economy.total_population = 40;
+        sim.issue_command(SimCommand::PlaceBuilding {
+            def_id: def.into(),
+            tile_x: tx,
+            tile_y: ty,
+        })
+    };
+
+    place(&mut sim, "road").unwrap();
+    assert!(sim.map.get(tx, ty).has_road && !sim.map.get(tx, ty).road_paved);
+    assert!(place(&mut sim, "road").is_err(), "dirt cannot be laid twice");
+
+    let gold = sim.economy.gold;
+    place(&mut sim, "paved_road").unwrap();
+    assert!(sim.map.get(tx, ty).road_paved, "cobbles go over the dirt road");
+    assert_eq!(sim.stockpile["stone"], 9);
+    assert!((gold - sim.economy.gold - 3.0).abs() < 0.01);
+    assert!(place(&mut sim, "paved_road").is_err(), "already paved");
+    assert!(place(&mut sim, "road").is_err());
+
+    sim.issue_command(SimCommand::DemolishBuilding { tile_x: tx, tile_y: ty }).unwrap();
+    assert!(!sim.map.get(tx, ty).has_road && !sim.map.get(tx, ty).road_paved);
+}

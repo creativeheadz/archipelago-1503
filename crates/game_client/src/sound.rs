@@ -187,6 +187,11 @@ struct AudioSharedState {
     // Display telemetry
     now_playing: Mutex<String>,
     radio_status: Mutex<String>,
+    // Combat layer: a looping battle track that takes over from the music while the player fights
+    combat_active: AtomicBool,
+    combat_pcm: Mutex<Option<Arc<Vec<i16>>>>,
+    stinger_victory: Mutex<Option<Arc<Vec<i16>>>>,
+    stinger_defeat: Mutex<Option<Arc<Vec<i16>>>>,
 }
 
 #[derive(Resource)]
@@ -348,8 +353,33 @@ impl SoundSystem {
             radio_gen: AtomicU64::new(0),
             now_playing: Mutex::new("Starting audio...".to_string()),
             radio_status: Mutex::new("Idle".to_string()),
+            combat_active: AtomicBool::new(false),
+            combat_pcm: Mutex::new(None),
+            stinger_victory: Mutex::new(None),
+            stinger_defeat: Mutex::new(None),
         });
         let stop_flag = Arc::new(AtomicBool::new(false));
+
+        // Decode the combat cues off the main thread; they are only needed once a fight starts.
+        {
+            let shared = Arc::clone(&shared);
+            let dir = sounds_dir.clone();
+            std::thread::spawn(move || {
+                for (file, slot) in [
+                    ("music_battle.ogg", &shared.combat_pcm),
+                    ("music_victory_theme.ogg", &shared.stinger_victory),
+                    ("music_defeat_theme.ogg", &shared.stinger_defeat),
+                ] {
+                    if let Ok(pcm) = decode_ogg_stereo_44100(&dir.join(file)) {
+                        if pcm.len() >= 2 {
+                            if let Ok(mut guard) = slot.lock() {
+                                *guard = Some(Arc::new(pcm));
+                            }
+                        }
+                    }
+                }
+            });
+        }
 
         spawn_audio_engine_thread(sounds_dir, Arc::clone(&shared), Arc::clone(&stop_flag));
 
@@ -435,6 +465,37 @@ impl SoundSystem {
                     gain,
                 });
             }
+        }
+    }
+
+    /// Tells the mixer whether the player is in a fight; battle music then replaces the playlist.
+    pub fn set_combat(&self, active: bool) {
+        self.shared.combat_active.store(active, Ordering::Relaxed);
+    }
+
+    /// Plays the victory or defeat cue once, at music volume.
+    pub fn play_stinger(&self, victory: bool) {
+        if self.settings.master_muted || !self.settings.music_enabled {
+            return;
+        }
+        let gain = (0.48 * self.settings.music_volume * self.settings.master_volume).clamp(0.0, 1.0);
+        if gain <= 0.002 {
+            return;
+        }
+        let slot = if victory {
+            &self.shared.stinger_victory
+        } else {
+            &self.shared.stinger_defeat
+        };
+        let Some(samples) = slot.lock().ok().and_then(|g| g.clone()) else {
+            return;
+        };
+        if let Ok(mut q) = self.shared.sfx_queue.lock() {
+            q.push_back(ActiveSfx {
+                samples,
+                cursor: 0,
+                gain,
+            });
         }
     }
 
@@ -906,6 +967,9 @@ fn run_linux_pcm_stream_loop(
     let mut ocean_cursor: usize = 0;
     let mut ocean_fade: f32 = 0.0;
     let mut music_fade: f32 = 0.0;
+    let mut combat_pcm: Option<Arc<Vec<i16>>> = None;
+    let mut combat_cursor: usize = 0;
+    let mut combat_fade: f32 = 0.0;
     let mut active_sfx: Vec<ActiveSfx> = Vec::new();
     let mut byte_buf = vec![0u8; CHUNK_FRAMES * 4];
 
@@ -1039,9 +1103,23 @@ fn run_linux_pcm_stream_loop(
 
         let mut finished_track = false;
 
+        if combat_pcm.is_none() {
+            combat_pcm = shared.combat_pcm.lock().ok().and_then(|g| g.clone());
+        }
+        let combat_target = if shared.combat_active.load(Ordering::Relaxed)
+            && combat_pcm.as_ref().is_some_and(|p| p.len() >= 2)
+        {
+            1.0
+        } else {
+            0.0
+        };
+
         for frame in 0..CHUNK_FRAMES {
             ocean_fade += (target_ocean - ocean_fade) * 0.0012;
             music_fade += (target_music - music_fade) * 0.0015;
+            // About a second to cross between the playlist and the battle theme
+            combat_fade += (combat_target - combat_fade) * 0.00002;
+            let duck = 1.0 - combat_fade;
 
             let mut l: f32 = 0.0;
             let mut r: f32 = 0.0;
@@ -1063,13 +1141,13 @@ fn run_linux_pcm_stream_loop(
                         if ring.len() >= 2 {
                             let sl = ring.pop_front().unwrap_or(0) as f32;
                             let sr = ring.pop_front().unwrap_or(0) as f32;
-                            l += sl * music_fade;
-                            r += sr * music_fade;
+                            l += sl * music_fade * duck;
+                            r += sr * music_fade * duck;
                         }
                     }
                 } else if cur_track_pcm.len() >= 2 && cur_track_cursor + 1 < cur_track_pcm.len() {
                     let fade_samples = (SAMPLE_RATE as usize * 2) * 2; // 2s soft fade-in/out
-                    let mut env = music_fade;
+                    let mut env = music_fade * duck;
                     if cur_track_cursor < fade_samples {
                         env *= cur_track_cursor as f32 / fade_samples as f32;
                     } else if cur_track_cursor + fade_samples > cur_track_pcm.len() {
@@ -1083,6 +1161,21 @@ fn run_linux_pcm_stream_loop(
                         finished_track = true;
                     }
                 }
+            }
+
+            // 2b. Battle theme while the player is fighting (loops; restarts for each new fight)
+            if combat_fade > 0.0005 {
+                if let Some(pcm) = &combat_pcm {
+                    let g = music_fade * combat_fade;
+                    l += pcm[combat_cursor] as f32 * g;
+                    r += pcm[combat_cursor + 1] as f32 * g;
+                    combat_cursor += 2;
+                    if combat_cursor + 1 >= pcm.len() {
+                        combat_cursor = 0;
+                    }
+                }
+            } else if combat_target == 0.0 {
+                combat_cursor = 0;
             }
 
             // 3. Categorised SFX (already weighted by category toggle & volume on enqueue)
