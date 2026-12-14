@@ -1,0 +1,474 @@
+# Archipelago — Improvement Catalog and Release Plan
+
+Written 2026-12-14 against v0.2.8; updated with v0.2.9. Companion to [DESIGN_BIBLE.md](DESIGN_BIBLE.md).
+
+This file is the backlog we work down. Tick a task when it ships, add the version next to the
+release heading, and add new findings to the catalog at the bottom rather than to chat.
+
+## Release rules
+
+1. **Every release is immediately testable.** It ships something new you can see or do within
+   two minutes of launching, as an AppImage in `~/Applications/` and a GitHub release.
+2. **Every release has a "Test it" block.** The same steps go into the GitHub release notes and,
+   from R01, into the in-game *What's New* panel.
+3. **Invisible work rides along.** Refactors, performance and framework changes only ship
+   attached to a visible change in the same release.
+4. **Old saves keep loading.** New save fields get defaults; a v0.2.8 fixture save is loaded in
+   the test suite from R01.
+5. **The standing checklist in `AGENTS.md` applies**: version bump, README and screenshots,
+   `./scripts/check-readme-sync.sh`, commit, tag, push, local AppImage.
+6. **From R02, the contact sheet is reviewed** against the on-model checklist in the Design
+   Bible before tagging.
+
+Sizes: **S** part of a session, **M** about one session, **L** two or more. An L release may
+ship as two halves, each still testable on its own.
+
+## Sequence at a glance
+
+| # | Release | Track | Size | Needs | What you get to test |
+| :-- | :--- | :--- | :-- | :--- | :--- |
+| R00 | A Name of Its Own (v0.2.9, shipped) | Identity | S | — | The game is Archipelago; own tier and pack names; three new radio tracks |
+| R01 | War Means War | Conflict | L | — | Soldiers destroy enemy buildings; enemies fight back; battle, victory and defeat music |
+| R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
+| R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
+| R04 | Timber and Tile | Look | L | R02 | New surfaces; rebuilt houses for four tiers; yards instead of slabs |
+| R05 | Kit of Parts | Look, framework | L | R04 | Every workshop rebuilt on-model; icons that match the models |
+| R06 | Work Yards and Harbour | Look | M | R05 | Civic, harbour, military and later-era buildings; restyled ships |
+| R07 | Living Islands | World | L | — | Varied islands, real mountains, blended terrain, seeds |
+| R08 | Every Island a Ledger | Economy | L | — | Goods live on islands and must be shipped |
+| R09 | Trade Routes | Economy | M | R08 | Cogs sail routes by themselves; trade happens at harbours |
+| R10 | Shore and Sea | Look | M | R02 | Foam, waves, wakes, depth colour |
+| R11 | The Ledger | Interface | L | R05 | Icon costs, trends, one inspector, statistics |
+| R12 | Fertile Ground | World, content | L | R07, R08 | Climates, fertilities, bread and leather chains |
+| R13 | Roads and Squares | Look, economy | M | R04 | Connected roads, cobble upgrade, bridges |
+| R14 | Raising the Frame | Feel | M | R05 | Buildings are built in stages by builders |
+| R15 | Honest Coin | Economy | M | R08 | Debt, happiness, taxes, things to spend gold on |
+| R16 | Dusk | Immersion | M | R02, R04 | Day cycle, lit windows, lanterns, soft smoke |
+| R17 | Guild Age Complete | Content | M | R05 | More civic buildings, ornaments, a real tech tree |
+| R18 | The Charter | Goals | M | — | Title screen, milestones, chronicle, ways to win |
+| R19 | Fire and Fever | Stakes | M | R15 | Fires, illness, storms, events with choices |
+| R20 | Age of Manufactories | Era | L | R05, R12 | A new tier between Guildfolk and the later ages |
+| R21 | Small Lives | Immersion | M | R02 | Better figures, animals, market life |
+| R22 | Corsairs and Crowns | Conflict | L | R01, R09 | Pirates by sea, warships, rivals with real towns |
+| R23 | Age of Steam | Era | L | R20 | Coal, steam, gas lamps, airships |
+| R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
+| R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
+
+Versions: R00 was v0.2.9, R01 is v0.2.10, then one patch version per release. Minor bumps mark milestones:
+v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
+v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
+changed freely as long as the "Needs" column is respected.
+
+---
+
+## R00 — A Name of Its Own (v0.2.9, shipped 2026-12-14)
+
+**Why.** The game is called Archipelago and should not borrow any other game's names.
+
+- [x] **ID-01** The game is "Archipelago" in the window title, menus, desktop entry, README,
+  release titles and documentation. No other game is named anywhere in the product, the packs,
+  the code or the docs.
+- [x] **ID-01b** Tier display names are Founders, Homesteaders, Townsfolk, Guildfolk and Digital
+  Citizens; the dwelling is the House. Tier ids are unchanged.
+- [x] **ID-01c** Packs renamed to `01_dawn` (`dawn`, "Dawn of the Archipelago") and
+  `02_forge_and_academy` (`forge_academy`). Legacy pack ids in old saves are mapped
+  (`registry.rs`, `canonical_pack_id`), and the base pack is found by load order, not by id.
+- [x] **QA-05** Loading a save rebinds it to the installed packs (`Simulation::rebind_registry`),
+  so older saves show current names, descriptions and balance. Covered by a test.
+- [x] **BUG-03** Content synced by an older build no longer overrides the packs and assets
+  bundled with a newer build (`updater.rs`, `sync_is_current`).
+- [x] **AUD-01a** Rejoicing, Rising Moon and Lament for a Warrior's Soul join the radio playlist
+  (ten tracks). Battle, Victory and Defeat are bundled and wait for R01.
+
+**Test it.** Launch the new AppImage: the window is titled "Archipelago". Load a save from
+v0.2.8 and hover the population figure: the tiers read Founders, Homesteaders, Townsfolk,
+Guildfolk. Open Packs: "Dawn of the Archipelago" is the locked base pack. Open Audio and skip
+through the radio: ten tracks, three of them new.
+
+## R01 — War Means War
+
+**Why.** In a v0.2.8 Continental save examined on 2026-12-14, the player is at war with a rival
+culture and has a Contor, an Archery Range, three Watchtowers and fourteen soldiers on that
+culture's island. All eleven of its buildings are at 250 of 250 health. The causes:
+
+- There is no order to attack a building. `CommandUnitsAttack` takes a unit id only
+  (`sim.rs:72`), and right-click only recognises enemy units (`input.rs:196`).
+- Nothing ever reduces a building's health. The only damage sites are unit hits
+  (`sim.rs:1770`, `sim.rs:3460`).
+- A culture owns exactly one unit, a trade ship. In that save it had already been sunk, so
+  nothing attackable was left.
+- Watchtowers only treat Corsair Raiders as hostile (`sim.rs:1693`), and culture-owned buildings
+  are skipped by the behaviour pass (`sim.rs:1700`), so neither side's towers fire.
+- War has no other effect beyond blocking trade and lowering attitude by 40 (`sim.rs:1337`).
+
+**Tasks**
+
+- [ ] **MIL-01** Attack-building order: `SimCommand::CommandUnitsAttackBuilding`,
+  `UnitOrder::AttackBuilding`, right-click on a hostile building with a red hover outline, units
+  path to an adjacent tile. Damage against buildings per profession from TOML
+  (`building_damage_mult`; melee 1.0, crossbow 0.35 by default).
+- [ ] **MIL-02** Damage and destruction: health bar when damaged, smoke below 60%, fire below
+  30%, removal at zero with tiles freed and rubble for a minute (our own mesh), gold looted from
+  the culture's treasury.
+- [ ] **MIL-03** Hostility by faction: towers on both sides shoot units of anyone they are at
+  war with; culture-owned buildings run their behaviours.
+- [ ] **MIL-04** Garrison: a culture at war musters militia and crossbowmen from its Contor,
+  scaled by its population and treasury with a cap, defends its town and counter-attacks your
+  buildings on its island. In peace it rebuilds.
+- [ ] **MIL-05** Outcome: destroying the Contor ends the war with a choice of tribute per minute
+  or annexing the island. Unprovoked attacks lower every other culture's attitude. Peace
+  reparations scale with the damage done.
+- [ ] **MIL-06** Diplomacy panel tells the truth: what war does, enemy buildings left, garrison
+  size. Minimap marks hostile units and buildings.
+- [ ] **MIL-07** Raiders use the same order to damage buildings in Skirmish mode, and the two
+  camp raiders no longer spawn in Peaceful mode (`sim.rs:372`).
+- [ ] **BUG-01** Behaviour cooldown is read from and written to the wrong building: `b_views`
+  is filtered but indexed into the unfiltered list (`sim.rs:1696`, `sim.rs:1743`).
+- [ ] **AUD-01b** Wire the three combat cues already in `assets/sounds/`: Battle plays while
+  your units are fighting; Victory and Defeat play on capitulation and on losing your last
+  Contor.
+- [ ] **BUG-02** Content sync is ignored inside the AppImage: `AppRun` exports
+  `ARCHIPELAGO_PACKS_DIR`, which `resolve_packs_dir` checks before the synced folder
+  (`main.rs:38`, `scripts/build-appimage.sh`).
+- [ ] **QA-01** *What's New* panel on the first launch of a new version, showing the release's
+  "Test it" steps.
+- [ ] **QA-02** A real v0.2.8 fixture save under `crates/sim_core/tests/fixtures/` with a load
+  and rebind test (R00 tests this with a synthesised legacy save).
+- [ ] Simulation tests for the attack order, destruction, garrison and capitulation.
+
+**Test it.** Load a save in which you are at war and have soldiers on the rival's island.
+Box-select them and right-click the rival's Marketplace. Expect a health bar that drops, smoke,
+then collapse; their militia come out and their Watchtower shoots; battle music starts. Destroy
+their Contor and choose tribute or annexation.
+
+## R02 — Golden Hour
+
+**Why.** The biggest look gain for the least work, with no new assets: light, camera,
+proportion and colour constants (Design Bible sections 4 to 7).
+
+- [ ] **ART-01** Lighting to the afternoon key: sky with horizon, environment light, ambient
+  occlusion, tuned shadow cascades, lower ambient, bloom on emissive only, colour grading, fog
+  as aerial perspective (`main.rs:153`, `main.rs:200`, `main.rs:228`).
+- [ ] **ART-02** Graphics quality in the Game Menu (Low, Standard, High), saved with the UI
+  settings. Low is today's pipeline, for weaker machines among the testers.
+- [ ] **ART-03** Narrow field of view with a toggle back to the current view (decision D3) and
+  a closer default framing.
+- [ ] **ART-04** Figures to 0.42 tile and six heads tall (`entity_render.rs:153`); selection
+  rings and click radius adjusted so they stay easy to pick.
+- [ ] **ART-05** `palette.rs` holding the Bible palette; terrain colours
+  (`world_render.rs:854`), water and house tiers moved onto it. Tier colours read from
+  `tiers.toml`, whose `roof_color` and `wall_color` are ignored today (`building_art.rs:441`).
+- [ ] **ART-06** Workshop walls stop using the pack `color`; it becomes the accent on awnings,
+  banners and signs (`building_art.rs:455`).
+- [ ] **QA-03** Contact-sheet mode in `showcase.rs`: fixed cameras and light keys plus a
+  line-up of every building, written to `assets/screenshots/contact/`.
+
+**Test it.** Load any save. People now fit through doors, shadows ground the buildings, and
+the horizon has a sky. Switch Graphics between Low and High in the menu to compare.
+
+## R03 — Own Greens
+
+**Why.** Trees are the most-repeated object on screen and the last downloaded visuals.
+
+- [ ] **ART-07** `nature_art.rs`: broadleaf, birch and pine with four or five shapes each,
+  bushes, reeds, rocks and water lilies, all generated, with top-light vertex gradients.
+- [ ] **ART-08** Wind sway for foliage, driven by the simulated wind.
+- [ ] **ART-09** Felled tiles show stumps; regrowth shows saplings (`tree_regrow_timer`).
+- [ ] **ART-10** Our own cart, ruin and rubble meshes. Delete `assets/kaykit/`. README licence
+  section states that all visual assets are original.
+- [ ] **PERF-01** Nature uses shared meshes and materials per variant instead of one glTF scene
+  per tile (`world_render.rs:491`).
+
+**Test it.** Start a new Standard map. Forests look like one family with the terrain and sway
+in the wind. Place a Woodcutter and watch stumps appear, then saplings.
+
+## R04 — Timber and Tile
+
+- [ ] **ART-11** Surface library v2 in `textures.rs` at 512 px, painted rather than noisy:
+  plaster, boards, logs, fieldstone, ashlar, brick, thatch, clay tile, slate, shingle, cobble,
+  dirt, canvas. Templates in `assets/templates/` re-exported.
+- [ ] **ART-12** Part meshes with world-scaled UVs replace the scaled unit cube
+  (`building_art.rs:228`); roofs gain overhang and bargeboards.
+- [ ] **ART-13** Timber frames as geometry: posts, rails, braces, plaster infill.
+- [ ] **ART-14** No plinth slab (`building_art.rs:494`). Each building gets a yard that blends
+  into the ground, and its door faces the nearest road instead of `id % 4`
+  (`building_art.rs:468`).
+- [ ] **ART-15** Houses rebuilt for Founders, Homesteaders, Townsfolk and Guildfolk, three variants
+  each, growing in storeys as the Bible's housing ladder describes.
+- [ ] **ART-16** Weathering by vertex colour: darker base, soot under chimneys, moss on north
+  roofs.
+
+**Test it.** Load a developed save and visit the home town: four house tiers side by side,
+brick and tile the same size on every part, no grey slabs.
+
+## R05 — Kit of Parts
+
+**Why.** Today each building's look is a hand-written Rust function chosen by id
+(`building_art.rs:504`), its icon is hand-painted by id (`ui_art.rs:356`), and a pack building
+falls back to a box with a gable (`building_art.rs:1420`). Every later content release needs
+buildings to be cheap to add.
+
+- [ ] **FW-01** `visual` block in `buildings.toml`: body, storeys, wall and roof material,
+  signature element, yard props, sign accent. Loader and validation in `registry.rs`.
+- [ ] **FW-02** `building_kit.rs` assembles and bakes one mesh per building. Archetype defaults
+  give any pack building an on-model look without a `visual` block.
+- [ ] **FW-03** Build-card icons are rendered thumbnails of the kit model; the hard-coded icon
+  list goes (`ui_art.rs:106`).
+- [ ] **ART-17** Gathering, food and processing buildings ported to the Bible's function
+  silhouettes.
+- [ ] **FW-04** `docs/MODDING_VISUALS.md` and a README section.
+
+**Test it.** Every workshop has its signature element and a hanging sign in its accent colour;
+build cards show the same building you then place.
+
+## R06 — Work Yards and Harbour (v0.3.0)
+
+- [ ] **ART-18** Civic, market, harbour and military buildings on the kit; stalls show goods.
+- [ ] **ART-19** Ships restyled: curved tarred hulls, sails that fill with the wind, pennants.
+- [ ] **ART-20** Digital-era buildings restyled as retrofits of the same town.
+- [ ] **ART-21** README screenshots replaced from the contact sheet. Milestone: every visual is
+  original and on-model.
+
+**Test it.** Sail a Cog past your harbour at the afternoon key; nothing on screen predates the
+Design Bible.
+
+## R07 — Living Islands
+
+**Why.** Elevation is a radial falloff, so every island is a dome with mountains at its exact
+centre (`world.rs:320`, `world.rs:345`), drawn as one oversized cone per tile
+(`world_render.rs:614`). All biomes share one tinted texture (`world_render.rs:175`).
+
+- [ ] **WLD-01** Elevation from layered noise and island archetypes (crescent bay, twin hills,
+  ridge spine, atoll, cliff coast). Generator version stored in the save; existing saves keep
+  their terrain.
+- [ ] **WLD-02** Mountains become part of the terrain mesh; cone props removed; rock by slope,
+  snow by height.
+- [ ] **WLD-03** Terrain blend shader: grass, dry grass, forest floor, dirt, sand and rock.
+- [ ] **WLD-04** Deposits drawn as geology: quarry face, ore streaks, salt flats.
+- [ ] **WLD-05** Real fog of war: unexplored sea is chart parchment, not dimmed terrain.
+- [ ] **PERF-02** Terrain in 32 × 32 chunks, so revealing fog or laying a road no longer
+  rebuilds the whole map mesh (`world_render.rs:390`).
+- [ ] **GOAL-01** New-game dialog with a seed field and a random seed, map size and number of
+  rival cultures. Today the first map is always seed 1503 (`main.rs:121`) and later ones follow
+  a fixed chain (`hud.rs:1540`).
+
+**Test it.** Generate three maps from three seeds and compare island shapes. Load an older
+save: same coastlines, but the mountains are now landscape.
+
+## R08 — Every Island a Ledger
+
+**Why.** Goods sit in one global store (`sim.rs:168`), so the second island you settled shares
+stock with the first instantly and ships carry nothing but fish (`sim.rs:3314`).
+
+- [ ] **ECO-01** Stock per island, with migration that puts an old save's goods on the home
+  island.
+- [ ] **ECO-02** Storage capacity from Contors plus a new Storehouse; overflow stops production.
+- [ ] **ECO-03** Cogs load and unload at a Contor by hand.
+- [ ] **ECO-04** Costs, upkeep and household consumption draw from the island they are on.
+- [ ] **UI-01** Top bar shows the island under the camera; island list with a one-line summary.
+
+**Test it.** In a save with a second settled island, salt made there stays there until a Cog
+carries it home.
+
+## R09 — Trade Routes (v0.4.0)
+
+- [ ] **ECO-05** Route editor: stops, load and unload per good, ships assigned; routes run
+  until changed.
+- [ ] **ECO-06** Trade with cultures happens by ship at their Contor, with finite stock and
+  prices that move with supply.
+- [ ] **ECO-07** A visiting merchant ship replaces the instant buy and sell market
+  (`sim.rs:1427`).
+
+**Test it.** Set a two-stop route for a Cog and watch it supply your home town unattended.
+
+## R10 — Shore and Sea
+
+- [ ] **ART-22** Water shader: depth colour, a foam line from the land-distance field
+  (`world_render.rs:828`), wind-driven waves, glints on the sun path.
+- [ ] **ART-23** Wakes, bow spray, fish rings, wider beaches, timber jetties.
+
+**Test it.** Follow a ship along a coast at dusk.
+
+## R11 — The Ledger
+
+- [ ] **UI-02** Goods icons as one emblem family at 128 px, driven by the packs.
+- [ ] **UI-03** Costs and recipes with icons and numbers; "4 TOO · 12 WOO" goes
+  (`hud.rs:1272`).
+- [ ] **UI-04** Top bar driven by the packs, with trend arrows; today it is a fixed list of
+  twelve that omits meat and iron (`hud.rs:265`).
+- [ ] **UI-05** Build menu: grouped by tier, chain hints, hotkeys, clear locked reasons.
+- [ ] **UI-06** One docked inspector; household needs as bars; workshop efficiency.
+- [ ] **UI-07** Fonts (decision D4), state colours from the Bible, a voice pass over all text.
+- [ ] **UI-08** Statistics: production against consumption per good, population and treasury
+  over time.
+- [ ] **FW-05** `draw_hud` (about 2,000 lines, `hud.rs:25`) split into one module per panel.
+
+**Test it.** Hover any build card: costs are icons. Click a good in the top bar to see what
+makes and uses it and whether you are gaining or losing.
+
+## R12 — Fertile Ground
+
+- [ ] **WLD-06** Climates (north, temperate, south) with their own trees, ground tones and
+  light tint; each island has fertilities shown on the chart.
+- [ ] **ECO-08** Grain field, windmill and bakery for bread; cattle and tannery for leather.
+- [ ] **ECO-09** Fertility goods that only some islands grow: vines, herbs, honey and wax,
+  spices. New stalls and needs for the middle tiers.
+
+**Test it.** Find an island that grows vines, settle it, and ship wine home.
+
+## R13 — Roads and Squares
+
+- [ ] **ART-24** Roads as connected pieces chosen by their neighbours; a real dirt look for the
+  Dirt Road. Today every road tile is a separate cobble slab with gaps (`world_render.rs:479`).
+- [ ] **ECO-10** Cobbled Road upgrade (stone, faster carts), drag to upgrade, town squares.
+- [ ] **WLD-07** Timber bridges across one- and two-tile gaps.
+- [ ] **ART-25** Ground wears to dirt around busy buildings.
+
+## R14 — Raising the Frame
+
+- [ ] **ART-26** Construction in stages (stake-out, frame, roof, finished) with our own
+  scaffolding; builders carry materials from the Contor.
+- [ ] **ART-27** Demolition rubble; scaffolding during house upgrades.
+- [ ] **ECO-11** Construction takes time and uses goods as it goes.
+
+**Test it.** Place a Chapel and watch it rise.
+
+## R15 — Honest Coin
+
+**Why.** The Continental save examined for R01 holds 613,000 gold with 330 people and nothing
+to spend it on. A
+negative treasury has no consequence and houses never decline.
+
+- [ ] **ECO-12** Debt leads to loans, then unrest. Tax level per tier.
+- [ ] **ECO-13** Graded happiness from how well needs are met (today a need is simply on or
+  off, `sim.rs:2535`); it drives tax income, decline and abandonment.
+- [ ] **ECO-14** Gold sinks: rising upkeep for large towns, festivals, the monument of R17.
+- [ ] **ECO-15** Upgrades gate on the island's population; today the whole realm counts
+  (`sim.rs:2609`).
+
+## R16 — Dusk
+
+- [ ] **ART-28** Day cycle through the four light keys, lit windows, lanterns, and a "hold
+  afternoon" option (decision D5).
+- [ ] **ART-29** Soft billboard particles for smoke, dust and fire with a per-view budget; the
+  shaded spheres and their cap of 160 go (`entity_render.rs:914`).
+- [ ] **ART-30** Flags, washing lines, mill sails and signs move with the wind.
+- [ ] **AUD-02** Ambience layered by place and time; quiet pieces at night.
+
+**Test it.** Speed the clock to dusk over your Guildfolk quarter.
+
+## R17 — Guild Age Complete
+
+- [ ] **ERA-01** Civic depth: school, bathhouse, guildhall, and a church that grows into a
+  cathedral in stages as the monument.
+- [ ] **ERA-02** Ornaments: trees, hedges, fountains, statues, with an attractiveness effect.
+- [ ] **ERA-03** Tech tree: effects by tag instead of one building id (`registry.rs:325`),
+  techs that unlock buildings and units, a tree view. Today there are seven techs.
+- [ ] **FW-06** Building behaviours by tag; the forge aura hard-codes ids (`plugin.rs:94`).
+
+## R18 — The Charter
+
+- [ ] **GOAL-02** Title screen: continue, new game, load.
+- [ ] **GOAL-03** Milestone chain with rewards, replacing the static help text in the corner.
+- [ ] **GOAL-04** Chronicle: a calendar year that advances with the ages, and a log of events.
+- [ ] **GOAL-05** Ways to win: population and tier, monument, wealth, conquest; plus sandbox.
+- [ ] **PERF-03** Compact, compressed saves. A Continental save is 25 MB of JSON, written
+  every 90 seconds by autosave (`autosave.rs:11`).
+
+## R19 — Fire and Fever (v0.5.0)
+
+- [ ] **ECO-16** Fire that spreads between timber houses; fire watch and wells.
+- [ ] **ECO-17** Illness; physician and bathhouse coverage.
+- [ ] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
+  Today all five random events are windfalls (`sim.rs:4881`).
+
+## R20 — Age of Manufactories
+
+**Why.** Guildfolk currently advance straight to Digital Citizens. This is the first of the
+missing ages (decision D6).
+
+- [ ] **ERA-04** A fifth tier with three house variants and needs for glassware, books, clocks
+  and a southern luxury.
+- [ ] **ERA-05** Glassworks, paper mill, printing house, clockmaker, plantation and roastery,
+  lighthouse, observatory, university.
+- [ ] **ERA-06** A larger merchant ship.
+
+## R21 — Small Lives
+
+- [ ] **ART-31** Figures v2: trade shown by clothing and tools, carried goods, sitting and
+  talking idles; shared materials (one material per figure today, `entity_render.rs:165`).
+- [ ] **ART-32** Animals: flocks, gulls, a market dog, deer, fish.
+- [ ] **ART-33** Market life: shoppers gather at stalls, benches fill at the tavern.
+
+## R22 — Corsairs and Crowns
+
+**Why.** In the same Continental save each rival culture counts about 3,000 people living in eight
+houses, because growth is a timer (`sim.rs:5194`). Raiders are always two men on island 1
+(`sim.rs:3725`).
+
+- [ ] **MIL-08** Corsairs arrive by ship from their stronghold, scale with your wealth, and
+  plunder Contors and trade routes.
+- [ ] **MIL-09** Warships, coastal batteries, naval combat, escorts.
+- [ ] **MIL-10** Rival cultures run a light economy: buildings match population, they settle
+  free islands, trade by ship and react to what you do.
+- [ ] **MIL-11** Territory: a culture owns its island; settling there needs a treaty or a war.
+- [ ] **MIL-12** Walls, gates and siege engines.
+
+## R23 — Age of Steam
+
+- [ ] **ERA-07** A sixth tier: coal, coke, engine works, textile mill, gasworks with gas lamps,
+  preserved food, steamship.
+- [ ] **ERA-08** Airships move here from the Digital Age.
+- [ ] **ERA-09** Tram or light rail between districts (optional).
+
+## R24 — Electric and Digital
+
+- [ ] **ERA-10** Power as a network service from wind, water and sun. Today the Solar Power
+  Station is a workshop turning steel and charcoal into composites.
+- [ ] **ERA-11** Radio station (tied to the in-game radio), laboratories, drones; recipes made
+  consistent; needs and thresholds rebalanced across all ages.
+
+## R25 — Landfall 1.0
+
+- [ ] **GOAL-06** Tutorial island that teaches the first hour.
+- [ ] **UI-09** Settings: key rebinding, colour-blind-safe state colours, text size.
+- [ ] **PERF-04** Performance pass on Continental maps; frame budget on Low graphics.
+- [ ] **QA-04** Windows and macOS builds tested; modding guide complete.
+- [ ] **ID-02** Localisation groundwork (German first).
+- [ ] **ID-03** Technical slug migration, if decided (D9): repository, AppImage file name and
+  data folder from `archipelago-1503` to `archipelago`, shipping the download under both names
+  for one release and moving saves on first launch.
+
+---
+
+## Catalog index
+
+| Area | Ids | Releases |
+| :--- | :--- | :--- |
+| Conflict and rivals | MIL-01 to MIL-12 | R01, R22 |
+| Art and immersion | ART-01 to ART-33 | R02–R06, R10, R13, R14, R16, R21 |
+| World | WLD-01 to WLD-07 | R07, R12, R13 |
+| Economy | ECO-01 to ECO-18 | R08, R09, R12–R15, R19 |
+| Eras and content | ERA-01 to ERA-11 | R17, R20, R23, R24 |
+| Interface | UI-01 to UI-09 | R08, R11, R25 |
+| Goals | GOAL-01 to GOAL-06 | R07, R18, R25 |
+| Audio | AUD-01a, AUD-01b, AUD-02 | R00, R01, R16 |
+| Framework | FW-01 to FW-06 | R05, R11, R17 |
+| Performance | PERF-01 to PERF-04 | R03, R07, R18, R25 |
+| Identity | ID-01 to ID-03 | R00, R25 |
+| Quality | QA-01 to QA-05, BUG-01 to BUG-03 | R00, R01, R02, R25 |
+
+## Unscheduled ideas
+
+Seasons and snow on northern islands, weather beyond storms, a photo mode, a scenario editor,
+co-operative multiplayer, controller support, expeditions to an off-map region.
+
+## Decisions waiting on Andrei
+
+D2 to D6 in section 20 of the Design Bible (D1 is decided), plus:
+
+- **D7** Whether R01 should let you annex a defeated culture's island outright or only take
+  tribute.
+- **D8** Whether to keep this order or pull the era releases (R20, R23, R24) forward.
+- **D9** Whether to also rename the repository, the AppImage file and the data folder
+  (ID-03), or leave the technical slug as it is.

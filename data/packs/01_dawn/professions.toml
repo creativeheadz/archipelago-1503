@@ -166,7 +166,7 @@ work_duration = 4.5
 color = [0.92, 0.94, 0.96]
 description = "Evaporates brine over wood fires to crystallize fine salt."
 
-# --- Controllable AoE2-style Units ---
+# --- Controllable Units ---
 [[professions]]
 id = "villager"
 name = "Villager"
@@ -181,7 +181,7 @@ attack_cooldown = 1.5
 train_time = 6.0
 train_cost = { gold = 30, fish = 3 }
 color = [0.24, 0.56, 0.88]
-description = "Directable AoE2-style worker: command to chop trees, quarry stone, or defend."
+description = "Directable worker: command to chop trees, quarry stone, or defend."
 
 [[professions]]
 id = "scout"

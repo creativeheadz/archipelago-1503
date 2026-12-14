@@ -260,7 +260,7 @@ pub fn build_procedural_textures(
         }
     }
 
-    // 3. Fachwerk (half-timbered Anno plaster + oak beams!)
+    // 3. Fachwerk (half-timbered plaster + oak beams)
     let mut fach_rgb = Vec::with_capacity(s * s * 4);
     let mut fach_h = vec![0.0_f32; s * s];
     for y in 0..s {

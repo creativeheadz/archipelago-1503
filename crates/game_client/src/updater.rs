@@ -17,6 +17,11 @@ pub const BUILD_GIT_SHORT: &str = env!("ARCHIPELAGO_GIT_SHORT");
 pub struct UpdateStateFile {
     pub synced_commit_sha: Option<String>,
     pub synced_commit_short: Option<String>,
+    /// Git sha of the build that downloaded the synced content. Synced content is only trusted
+    /// while that same build is running: a newly installed build always bundles content at least
+    /// as new as anything an older build downloaded, so its own packs and assets must win.
+    #[serde(default)]
+    pub synced_by_build_sha: Option<String>,
     #[serde(default = "default_true")]
     pub check_on_startup: bool,
 }
@@ -30,8 +35,20 @@ impl Default for UpdateStateFile {
         Self {
             synced_commit_sha: None,
             synced_commit_short: None,
+            synced_by_build_sha: None,
             check_on_startup: true,
         }
+    }
+}
+
+impl UpdateStateFile {
+    /// True when the synced content was downloaded by the build that is running now.
+    pub fn sync_is_current(&self) -> bool {
+        Self::sync_matches_build(self.synced_by_build_sha.as_deref(), BUILD_GIT_SHA)
+    }
+
+    fn sync_matches_build(synced_by: Option<&str>, build_sha: &str) -> bool {
+        synced_by == Some(build_sha)
     }
 }
 
@@ -90,10 +107,11 @@ pub struct UpdaterHandle {
 impl Default for UpdaterHandle {
     fn default() -> Self {
         let state = load_update_state();
+        let current = state.sync_is_current();
         Self {
             inner: Arc::new(Mutex::new(UpdaterSnapshot {
-                synced_commit_sha: state.synced_commit_sha,
-                synced_commit_short: state.synced_commit_short,
+                synced_commit_sha: state.synced_commit_sha.filter(|_| current),
+                synced_commit_short: state.synced_commit_short.filter(|_| current),
                 check_on_startup: state.check_on_startup,
                 ..Default::default()
             })),
@@ -120,6 +138,9 @@ pub fn xdg_app_data_dir() -> PathBuf {
 
 pub fn synced_packs_override_dir() -> Option<PathBuf> {
     let state = load_update_state();
+    if !state.sync_is_current() {
+        return None;
+    }
     let synced_sha = state.synced_commit_sha?;
     if synced_sha == BUILD_GIT_SHA {
         return None;
@@ -133,6 +154,9 @@ pub fn synced_packs_override_dir() -> Option<PathBuf> {
 
 pub fn synced_assets_override_dir() -> Option<PathBuf> {
     let state = load_update_state();
+    if !state.sync_is_current() {
+        return None;
+    }
     let synced_sha = state.synced_commit_sha?;
     if synced_sha == BUILD_GIT_SHA {
         return None;
@@ -307,6 +331,7 @@ impl UpdaterHandle {
                     let mut st = load_update_state();
                     st.synced_commit_sha = Some(sha);
                     st.synced_commit_short = Some(short);
+                    st.synced_by_build_sha = Some(BUILD_GIT_SHA.to_string());
                     save_update_state(&st);
                 }
                 Err(err) => {
@@ -504,6 +529,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_synced_content_only_trusted_for_the_build_that_downloaded_it() {
+        // State written by an older build has no marker, or another build's sha.
+        assert!(!UpdateStateFile::sync_matches_build(None, "abc123"));
+        assert!(!UpdateStateFile::sync_matches_build(Some("old999"), "abc123"));
+        assert!(UpdateStateFile::sync_matches_build(Some("abc123"), "abc123"));
+
+        let legacy: UpdateStateFile =
+            serde_json::from_str(r#"{"synced_commit_sha":"83c0db8","synced_commit_short":"83c0db8"}"#)
+                .unwrap();
+        assert!(legacy.synced_by_build_sha.is_none());
+        assert!(legacy.check_on_startup);
+    }
+
+    #[test]
     fn test_semver_comparison() {
         assert!(is_semver_newer("0.1.0", "v0.1.1"));
         assert!(is_semver_newer("0.1.0", "v0.2.0"));
@@ -516,9 +555,9 @@ mod tests {
     fn test_tar_path_filtering() {
         assert_eq!(
             extract_content_rel_path(Path::new(
-                "creativeheadz-archipelago-1503-1234/data/packs/01_anno1503_pilot/buildings.toml"
+                "creativeheadz-archipelago-1503-1234/data/packs/01_dawn/buildings.toml"
             )),
-            Some(PathBuf::from("data/packs/01_anno1503_pilot/buildings.toml"))
+            Some(PathBuf::from("data/packs/01_dawn/buildings.toml"))
         );
         assert_eq!(
             extract_content_rel_path(Path::new(

@@ -12,13 +12,13 @@ use crate::plugin::{
 };
 use crate::registry::{
     BuildingDef, ContentRegistry, PlacementRule, ProfessionDef, ProfessionRole, RegistryError,
-    TechEffect,
+    TechEffect, canonical_pack_id,
 };
 use crate::units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
 use crate::world::{MapSecret, SecretKind, TerrainKind, WorldMap};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const MAX_TRAIN_QUEUE: usize = 20;
 
@@ -310,7 +310,7 @@ impl Simulation {
             }
         };
 
-        // Start with a lively Pioneer Hamlet so Wuselfaktor is alive from Frame 1!
+        // Start with a lively founding hamlet so the town is busy from the first frame
         try_starter("marketplace", 4, -5);
         try_starter("pioneer_house", 4, -2);
         try_starter("pioneer_house", 7, -2);
@@ -354,7 +354,7 @@ impl Simulation {
             }
         }
 
-        // Starter AoE2-style units: 2 Villagers + 1 Island Scout + 1 Trade Ship
+        // Starter directable units: 2 Villagers + 1 Island Scout + 1 Trade Ship
         let vx = (hx + 2) as f32 + 0.5;
         let vy = hy.saturating_sub(1) as f32 + 0.5;
         self.spawn_unit("villager", UnitFaction::Player, vx, vy);
@@ -1549,13 +1549,13 @@ impl Simulation {
         self.step_production(dt);
         self.step_actors(dt);
 
-        // 3. Step Anno 1503 house market sales, population growth, upgrades & tax/upkeep
+        // 3. Step house market sales, population growth, upgrades & tax/upkeep
         self.step_houses_and_economy(dt);
 
         // 4. Step building unit training queues & research
         self.step_training_and_research(dt, research_bonus);
 
-        // 5. Step AoE2 units, combat, fog reveal & optional raider waves
+        // 5. Step directable units, combat, fog reveal & optional raider waves
         self.step_units_and_combat(dt);
 
         // 5b. Step NPC micro character moods & partial freewill intentions
@@ -2509,7 +2509,7 @@ impl Simulation {
             let res_count = self.buildings[idx].house.as_ref().unwrap().residents;
             total_tax_per_min += tier.base_tax_per_pop_per_min * tax_bonus * res_count;
 
-            // Consumption & Anno 1503 market-stall purchasing
+            // Consumption & market-stall purchasing
             let stalls_in_range = self.buildings[idx]
                 .house
                 .as_ref()
@@ -3794,6 +3794,55 @@ impl Simulation {
         sim.ensure_npc_profiles();
         sim.refresh_connectivity();
         Ok(sim)
+    }
+
+    /// Replaces the content definitions embedded in a loaded save with the ones installed in
+    /// `packs_dir`, keeping the save's own choice of enabled packs.
+    ///
+    /// A save carries a snapshot of the registry it was created with. Rebinding lets an older
+    /// save pick up renamed tiers and packs, new definition fields and balance changes. If the
+    /// installed packs no longer define something the save uses, the embedded snapshot is kept
+    /// and an error is returned.
+    pub fn rebind_registry(&mut self, packs_dir: &Path) -> Result<(), RegistryError> {
+        let mut wanted: Vec<String> = Vec::new();
+        for id in &self.registry.enabled_pack_ids {
+            let canon = canonical_pack_id(id).to_string();
+            if !wanted.contains(&canon) {
+                wanted.push(canon);
+            }
+        }
+        let fresh = ContentRegistry::load_from_dir(packs_dir, Some(&wanted))?;
+
+        let missing = |kind: &str, id: &str| {
+            RegistryError::Validation(format!(
+                "Installed packs no longer define {} '{}' used by this save",
+                kind, id
+            ))
+        };
+        for b in &self.buildings {
+            if !fresh.buildings.contains_key(&b.def_id) {
+                return Err(missing("building", &b.def_id));
+            }
+            if let Some(house) = &b.house {
+                if !fresh.tiers.contains_key(&house.tier_id) {
+                    return Err(missing("tier", &house.tier_id));
+                }
+            }
+        }
+        for u in &self.units {
+            if !fresh.professions.contains_key(&u.profession_id) {
+                return Err(missing("profession", &u.profession_id));
+            }
+        }
+
+        for id in fresh.resources.keys() {
+            self.stockpile.entry(id.clone()).or_insert(0);
+        }
+        self.registry = fresh;
+        self.packs_dir = packs_dir.to_path_buf();
+        self.connectivity_valid = false;
+        self.refresh_economy_summary();
+        Ok(())
     }
 
     fn ensure_npc_profiles(&mut self) {

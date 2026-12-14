@@ -1121,7 +1121,7 @@ pub fn sync_entities_and_fx(
         }
     }
 
-    // 2. Sync Wuselfaktor Actors (Articulated Harvesters/Shoppers + Turning Carts!)
+    // 2. Sync townsfolk actors (articulated harvesters/shoppers + turning carts)
     let live_actor_ids: HashSet<u32> = game.sim.actors.iter().map(|a| a.id).collect();
     let dead_actors: Vec<u32> = vis_map
         .actors
@@ -1297,7 +1297,7 @@ pub fn sync_entities_and_fx(
         }
     }
 
-    // 3. Sync AoE2 Controllable Units & Ships
+    // 3. Sync Controllable Units & Ships
     let live_unit_ids: HashSet<u32> = game.sim.units.iter().map(|u| u.id).collect();
     let dead_units: Vec<u32> = vis_map
         .units

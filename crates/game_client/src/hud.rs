@@ -7,7 +7,7 @@ use crate::entity_render::{EntityVisualMap, building_warning_height};
 use crate::npc_mind::NpcMindManager;
 use crate::sound::{MusicSource, SoundEffect, SoundSystem};
 use crate::state::{CameraRig, GameSim, ToolMode, UI_SCALE_MAX, UI_SCALE_MIN, UiState};
-use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_anno_theme, oak_frame};
+use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_oak_theme, oak_frame};
 use crate::updater::{
     APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir,
 };
@@ -40,7 +40,7 @@ pub fn draw_hud(
     mut app_exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
-    apply_anno_theme(ctx);
+    apply_oak_theme(ctx);
     icons.ensure_loaded(ctx);
 
     let (win_w, win_h) = windows
@@ -82,7 +82,7 @@ pub fn draw_hud(
     }
     let zoom = ctx.zoom_factor().max(0.5);
 
-    // Background world-projected popups + AoE2 drag-select marquee
+    // Background world-projected popups + drag-select marquee
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
         egui::Id::new("world_fx"),
@@ -236,7 +236,7 @@ pub fn draw_hud(
                             }
                         }
                         let pop_tip = if tier_parts.is_empty() {
-                            "Build Citizen Houses to attract Pioneers!".into()
+                            "Build Houses to attract your first Founders.".into()
                         } else {
                             tier_parts.join(" | ")
                         };
@@ -1165,7 +1165,7 @@ pub fn draw_hud(
                         }
                     } else {
                         ui.label(
-                            egui::RichText::new("Archipelago 1503")
+                            egui::RichText::new("Archipelago")
                                 .size(16.5)
                                 .strong()
                                 .color(BRASS_BRIGHT),
@@ -1400,7 +1400,7 @@ pub fn draw_hud(
     if ui_state.show_game_menu {
         refresh_saves_cache(&mut ui_state, &autosave, false);
         let mut open = ui_state.show_game_menu;
-        egui::Window::new("Archipelago 1503 — Game Menu")
+        egui::Window::new("Archipelago — Game Menu")
             .open(&mut open)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .collapsible(false)
@@ -1807,9 +1807,10 @@ pub fn draw_hud(
             .show(ctx, |ui| {
                 ui.label("Drop any new pack folder in data/packs/ with resources.toml, professions.toml, buildings.toml, tiers.toml, techs.toml to extend the game!");
                 ui.separator();
+                let base_pack_id = game.sim.registry.base_pack_id().map(str::to_string);
                 for pack in &game.sim.registry.discovered_packs {
                     let mut checked = ui_state.pending_pack_selection.contains(&pack.id);
-                    let locked = pack.id == "anno1503_pilot";
+                    let locked = base_pack_id.as_deref() == Some(pack.id.as_str());
                     ui.add_enabled_ui(!locked, |ui| {
                         if ui
                             .checkbox(
@@ -1834,8 +1835,10 @@ pub fn draw_hud(
                 {
                     let mut ids: Vec<String> =
                         ui_state.pending_pack_selection.iter().cloned().collect();
-                    if !ids.contains(&"anno1503_pilot".to_string()) {
-                        ids.push("anno1503_pilot".to_string());
+                    if let Some(base) = &base_pack_id {
+                        if !ids.contains(base) {
+                            ids.push(base.clone());
+                        }
                     }
                     match Simulation::new(
                         game.packs_dir.clone(),
@@ -1868,7 +1871,7 @@ pub fn draw_hud(
                 }
                 ui.separator();
                 ui.collapsing(
-                    format!("Active Citizen Tiers ({})", game.sim.registry.tier_order.len()),
+                    format!("Population Tiers ({})", game.sim.registry.tier_order.len()),
                     |ui| {
                         for tid in &game.sim.registry.tier_order {
                             let t = &game.sim.registry.tiers[tid];
@@ -3724,7 +3727,19 @@ fn load_save_entry(
         }
     };
     match Simulation::load_json(&json) {
-        Ok(loaded) => {
+        Ok(mut loaded) => {
+            // Saves embed the content definitions they were created with. Rebind them to the
+            // installed packs so older saves show current names, descriptions and balance.
+            let rebind_note = match loaded.rebind_registry(&game.packs_dir) {
+                Ok(()) => {
+                    game.enabled_pack_ids = loaded.registry.enabled_pack_ids.clone();
+                    String::new()
+                }
+                Err(err) => {
+                    warn!("Keeping the save's embedded content definitions: {err}");
+                    " — using the content stored in the save".to_string()
+                }
+            };
             let map_changed = loaded.map.width != game.sim.map.width
                 || loaded.map.height != game.sim.map.height
                 || loaded.seed != game.sim.seed;
@@ -3752,7 +3767,7 @@ fn load_save_entry(
             ui_state.rename_target_path = None;
             ui_state.delete_confirm_path = None;
             ui_state.status_banner = Some((
-                format!("Loaded \"{}\" ({})", entry.display_name, size_label),
+                format!("Loaded \"{}\" ({}){}", entry.display_name, size_label, rebind_note),
                 4.5,
             ));
         }
@@ -3835,7 +3850,7 @@ fn draw_saves_window(
                         ui.label(egui::RichText::new("Save Name:").strong().color(PARCHMENT));
                         let edit_resp = ui.add(
                             egui::TextEdit::singleline(&mut ui_state.save_name_input)
-                                .hint_text("e.g. Small Pioneer Island, Mega Empire...")
+                                .hint_text("e.g. Small Home Island, Mega Empire...")
                                 .desired_width(340.0),
                         );
                         if edit_resp.lost_focus()

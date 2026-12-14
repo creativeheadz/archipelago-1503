@@ -1,4 +1,4 @@
-# Demonstrates patching existing township progression + adding Tier 4 (Merchants)!
+# Demonstrates patching existing township progression + adding Tier 4 (Guildfolk)!
 
 [[tier_patches]]
 target_tier_id = "settlers"
@@ -12,7 +12,7 @@ set_next_tier_id = "merchants"
 
 [[tiers]]
 id = "merchants"
-name = "Merchants"
+name = "Guildfolk"
 order = 4
 max_residents_per_house = 42
 base_tax_per_pop_per_min = 8.5

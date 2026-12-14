@@ -406,7 +406,27 @@ pub struct ContentRegistry {
     pub source_pack_of_resource: HashMap<String, String>,
 }
 
+/// Pack ids written into saves before v0.2.9, mapped to the ids those packs carry today.
+const LEGACY_PACK_IDS: &[(&str, &str)] = &[
+    ("anno1503_pilot", "dawn"),
+    ("aoe_forge_academy", "forge_academy"),
+];
+
+/// Resolves a pack id from an older save to its current id (unknown ids pass through unchanged).
+pub fn canonical_pack_id(id: &str) -> &str {
+    LEGACY_PACK_IDS
+        .iter()
+        .find(|(old, _)| *old == id)
+        .map(|(_, new)| *new)
+        .unwrap_or(id)
+}
+
 impl ContentRegistry {
+    /// The foundation pack every world needs: the discovered pack with the lowest load order.
+    pub fn base_pack_id(&self) -> Option<&str> {
+        self.discovered_packs.first().map(|p| p.id.as_str())
+    }
+
     pub fn discover_packs(packs_dir: &Path) -> Result<Vec<PackManifest>, RegistryError> {
         let mut manifests = Vec::new();
         if !packs_dir.exists() {
@@ -760,7 +780,7 @@ impl ContentRegistry {
         visiting_resources.remove(resource_id);
     }
 
-    /// Terrain hint when AoE2-style Villagers can directly gather `resource_id`.
+    /// Terrain hint when directable Villagers can gather `resource_id` themselves.
     pub fn villager_gather_source(resource_id: &str) -> Option<&'static str> {
         match resource_id {
             "wood" => Some("Forest tiles"),

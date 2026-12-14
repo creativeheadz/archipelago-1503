@@ -1,6 +1,6 @@
 [[tiers]]
 id = "pioneers"
-name = "Pioneers"
+name = "Founders"
 order = 1
 max_residents_per_house = 8
 base_tax_per_pop_per_min = 2.0
@@ -33,7 +33,7 @@ required_for_upgrade = true
 # ---------------------------------------------------------
 [[tiers]]
 id = "settlers"
-name = "Settlers"
+name = "Homesteaders"
 order = 2
 max_residents_per_house = 16
 base_tax_per_pop_per_min = 3.6
@@ -82,7 +82,7 @@ required_for_upgrade = true
 # ---------------------------------------------------------
 [[tiers]]
 id = "citizens"
-name = "Citizens"
+name = "Townsfolk"
 order = 3
 max_residents_per_house = 28
 base_tax_per_pop_per_min = 5.8

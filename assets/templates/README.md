@@ -1,11 +1,11 @@
-# Archipelago 1503 — 2D Texture & Skin Templates
+# Archipelago — 2D Texture & Skin Templates
 
 Paint any of these flat 2D PNG templates in **Photopea** (browser, free), **GIMP**, or **Krita**, then save the exported PNG (without `_template` in the filename) into either:
 
 - **Installed AppImage (Linux):** `~/.local/share/archipelago-1503/custom_textures/`
 - **Source / Dev build:** `assets/custom_textures/`
 
-Relaunch Archipelago 1503 and your custom 2D art loads automatically (with auto-generated 3D normal maps for surface tiles!).
+Relaunch Archipelago and your custom 2D art loads automatically (with auto-generated 3D normal maps for surface tiles!).
 
 ## Available Drop-In Files
 

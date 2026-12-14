@@ -32,4 +32,4 @@ attack_cooldown = 1.35
 train_time = 9.0
 train_cost = { gold = 80, wood = 3, steel = 1 }
 color = [0.22, 0.42, 0.82]
-description = "Ranged AoE2-inspired marksman armed with steel-prodded crossbows."
+description = "Ranged marksman armed with a steel-prodded crossbow."

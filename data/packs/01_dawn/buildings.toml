@@ -1,4 +1,4 @@
-# Anno 1503 Pilot Buildings (plus AoE2 Harbor / Barracks / Watchtower)
+# Dawn of the Archipelago: founding buildings (plus Harbor / Barracks / Watchtower)
 # Every building is plug-and-play: slot a new [[buildings]] entry in any pack!
 
 [[buildings]]
@@ -50,7 +50,7 @@ description = "Heart of a settlement. Claims land, provides Market access, and d
 
 [[buildings]]
 id = "pioneer_house"
-name = "Citizen House"
+name = "House"
 category = "housing"
 footprint = [2, 2]
 placement = "land"
@@ -61,9 +61,9 @@ is_housing = true
 starting_tier = "pioneers"
 archetype = "house"
 color = [0.76, 0.68, 0.54]
-description = "Starts as a Pioneer hut. Evolves automatically into Settlers and Citizens when needs are met."
+description = "Starts as a Founder's hut. Grows into richer homes on its own as its residents' needs are met."
 
-# --- Pioneer Gathering & Food (Anno 1503 Core) ---
+# --- Founder Gathering & Food ---
 [[buildings]]
 id = "woodcutter"
 name = "Woodcutter's Hut"
@@ -114,7 +114,7 @@ cycle_seconds = 5.0
 outputs = { fish = 1 }
 archetype = "dock_hut"
 color = [0.34, 0.60, 0.78]
-description = "Built on shorelines to haul fresh fish for Pioneers and Settlers."
+description = "Built on shorelines to haul fresh fish for Founders and Homesteaders."
 
 [[buildings]]
 id = "hunter"
@@ -147,9 +147,9 @@ influence_radius = 10.0
 sells_resources = ["fish", "meat"]
 archetype = "stall"
 color = [0.84, 0.44, 0.28]
-description = "Anno 1503 Market Stall: sells Fish & Meat to nearby residents for Gold!"
+description = "Market stall selling Fish & Meat to nearby residents for Gold."
 
-# --- Pioneer -> Settler Progression (Anno 1503 Faithful) ---
+# --- Founder -> Homesteader Progression ---
 [[buildings]]
 id = "chapel"
 name = "Chapel"
@@ -164,7 +164,7 @@ service_tags = ["chapel"]
 unlock_min_pop = 8
 archetype = "chapel"
 color = [0.84, 0.80, 0.74]
-description = "Mandatory spiritual hub before Pioneer houses can upgrade to Settlers."
+description = "Spiritual heart of the hamlet. Founder houses need one in reach before they grow into Homesteader homes."
 
 [[buildings]]
 id = "sheep_farm"
@@ -199,7 +199,7 @@ outputs = { cloth = 1 }
 unlock_min_pop = 8
 archetype = "workshop"
 color = [0.76, 0.44, 0.48]
-description = "Weaves Wool into Cloth for Settler garments."
+description = "Weaves Wool into Cloth for Homesteader garments."
 
 [[buildings]]
 id = "cloth_stall"
@@ -215,9 +215,9 @@ sells_resources = ["cloth"]
 unlock_min_pop = 8
 archetype = "stall"
 color = [0.74, 0.36, 0.62]
-description = "Sells woven Cloth to nearby houses, generating Gold and enabling Settler upgrades."
+description = "Sells woven Cloth to nearby houses, earning Gold and letting them grow into Homesteader homes."
 
-# --- Settler Industry & Citizen Prep ---
+# --- Homesteader Industry & Townsfolk Prep ---
 [[buildings]]
 id = "hop_farm"
 name = "Hop Plantation"
@@ -268,7 +268,7 @@ sells_resources = ["alcohol"]
 unlock_tier = "settlers"
 archetype = "tavern"
 color = [0.68, 0.40, 0.26]
-description = "Serves Ale and lifts Settler morale. Required for Citizen upgrades."
+description = "Serves Ale and lifts Homesteader spirits. Needed before homes grow into Townsfolk houses."
 
 [[buildings]]
 id = "charcoal_burner"
@@ -359,7 +359,7 @@ outputs = { bricks = 2 }
 unlock_tier = "settlers"
 archetype = "kiln"
 color = [0.76, 0.34, 0.24]
-description = "Fires Stone into Bricks needed for Citizen homes and civic monuments."
+description = "Fires Stone into Bricks needed for Townsfolk homes and civic monuments."
 
 [[buildings]]
 id = "salt_mine"
@@ -378,7 +378,7 @@ outputs = { brine = 1 }
 unlock_tier = "settlers"
 archetype = "mine"
 color = [0.74, 0.84, 0.90]
-description = "High-upkeep Anno 1503 classic: mines salt brine. Only profitable once your town is sizable!"
+description = "Costly to run: draws salt brine from the deposit. Only pays once your town is sizable."
 
 [[buildings]]
 id = "salt_works"
@@ -412,9 +412,9 @@ sells_resources = ["salt"]
 unlock_tier = "settlers"
 archetype = "stall"
 color = [0.90, 0.92, 0.98]
-description = "Sells Salt at high profit margins to Settlers and Citizens."
+description = "Sells Salt at high profit margins to Homesteaders and Townsfolk."
 
-# --- AoE2 Hybrid: Military, Naval & Defense ---
+# --- Military, Naval & Defense ---
 [[buildings]]
 id = "harbor"
 name = "Harbor Shipyard"
@@ -443,7 +443,7 @@ trainable_units = ["villager", "scout", "militiaman"]
 unlock_min_pop = 12
 archetype = "barracks"
 color = [0.64, 0.28, 0.24]
-description = "AoE2-style command center: trains directable Villagers, Scouts, and Militiamen."
+description = "Garrison and drill yard: trains directable Villagers, Scouts, and Militiamen."
 
 [[buildings]]
 id = "watchtower"

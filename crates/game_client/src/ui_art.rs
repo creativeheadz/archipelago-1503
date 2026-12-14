@@ -19,7 +19,7 @@ pub fn oak_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(10))
 }
 
-pub fn apply_anno_theme(ctx: &egui::Context) {
+pub fn apply_oak_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();

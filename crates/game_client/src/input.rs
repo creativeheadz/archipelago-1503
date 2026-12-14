@@ -309,7 +309,7 @@ pub fn handle_world_clicks(
                 sound.play(SoundEffect::UiClick);
             }
         } else if let (Some(bid), Some((tx, ty))) = (ui.selected_building_id, ui.hovered_tile) {
-            // AoE2-style shortcut: right-click anywhere while a training building is selected to set its Meeting Point
+            // Shortcut: right-click anywhere while a training building is selected to set its Meeting Point
             let can_train = game
                 .sim
                 .buildings

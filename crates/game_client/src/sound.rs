@@ -285,6 +285,9 @@ fn build_builtin_playlist(sounds_dir: &Path) -> Vec<TrackEntry> {
         ("music_exploration.ogg", "Exploration"),
         ("music_harvest_season.ogg", "Harvest Season"),
         ("music_kings_feast.ogg", "King's Feast"),
+        ("music_rejoicing.ogg", "Rejoicing"),
+        ("music_rising_moon.ogg", "Rising Moon"),
+        ("music_lament.ogg", "Lament for a Warrior's Soul"),
     ];
     let mut out = Vec::new();
     for (file, title) in specs {
@@ -663,7 +666,7 @@ fn spawn_radio_stream_worker(
 
                 match agent
                     .get(&stream_url)
-                    .set("User-Agent", "Archipelago-1503/0.2")
+                    .set("User-Agent", "Archipelago/0.2")
                     .call()
                 {
                     Ok(resp) => {
@@ -757,7 +760,7 @@ fn fetch_azuracast_now_playing(api_url: &str) -> Option<String> {
         .timeout(Duration::from_secs(6))
         .build()
         .get(api_url)
-        .set("User-Agent", "Archipelago-1503/0.2")
+        .set("User-Agent", "Archipelago/0.2")
         .call()
         .ok()?;
     let val: serde_json::Value = resp.into_json().ok()?;
@@ -825,7 +828,7 @@ fn spawn_linux_pcm_sink() -> Option<Child> {
         if let Ok(child) = Command::new("pacat")
             .args([
                 "--playback",
-                "--client-name=Archipelago 1503",
+                "--client-name=Archipelago",
                 "--rate=44100",
                 "--channels=2",
                 "--format=s16le",
@@ -1506,6 +1509,12 @@ mod tests {
             ("music_exploration.ogg", 60.0),
             ("music_harvest_season.ogg", 60.0),
             ("music_kings_feast.ogg", 45.0),
+            ("music_rejoicing.ogg", 90.0),
+            ("music_rising_moon.ogg", 200.0),
+            ("music_lament.ogg", 150.0),
+            ("music_battle.ogg", 70.0),
+            ("music_victory_theme.ogg", 30.0),
+            ("music_defeat_theme.ogg", 40.0),
         ] {
             let pcm = decode_ogg_stereo_44100(&sounds_dir.join(file))
                 .unwrap_or_else(|e| panic!("failed to decode {file}: {e}"));

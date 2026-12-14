@@ -92,7 +92,7 @@ unlock_tier = "merchants"
 unlock_required_buildings = ["solar_plant"]
 archetype = "stall"
 color = [0.30, 0.78, 0.95]
-description = "Modern kiosk distributing Consumer Electronics at high profit to Merchants & Digital Citizens."
+description = "Modern kiosk distributing Consumer Electronics at high profit to Guildfolk & Digital Citizens."
 
 [[buildings]]
 id = "data_tower"

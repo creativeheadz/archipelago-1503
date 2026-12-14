@@ -479,7 +479,7 @@ fn query_mini_llm(
     job: &MindJob,
 ) -> Result<(FreewillIntent, String, String), String> {
     let sys = "Write one plain English first-person sentence (no emojis, no quotes, max 14 words) \
-as this 1503 island villager reacting strictly to their Situation and Feeling. \
+as this late-medieval island villager reacting strictly to their Situation and Feeling. \
 Match intent and mood to the Situation.";
 
     let body_schema = serde_json::json!({

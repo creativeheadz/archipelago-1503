@@ -137,7 +137,7 @@ fn main() {
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Archipelago 1503 — Anno 1503 × AoE2 Plug-and-Play Engine".into(),
+                        title: "Archipelago".into(),
                         resolution: (1440, 900).into(),
                         ..default()
                     }),

@@ -17,8 +17,8 @@ fn packs_path() -> PathBuf {
 fn test_plug_and_play_pack_loading_base_only_vs_expansion() {
     let dir = packs_path();
 
-    // Load only the Anno 1503 pilot pack
-    let base_only = ContentRegistry::load_from_dir(&dir, Some(&["anno1503_pilot".into()])).unwrap();
+    // Load only the base pack
+    let base_only = ContentRegistry::load_from_dir(&dir, Some(&["dawn".into()])).unwrap();
     assert!(base_only.buildings.contains_key("woodcutter"));
     assert!(base_only.buildings.contains_key("stonemason"));
     assert!(!base_only.buildings.contains_key("metal_forge"));
@@ -26,7 +26,7 @@ fn test_plug_and_play_pack_loading_base_only_vs_expansion() {
     assert!(!base_only.tiers.contains_key("merchants"));
     assert!(base_only.tiers["settlers"].required_buildings.is_empty());
 
-    // Load both base + AoE Forge/Academy expansion pack
+    // Load base + Forge & Academy expansion + Digital Age
     let expanded = ContentRegistry::load_from_dir(&dir, None).unwrap();
     assert!(expanded.buildings.contains_key("metal_forge"));
     assert!(expanded.buildings.contains_key("academy"));
@@ -47,7 +47,7 @@ fn test_plug_and_play_pack_loading_base_only_vs_expansion() {
 }
 
 #[test]
-fn test_anno1503_wuselfaktor_woodcutter_and_cart_delivery() {
+fn test_woodcutter_harvest_and_cart_delivery() {
     let mut sim = Simulation::new(packs_path(), None, 42, true).unwrap();
     let initial_wood = *sim.stockpile.get("wood").unwrap();
 
@@ -1414,4 +1414,43 @@ fn test_training_backlog_rally_point_and_neat_formations() {
             .rally_point,
         Some((rx, ry))
     );
+}
+
+#[test]
+fn test_old_save_rebinds_to_renamed_packs_and_tiers() {
+    let sim = Simulation::new(packs_path(), None, 7, true).unwrap();
+    let json = sim.save_json().unwrap();
+
+    // Recreate what a save written before v0.2.9 embeds: the old pack ids and tier name.
+    let legacy = json
+        .replace("\"dawn\"", "\"anno1503_pilot\"")
+        .replace("\"forge_academy\"", "\"aoe_forge_academy\"")
+        .replace("\"Founders\"", "\"Pioneers\"");
+    let mut loaded = Simulation::load_json(&legacy).unwrap();
+    assert!(loaded
+        .registry
+        .enabled_pack_ids
+        .contains(&"anno1503_pilot".to_string()));
+    assert_eq!(loaded.registry.tiers["pioneers"].name, "Pioneers");
+
+    loaded.rebind_registry(&packs_path()).unwrap();
+    for id in ["dawn", "forge_academy", "digital_age"] {
+        assert!(
+            loaded.registry.enabled_pack_ids.contains(&id.to_string()),
+            "pack '{}' should stay enabled after rebinding",
+            id
+        );
+    }
+    assert_eq!(loaded.registry.tiers["pioneers"].name, "Founders");
+    assert_eq!(loaded.registry.tiers["merchants"].name, "Guildfolk");
+    assert_eq!(loaded.buildings.len(), sim.buildings.len());
+    assert_eq!(loaded.packs_dir, packs_path());
+
+    // A world created with only the base pack must not gain the other packs on rebind.
+    let base_only = Simulation::new(packs_path(), Some(&["dawn".to_string()]), 7, true).unwrap();
+    let mut reloaded = Simulation::load_json(&base_only.save_json().unwrap()).unwrap();
+    reloaded.rebind_registry(&packs_path()).unwrap();
+    assert_eq!(reloaded.registry.enabled_pack_ids, vec!["dawn".to_string()]);
+    assert!(!reloaded.registry.tiers.contains_key("merchants"));
+    assert_eq!(reloaded.registry.base_pack_id(), Some("dawn"));
 }

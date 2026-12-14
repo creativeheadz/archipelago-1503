@@ -228,7 +228,7 @@ pub fn tick_showcase_screenshots(
             rig.target_pitch = 0.62;
         }
         135 => {
-            let path = r.out_dir.join("merchants_and_digital_age.png");
+            let path = r.out_dir.join("guildfolk_and_digital_age.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
         142 if r.verify_ui => {

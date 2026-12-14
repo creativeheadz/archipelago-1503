@@ -98,5 +98,5 @@ jobs:
             artifacts/windows-packages/* \
             --repo "${{ github.repository }}" \
             --latest \
-            --title "Archipelago 1503 ${GITHUB_REF_NAME}" \
+            --title "Archipelago ${GITHUB_REF_NAME}" \
             --notes "Prebuilt Linux AppImage (no compilation required), portable Linux tarball, and Windows zip. Make the AppImage executable (\`chmod +x Archipelago-1503-x86_64.AppImage\`) and run it directly."

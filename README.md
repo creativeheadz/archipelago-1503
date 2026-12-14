@@ -1,12 +1,12 @@
-# Archipelago 1503 (`v0.2.8`)
+# Archipelago (`v0.2.9`)
 
-A Linux-first, cross-platform **city-builder & RTS framework + playable 3D prototype** inspired by **Anno 1503** and **Age of Empires II**, built in **Rust** with **Bevy 0.19** and **egui**.
+A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
 It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOML + Rust Behavior Plug-and-Play system**, so new resources, professions, buildings, technologies, ships, flying craft, and civilization epochs can be slotted in without rewriting engine code.
 
 ---
 
-## Screenshots (In-Game v0.2.8)
+## Screenshots (In-Game v0.2.9)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -14,8 +14,8 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 ### Distinct Workshops, Farms, Mines & Multi-Variant Housing
 ![Industries and Harbor](assets/screenshots/industries_and_harbor.png)
 
-### Merchant Townhouses, Royal Academy & Digital Age Epoch with Flying Craft
-![Merchants and Digital Age](assets/screenshots/merchants_and_digital_age.png)
+### Guildfolk Townhouses, Royal Academy & Digital Age Epoch with Flying Craft
+![Guildfolk and Digital Age](assets/screenshots/guildfolk_and_digital_age.png)
 
 ---
 
@@ -28,7 +28,7 @@ chmod +x Archipelago-1503-x86_64.AppImage
 ./Archipelago-1503-x86_64.AppImage
 ```
 
-*(Built on Ubuntu 22.04 for broad Linux compatibility; named savegames and rotating autosaves are stored in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
+*(The download, the repository and the data folder keep the project's original `archipelago-1503` slug. Built on Ubuntu 22.04 for broad Linux compatibility; named savegames and rotating autosaves are stored in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
 
 ### Self-Updating
 - Click **Updates** in the top bar (or leave **Check GitHub on startup** enabled):
@@ -47,19 +47,19 @@ You can also build the AppImage locally from source anytime:
 
 - **Cohesive, Self-Explanatory Visual Language (`building_art.rs` + `ui_art.rs`):**
   - Every building has a distinct, readable 3D silhouette and matching 2D UI card icon—tell an **Iron Ore Mine** (timber headframe, pulley, ore cart) from a **Salt Mine** (crystalline salt dome, brine rocker pump, aqua trough) or **Salt Works** (evaporation pans & salt pyramids), a **Sheep Farm** (grazing 3D sheep) from a **Hop Plantation** (oast house & green trellises), and a **Coastal Contor** from a **Harbor Shipyard** (sloped slipway & ship hull ribs) at a glance.
-  - **Authentic Multi-Variant Housing:** Houses across all 5 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Merchant houses**—never castles—and solar-roofed **Digital Citizen** eco-homes).
+  - **Authentic Multi-Variant Housing:** Houses across all 5 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—and solar-roofed **Digital Citizen** eco-homes).
   - **256×256 Procedural PBR Surfaces:** Tileable normal-mapped *Fachwerk*, timber planks, clay/slate shingles, kiln brick, straw thatch, ashlar stone, photovoltaic solar cells, cleanroom panels, and cobblestone roads (all user-overridable via `assets/templates/`).
-- **Faithful Anno 1503 Economy & Naval Shipyard:**
-  - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Citizen Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
+- **Island Economy & Naval Shipyard:**
+  - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
-  - **Market Stall Economy & Strict Dirt Roads:** Citizens buy Food, Cloth, Ale, Salt, Manuscripts, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops.
+  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops.
 - **Large Archipelagos, Autonomous Cultures & Diplomacy:**
   - Generate worlds across **5 map sizes**: `Standard (72×56 · 3 Islands)`, `Large (128×96 · 8 Islands)`, `Huge (192×144 · 14 Islands)`, `Grand (256×192 · 22 Islands)`, and `Continental (320×240 · 30 Islands)`, populated with hidden secrets & shipwrecks.
-  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Pioneers → Settlers → Citizens → Merchants in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
+  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
 - **Civilization Epochs & Flying Craft (`03_digital_age`):**
-  - Progress from **Pioneers → Settlers → Citizens → Merchants → Digital Citizens**!
+  - Progress from **Founders → Homesteaders → Townsfolk → Guildfolk → Digital Citizens**!
   - Slot in **Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Tech Exchange Hub**, **Broadcast & Data Tower**, and the **Skyport Aerodrome** to build **Recon Gyrocopters** and **Sky-Courier Airships** that fly smoothly over oceans, mountains, and islands.
-- **Age of Empires II Hybrid Layer, Formations & Living NPCs:**
+- **Directable Units, Formations & Living NPCs:**
   - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Naval Vessels**, and **Flying Craft** in neat **Box / Line / Wedge / Loose** formations; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
   - **Training Backlogs & Meeting Points (Rally Points):** Queue up to 20 units per Barracks, Archery Range, Harbor Shipyard, or Skyport Aerodrome (`Shift+Click` queues 5; click any backlog chip to cancel with 100% refund), set a **3D Meeting Point flag** (button or Right-Click ground/water while selected), and watch newly trained units march straight into non-overlapping ranks.
   - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (`NPCs` panel).
@@ -155,10 +155,10 @@ cargo test --workspace
 | `Esc` | Open Game Menu (Named Saves, UI Scale, New Archipelago Size, Peaceful/Skirmish) |
 
 ### Suggested Progression Path
-1. **Pioneer Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Citizen Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
-2. **Settlers & Citizens:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
+1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
+2. **Homesteaders & Townsfolk:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
 3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
-4. **Merchants & Digital Citizens:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Merchants**, then unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
+4. **Guildfolk & Digital Citizens:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**, then unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
 
 ---
 
@@ -166,9 +166,11 @@ cargo test --workspace
 
 All content is loaded from `data/packs/` in ascending `load_order`:
 
-- `data/packs/01_anno1503_pilot/` — Core Anno 1503 starter buildings, production chains, market stalls, citizen tiers, Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and AoE2 units.
-- `data/packs/02_aoe_expansion_example/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants`, and `[[tier_patches]]`.
+- `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
+- `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
 - `data/packs/03_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, Tier 5 `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`).
+
+*Tier ids stay `pioneers`, `settlers`, `citizens`, `merchants` and `innovators` inside the pack files, so existing saves and custom packs keep working; players see the display names Founders, Homesteaders, Townsfolk, Guildfolk and Digital Citizens. Saves from before v0.2.9 pick up the new names when loaded.*
 
 ### Adding Your Own Pack
 1. Create a directory such as `data/packs/04_my_pack/` with a `pack.toml`:
@@ -194,17 +196,20 @@ archipelago-1503/
 ├── AGENTS.md / CLAUDE.md              # Mandatory README-sync & visual standards
 ├── LICENSE                            # MIT License
 ├── README.md
+├── docs/
+│   ├── DESIGN_BIBLE.md                # Source of truth for look, feel, sound & wording
+│   └── ROADMAP.md                     # Improvement catalog & release-by-release task list
 ├── scripts/
 │   ├── build-appimage.sh              # Local AppImage builder
 │   └── check-readme-sync.sh           # Enforces README <-> repo & screenshot sync
 ├── assets/
 │   ├── screenshots/                   # In-game screenshots for README
-│   ├── sounds/                        # Maritime ambience & 7 CC0 music tracks
+│   ├── sounds/                        # Maritime ambience & 13 CC0 music tracks (10 on the radio; 3 combat cues await the war update)
 │   ├── templates/                     # 2D paintable PNG texture/skin templates
 │   └── models/                        # Custom .glb model drop-in slot
 ├── data/packs/
-│   ├── 01_anno1503_pilot/             # Base Anno 1503 + Shipyard + AoE2 hybrid
-│   ├── 02_aoe_expansion_example/      # Forge, Royal Academy & Tier 4 Merchants
+│   ├── 01_dawn/                       # Base game: founding economy, shipyard & land units
+│   ├── 02_forge_and_academy/          # Forge, Royal Academy & Tier 4 Guildfolk
 │   └── 03_digital_age/                # Digital Citizens, Solar/Chips & Flying Craft
 └── crates/
     ├── sim_core/                      # Headless deterministic simulation & pack registry

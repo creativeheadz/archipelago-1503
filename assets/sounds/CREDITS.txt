@@ -1,5 +1,5 @@
-CC0 1.0 Public Domain Audio Credits — Archipelago 1503
-======================================================
+CC0 1.0 Public Domain Audio Credits — Archipelago
+=================================================
 
 All bundled audio loops are Creative Commons Zero (CC0 1.0 Universal / Public Domain):
 
@@ -27,3 +27,27 @@ All bundled audio loops are Creative Commons Zero (CC0 1.0 Universal / Public Do
 
 - music_kings_feast.ogg:
   "Medieval: King's Feast" by RandomMind (OpenGameArt, CC0).
+
+- music_rejoicing.ogg:
+  "Medieval: Rejoicing" (full version) by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-rejoicing
+
+- music_rising_moon.ogg:
+  "Fantasy: Rising Moon" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/fantasy-rising-moon
+
+- music_lament.ogg:
+  "Fantasy: Lament for a Warrior's Soul" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/fantasy-lament-for-a-warriors-soul
+
+- music_battle.ogg:
+  "Medieval: Battle" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-battle
+
+- music_victory_theme.ogg:
+  "Medieval: Victory Theme" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-victory-theme
+
+- music_defeat_theme.ogg:
+  "Medieval: Defeat Theme" by RandomMind (OpenGameArt, CC0).
+  https://opengameart.org/content/medieval-defeat-theme

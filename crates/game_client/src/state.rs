@@ -164,7 +164,7 @@ impl Default for UiState {
             new_map_size: MapSizePreset::Large,
             pending_pack_selection: HashSet::new(),
             status_banner: Some((
-                "Welcome Governor! Your Pioneer Hamlet awaits — add a Fisher's Hut, Toolmaker & upgrade Houses!".into(),
+                "Welcome, Governor. Your founding hamlet awaits — add a Fisher's Hut and a Toolmaker, and help your Houses grow.".into(),
                 8.0,
             )),
             popups: Vec::new(),

@@ -40,7 +40,7 @@ unlock_tier = "settlers"
 behavior_id = "academy_research"
 archetype = "academy"
 color = [0.32, 0.48, 0.78]
-description = "Produces Manuscripts, provides Academy education required for Citizens/Merchants, and unlocks advanced techs."
+description = "Produces Manuscripts, provides Academy education required for Townsfolk/Guildfolk, and unlocks advanced techs."
 
 [[buildings]]
 id = "archery_range"
