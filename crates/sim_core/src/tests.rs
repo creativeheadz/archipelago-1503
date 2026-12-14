@@ -1454,3 +1454,23 @@ fn test_old_save_rebinds_to_renamed_packs_and_tiers() {
     assert!(!reloaded.registry.tiers.contains_key("merchants"));
     assert_eq!(reloaded.registry.base_pack_id(), Some("dawn"));
 }
+
+#[test]
+fn test_population_tier_ladder_display_names() {
+    let reg = ContentRegistry::load_from_dir(&packs_path(), None).unwrap();
+    let names: Vec<&str> = reg
+        .tier_order
+        .iter()
+        .map(|id| reg.tiers[id].name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["Founders", "Homesteaders", "Townsfolk", "Guildfolk", "Digital Citizens"]
+    );
+    // Ids stay stable so existing saves and custom packs keep working.
+    assert_eq!(
+        reg.tier_order,
+        ["pioneers", "settlers", "citizens", "merchants", "innovators"]
+    );
+    assert_eq!(reg.buildings["pioneer_house"].name, "House");
+}

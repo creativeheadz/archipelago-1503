@@ -362,7 +362,7 @@ same steep roofs, not white panel boxes with cyan glow.
 
 ## 17. Naming and identity
 
-Decided 2026-12-14 and shipped in v0.2.9:
+Decided 2026-12-14, shipped in v0.2.9, tier names confirmed by Andrei the same day:
 
 - The game is called **Archipelago**. The repository, AppImage file and data folder keep the
   technical slug `archipelago-1503` until a migration release (roadmap ID-03).

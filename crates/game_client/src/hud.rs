@@ -3534,13 +3534,20 @@ fn draw_diplomacy_window(
                                     }
                                 });
                             });
+                            let tier_name = game
+                                .sim
+                                .registry
+                                .tiers
+                                .get(&c.tier_id)
+                                .map(|t| t.name.clone())
+                                .unwrap_or_else(|| c.tier_id.clone());
                             ui.label(
                                 egui::RichText::new(format!(
                                     "{} · \"{}\" · Pop {} ({}) · Attitude: {}/100 ({})",
                                     c.leader_name,
                                     c.motto,
                                     c.population,
-                                    c.tier_id,
+                                    tier_name,
                                     c.attitude,
                                     c.attitude_label()
                                 ))

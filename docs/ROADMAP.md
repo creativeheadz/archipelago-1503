@@ -27,7 +27,7 @@ ship as two halves, each still testable on its own.
 
 | # | Release | Track | Size | Needs | What you get to test |
 | :-- | :--- | :--- | :-- | :--- | :--- |
-| R00 | A Name of Its Own (v0.2.9, shipped) | Identity | S | — | The game is Archipelago; own tier and pack names; three new radio tracks |
+| R00 | A Name of Its Own (v0.2.9 and v0.2.10, shipped) | Identity | S | — | The game is Archipelago; own tier and pack names; three new radio tracks |
 | R01 | War Means War | Conflict | L | — | Soldiers destroy enemy buildings; enemies fight back; battle, victory and defeat music |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
@@ -54,14 +54,14 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9, R01 is v0.2.10, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 is v0.2.11, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
 
 ---
 
-## R00 — A Name of Its Own (v0.2.9, shipped 2026-12-14)
+## R00 — A Name of Its Own (v0.2.9 and v0.2.10, shipped 2026-12-14)
 
 **Why.** The game is called Archipelago and should not borrow any other game's names.
 
@@ -79,11 +79,14 @@ changed freely as long as the "Needs" column is respected.
   bundled with a newer build (`updater.rs`, `sync_is_current`).
 - [x] **AUD-01a** Rejoicing, Rising Moon and Lament for a Warrior's Soul join the radio playlist
   (ten tracks). Battle, Victory and Defeat are bundled and wait for R01.
+- [x] **ID-01d** (v0.2.10) Tier names confirmed by Andrei. The Diplomacy panel showed a rival's
+  tier by its internal id ("merchants"); it now shows the display name. A test pins the ladder.
 
 **Test it.** Launch the new AppImage: the window is titled "Archipelago". Load a save from
 v0.2.8 and hover the population figure: the tiers read Founders, Homesteaders, Townsfolk,
 Guildfolk. Open Packs: "Dawn of the Archipelago" is the locked base pack. Open Audio and skip
-through the radio: ten tracks, three of them new.
+through the radio: ten tracks, three of them new. In v0.2.10, open Diplomacy: each discovered
+culture's line reads "Pop … (Guildfolk)" rather than "(merchants)".
 
 ## R01 — War Means War
 
