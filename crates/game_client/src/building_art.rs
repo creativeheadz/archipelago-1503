@@ -435,6 +435,8 @@ pub fn building_smoke_offset(b: &BuildingEntity, def: &BuildingDef) -> Option<Ve
         };
     }
     match b.def_id.as_str() {
+        "physician" => Some(Vec3::new(-w * 0.30, 2.20, -d * 0.24)),
+        "bathhouse" => Some(Vec3::new(w * 0.38, 1.74, -d * 0.38)),
         "ore_smelter" => Some(Vec3::new(-w * 0.16, 2.25, -d * 0.12)),
         "metal_forge" => Some(Vec3::new(w * 0.26, 2.18, -d * 0.18)),
         "toolmaker" => Some(Vec3::new(w * 0.24, 1.68, -d * 0.20)),
@@ -482,6 +484,8 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "observatory" => 2.85,
         "fire_watch" => 2.70,
         "well" => 1.35,
+        "physician" => 2.40,
+        "bathhouse" => 2.25,
         "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
         "engine_works" => 2.70,
@@ -644,6 +648,8 @@ pub fn spawn_building_visual(
                 "observatory" => spawn_observatory(p, bank, &pal, w, d),
                 "fire_watch" => spawn_fire_watch(p, bank, &pal, w, d),
                 "well" => spawn_well(p, bank, &pal),
+                "physician" => spawn_physician(p, bank, &pal, w, d),
+                "bathhouse" => spawn_bathhouse(p, bank, &pal, w, d),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
                 "engine_works" => spawn_engine_works(p, bank, &pal, w, d),
@@ -3307,6 +3313,113 @@ fn spawn_well(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette) {
     // The bucket on its rope
     box_part(p, &bank.cube, &pal.burlap, [0.0, 0.70, 0.0], [0.012, 0.26, 0.012]);
     cyl_part(p, &bank.cylinder, &pal.coffee_brown, [0.0, 0.54, 0.0], [0.12, 0.10, 0.12]);
+}
+
+fn spawn_physician(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    use std::f32::consts::FRAC_PI_2;
+    // A flagged path and a narrow, tall plaster house set back from the street
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.06, 0.0], [w * 0.92, 0.08, d * 0.92]);
+    let (hx, hz) = (-w * 0.12, -d * 0.14);
+    let front = hz + d * 0.26;
+    box_part(p, &bank.cube, &pal.stone, [hx, 0.18, hz], [w * 0.60, 0.20, d * 0.54]);
+    box_part(p, &bank.cube, &pal.plaster, [hx, 0.92, hz], [w * 0.56, 1.32, d * 0.52]);
+    for y in [0.70_f32, 1.20] {
+        box_part(p, &bank.cube, &pal.stone, [hx, y, hz], [w * 0.58, 0.04, d * 0.54]);
+    }
+    gable_part(p, bank, &pal.tile_red, [hx, 1.58, hz], [w * 0.62, 0.52, d * 0.58], FRAC_PI_2);
+    spawn_chimney(p, bank, &pal.brick, &pal.stone, hx - w * 0.18, 1.50, hz - d * 0.10, 0.62, 0.16);
+    // Sash windows on three floors and a green door with a brass plate
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, front + 0.005, 0.48, &[hx - 0.24], 0.18, 0.26);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, front + 0.005, 0.96, &[hx - 0.24, hx + 0.24], 0.18, 0.28);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, front + 0.005, 1.40, &[hx - 0.24, hx + 0.24], 0.16, 0.20);
+    box_part(p, &bank.cube, &pal.stone, [hx + 0.24, 0.66, front + 0.02], [0.30, 0.05, 0.06]);
+    box_part(p, &bank.cube, &pal.tram_green, [hx + 0.24, 0.43, front + 0.01], [0.24, 0.42, 0.04]);
+    box_part(p, &bank.cube, &pal.gold_brass, [hx + 0.24, 0.44, front + 0.04], [0.03, 0.03, 0.02]);
+    box_part(p, &bank.cube, &pal.gold_brass, [hx + 0.42, 0.50, front + 0.02], [0.08, 0.10, 0.02]);
+    box_part(p, &bank.cube, &pal.stone, [hx + 0.24, 0.13, front + 0.10], [0.32, 0.06, 0.16]);
+    // The sign on an iron bracket: a white board with a brass mortar and its pestle
+    let (sx, sz) = (hx + w * 0.30, front - 0.04);
+    box_part(p, &bank.cube, &pal.iron, [sx, 1.08, sz], [0.03, 0.03, 0.30]);
+    box_part(p, &bank.cube, &pal.salt_white, [sx, 0.92, sz + 0.10], [0.03, 0.24, 0.24]);
+    cyl_part(p, &bank.cylinder, &pal.gold_brass, [sx + 0.03, 0.90, sz + 0.10], [0.10, 0.07, 0.10]);
+    rot_box_part(p, &bank.cube, &pal.dark_oak, [sx + 0.03, 0.98, sz + 0.13], Quat::from_rotation_x(0.5), [0.025, 0.16, 0.025]);
+    // A lantern by the door for callers at night
+    box_part(p, &bank.cube, &pal.iron, [hx + 0.02, 0.74, front + 0.06], [0.02, 0.02, 0.10]);
+    box_part(p, &bank.cube, &pal.window, [hx + 0.02, 0.66, front + 0.11], [0.07, 0.10, 0.07]);
+    // The herb garden: two raised beds of green, lavender and marigold
+    for (bx, bz) in [(w * 0.30, -d * 0.16), (w * 0.30, d * 0.20)] {
+        box_part(p, &bank.cube, &pal.timber, [bx, 0.14, bz], [0.40, 0.12, 0.50]);
+        box_part(p, &bank.cube, &pal.turf, [bx, 0.21, bz], [0.36, 0.03, 0.46]);
+        for (k, (ox, oz)) in [(-0.09_f32, -0.15_f32), (0.09, -0.05), (-0.09, 0.06), (0.09, 0.16)].iter().enumerate() {
+            let mat = match k % 3 {
+                0 => &pal.leaf_dark,
+                1 => &pal.wine,
+                _ => &pal.saffron,
+            };
+            p.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(mat.clone()),
+                Transform::from_xyz(bx + ox, 0.27, bz + oz).with_scale(Vec3::splat(0.10)),
+            ));
+        }
+    }
+    // A bench by the door with the physician's bag
+    box_part(p, &bank.cube, &pal.timber, [hx - 0.30, 0.20, front + 0.22], [0.40, 0.04, 0.12]);
+    box_part(p, &bank.cube, &pal.coffee_brown, [hx - 0.36, 0.27, front + 0.22], [0.14, 0.09, 0.08]);
+}
+
+fn spawn_bathhouse(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // A stone terrace, a long hall, a drum and a low verdigris dome
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.08, 0.0], [w * 0.94, 0.12, d * 0.94]);
+    let hz = -d * 0.12;
+    let front = hz + d * 0.29;
+    box_part(p, &bank.cube, &pal.roughcast, [0.0, 0.56, hz], [w * 0.80, 0.84, d * 0.58]);
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.20, hz], [w * 0.82, 0.12, d * 0.60]);
+    box_part(p, &bank.cube, &pal.stone, [0.0, 1.00, hz], [w * 0.84, 0.07, d * 0.62]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 1.14, hz], [0.96, 0.24, 0.96]);
+    for a in 0..8 {
+        let ang = a as f32 * std::f32::consts::TAU / 8.0;
+        box_part(p, &bank.cube, &pal.window, [ang.sin() * 0.485, 1.14, hz + ang.cos() * 0.485], [0.08, 0.12, 0.08]);
+    }
+    p.spawn((
+        Mesh3d(bank.dome.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(0.0, 1.26, hz).with_scale(Vec3::new(0.98, 0.62, 0.98)),
+    ));
+    cyl_part(p, &bank.cylinder, &pal.copper, [0.0, 1.88, hz], [0.16, 0.12, 0.16]);
+    p.spawn((
+        Mesh3d(bank.sphere.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(0.0, 1.98, hz).with_scale(Vec3::splat(0.08)),
+    ));
+    // Tall arched windows along the front
+    for x in [-w * 0.32, -w * 0.18, w * 0.18, w * 0.32] {
+        box_part(p, &bank.cube, &pal.stone, [x, 0.60, front + 0.005], [0.22, 0.48, 0.04]);
+        box_part(p, &bank.cube, &pal.window, [x, 0.58, front + 0.02], [0.15, 0.38, 0.02]);
+        cyl_part(p, &bank.cylinder, &pal.window, [x, 0.77, front + 0.02], [0.15, 0.02, 0.15]);
+    }
+    // The portico: four columns, a pediment and the doors
+    for x in [-0.36_f32, -0.12, 0.12, 0.36] {
+        cyl_part(p, &bank.cylinder, &pal.salt_white, [x, 0.56, front + 0.26], [0.09, 0.72, 0.09]);
+    }
+    box_part(p, &bank.cube, &pal.salt_white, [0.0, 0.94, front + 0.17], [0.92, 0.07, 0.34]);
+    gable_part(p, bank, &pal.salt_white, [0.0, 0.97, front + 0.17], [0.94, 0.24, 0.36], 0.0);
+    box_part(p, &bank.cube, &pal.dark_oak, [0.0, 0.46, front + 0.01], [0.30, 0.52, 0.04]);
+    // The boiler house behind, with its tall brick chimney
+    box_part(p, &bank.cube, &pal.brick, [w * 0.30, 0.42, -d * 0.36], [0.56, 0.56, 0.34]);
+    spawn_chimney(p, bank, &pal.brick, &pal.dark_stone, w * 0.38, 0.70, -d * 0.38, 0.96, 0.16);
+    // The cold plunge pool in front, with a stone rim
+    box_part(p, &bank.cube, &pal.stone, [-w * 0.26, 0.17, d * 0.33], [0.84, 0.08, 0.44]);
+    box_part(p, &bank.cube, &pal.brine_aqua, [-w * 0.26, 0.21, d * 0.33], [0.72, 0.02, 0.32]);
+    box_part(p, &bank.cube, &pal.stone, [w * 0.27, 0.17, d * 0.33], [0.62, 0.08, 0.40]);
+    for x in [w * 0.18, w * 0.36] {
+        cyl_part(p, &bank.cylinder, &pal.terracotta, [x, 0.30, d * 0.33], [0.16, 0.20, 0.16]);
+        p.spawn((
+            Mesh3d(bank.sphere.clone()),
+            MeshMaterial3d(pal.leaf_dark.clone()),
+            Transform::from_xyz(x, 0.46, d * 0.33).with_scale(Vec3::splat(0.18)),
+        ));
+    }
 }
 
 /// The Observatory's turning dome (the showcase turns its slit toward the camera).

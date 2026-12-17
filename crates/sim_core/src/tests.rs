@@ -1783,6 +1783,8 @@ fn test_saves_from_before_the_war_update_still_load() {
         &[
             "last_damage_time",
             "burning",
+            "fever",
+            "fever_since",
             "fire",
             "garrison_timer",
             "capitulated",
@@ -2381,7 +2383,8 @@ fn test_every_milestone_and_letter_names_loaded_content() {
                     assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
                 }
             }
-            crate::registry::StoryTrigger::Fire { min_tier, max_tier } => {
+            crate::registry::StoryTrigger::Fire { min_tier, max_tier }
+            | crate::registry::StoryTrigger::Fever { min_tier, max_tier } => {
                 for t in min_tier.iter().chain(max_tier.iter()) {
                     assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
                 }
@@ -2996,4 +2999,120 @@ fn test_a_fire_breaks_out_in_time_rings_the_bell_and_brings_a_letter() {
     value.as_object_mut().unwrap().remove("fire");
     let old: crate::fire::FireState = serde_json::from_value(serde_json::json!({})).unwrap();
     assert_eq!(old.next_in, crate::fire::OLD_SAVE_FIRE_DELAY);
+}
+
+/// A street of lived-in Founders' houses for the fever tests.
+fn fever_street(sim: &mut Simulation, n: usize) -> Vec<u32> {
+    let ids = fire_row(sim, n);
+    for b in &mut sim.buildings {
+        if let Some(h) = &mut b.house {
+            h.residents = h.residents.max(3.0);
+        }
+    }
+    sim.fire.next_in = 9_999.0;
+    sim.fever.next_in = 9_999.0;
+    ids
+}
+
+#[test]
+fn test_fever_passes_along_the_street_and_a_sick_household_pays_no_taxes() {
+    let mut sim = Simulation::new(packs_path(), None, 31, true).unwrap();
+    let street = fever_street(&mut sim, 8);
+    sim.economy.total_population = 90;
+    let first = street[0];
+    sim.step(0.05);
+    let healthy_tax = sim.economy.tax_gold_per_min;
+    assert!(healthy_tax > 0.0, "the street pays its taxes");
+    assert!(sim.fall_ill(first), "a Founders' household falls ill");
+    assert!(!sim.fall_ill(first), "a sick household cannot fall ill twice");
+    sim.step(0.05);
+    assert!(sim.economy.tax_gold_per_min < healthy_tax, "a sick household pays no taxes");
+    let mut spread = false;
+    for _ in 0..(70 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fever(0.1);
+        spread |= sim.houses_with_fever() > 1;
+    }
+    assert!(spread, "with no physician the fever passes along the street");
+    // Every fever runs its course, and a household just recovered stays well a while.
+    for _ in 0..(600 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fever(0.1);
+    }
+    assert_eq!(sim.houses_with_fever(), 0, "every fever runs its course");
+    assert!(sim.buildings.iter().all(|b| b.house.is_none() || b.hp > 0), "nobody's home is harmed");
+}
+
+#[test]
+fn test_the_physician_cures_and_the_bathhouse_guards() {
+    let mut sim = Simulation::new(packs_path(), None, 32, true).unwrap();
+    let street = fever_street(&mut sim, 5);
+    sim.economy.total_population = 90;
+    let (hx, hy) = {
+        let b = sim.buildings.iter().find(|b| b.id == street[0]).unwrap();
+        (b.tile_x, b.tile_y)
+    };
+    for id in ["physician", "bathhouse"] {
+        let def = sim.registry.buildings.get(id).unwrap_or_else(|| panic!("{id} in the packs")).clone();
+        assert!(def.service_tags.iter().any(|t| t == id), "{id} offers its service");
+    }
+    let unguarded = sim.fever_risk(&sim.buildings.iter().find(|b| b.id == street[0]).unwrap().clone());
+    // The physician comes with the Homesteaders and the bathhouse with the Townsfolk.
+    sim.economy.highest_tier_order = sim.registry.tier_rank("citizens");
+    for id in ["physician", "bathhouse"] {
+        for (res, amt) in sim.registry.buildings[id].resource_cost.clone() {
+            *sim.stockpile.entry(res).or_insert(0) += amt + 5;
+        }
+    }
+    place_closest(&mut sim, "physician", hx, hy, 10).expect("room for a physician");
+    let tended = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().clone();
+    assert!(sim.fire_cover(&tended, "physician"));
+    sim.fall_ill(street[0]);
+    for _ in 0..(12 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fever(0.1);
+    }
+    assert_eq!(sim.houses_with_fever(), 0, "the physician has the household well in moments");
+
+    sim.economy.highest_tier_order = sim.registry.tier_rank("citizens");
+    place_closest(&mut sim, "bathhouse", hx, hy, 12).expect("room for a bathhouse");
+    let guarded = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().clone();
+    assert!(sim.fire_cover(&guarded, "bathhouse"));
+    let risk = sim.fever_risk(&guarded);
+    assert!(risk < unguarded * 0.5, "a bathhouse keeps most fevers away ({risk} vs {unguarded})");
+
+    // Workshops and empty houses never fall ill.
+    let workshop = sim.buildings.iter().find(|b| b.house.is_none()).unwrap().clone();
+    assert_eq!(sim.fever_risk(&workshop), 0.0);
+}
+
+#[test]
+fn test_a_fever_breaks_out_in_time_and_brings_a_letter() {
+    let mut sim = Simulation::new(packs_path(), None, 33, true).unwrap();
+    assert_eq!(sim.fever.next_in, crate::fever::FIRST_FEVER_DELAY, "a new realm waits for its first fever");
+    fever_street(&mut sim, 8);
+    sim.economy.total_population = 90;
+    sim.chronicle.open_letter = None;
+    sim.chronicle.letter_queue.clear();
+    sim.fever.next_in = 0.5;
+    sim.pending_events.clear();
+    for _ in 0..10 {
+        sim.sim_time += 0.1;
+        sim.step_fever(0.1);
+    }
+    assert!(sim.houses_with_fever() >= 1, "a fever broke out");
+    assert_eq!(sim.fever.outbreaks, 1);
+    assert!(sim.pending_events.iter().any(|e| matches!(e, crate::plugin::SimEvent::FeverNotice { .. })));
+    assert!(sim.pending_events.iter().any(|e| matches!(e, crate::plugin::SimEvent::BannerNotice { text } if text.starts_with("Fever in "))));
+    let letter = sim.chronicle.open_letter.clone().or_else(|| sim.chronicle.letter_queue.first().cloned());
+    assert_eq!(letter.as_deref(), Some("the_sweating_sickness"), "the midwife writes about the fever");
+    assert!(sim.fever.next_in >= 420.0, "the next fever is minutes away");
+
+    // A letter's physician cures every household.
+    sim.cure_all_fevers();
+    assert_eq!(sim.houses_with_fever(), 0);
+
+    // An old save sees its first fever a little after loading.
+    let old: crate::fever::FeverState = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(old.next_in, crate::fever::OLD_SAVE_FEVER_DELAY);
 }

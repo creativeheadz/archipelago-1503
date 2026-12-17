@@ -206,6 +206,11 @@ that lights the street at dusk. It never blackens or collapses a building; the c
 damaged, not destroyed. The notice names the place plainly ("Fire in a Founders' house") and
 the bell is a hand bell, not a siren.
 
+**Fever** is shown without gloom: a yellow flag on a pole by the door, the old quarantine
+signal, stirring in the wind; never a skull, a cross on the door or a death. The notice says "a
+Homesteaders' household", the chime is two soft falling notes, and the letters are about
+nursing, clean water and good sense.
+
 A forecast speaks like the clerk, never like an alarm: "Storm in 1m 40s" in italics in place of
 the hour's name, in the colour of the coming spell, and one notice from the Observatory shortly before
 it breaks.

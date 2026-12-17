@@ -14,6 +14,23 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.21",
+        title: "Fever, the Physician and the Bathhouse",
+        highlights: &[
+            "Fever comes to the town. Now and then a household falls ill: a yellow flag goes up by its door, a soft chime sounds and a notice says where. Nobody dies of it.",
+            "A sick household pays no taxes until it is well, and the fever can pass to the houses close by. The crowded timber homes of the early ages and the Machinists' factory terraces catch it most.",
+            "Build a Physician's House (Civic, with the Homesteaders): a tall plaster house with a green door, herb beds and a mortar and pestle over the step. A household in its reach is well again in moments, and the fever goes no further.",
+            "Build a Bathhouse (Civic, with the Townsfolk): a domed stone hall with a columned porch and a plunge pool. Households in its reach seldom fall ill, and recover twice as fast when they do. Clean water from a well helps a little too.",
+            "Drought makes fever likelier. A yellow alert under the top bar counts the sick houses; click it to go to each in turn. The inspector says whether a house has a physician or a bathhouse in reach.",
+            "A new milestone, The Physician's Door, and four letters about fever: a midwife's lane, ships under the yellow flag, a doctor's map of the Broad Lane pump, and a vaccine at the corner clinic.",
+        ],
+        test_it: &[
+            "Load any save with 60 or more people and set the speed to 4x. Within about a minute a soft chime sounds and a yellow alert appears under the top bar.",
+            "Click the yellow alert to go to the sick house. A yellow flag flies by its door, and the inspector says it pays no taxes.",
+            "Build a Physician's House (Civic) beside it. The household is well again in moments and the flag comes down.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.20",
         title: "Fire and the Fire Watch",
         highlights: &[

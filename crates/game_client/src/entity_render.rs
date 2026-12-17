@@ -2813,6 +2813,9 @@ pub fn pump_sim_events(
             sim_core::SimEvent::FireBell { .. } => {
                 sound.play(SoundEffect::FireBell);
             }
+            sim_core::SimEvent::FeverNotice { .. } => {
+                sound.play(SoundEffect::FeverChime);
+            }
             sim_core::SimEvent::WarOutcome { victory, .. } => {
                 sound.play_stinger(victory);
                 if victory {
@@ -2898,6 +2901,109 @@ pub fn update_fire_glow(
                 seed: b.id as f32 * 1.37,
             },
         ));
+    }
+}
+
+/// The yellow flag a household flies by its door while it is down with fever.
+#[derive(Component)]
+pub struct FeverFlag {
+    building_id: u32,
+}
+
+/// The cloth of a fever flag, which stirs in the wind.
+#[derive(Component)]
+pub struct FeverFlagCloth {
+    seed: f32,
+}
+
+pub fn update_fever_flags(
+    mut commands: Commands,
+    game: Res<GameSim>,
+    flag_q: Query<(Entity, &FeverFlag)>,
+    mut cloth_q: Query<(&mut Transform, &FeverFlagCloth)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut kit: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>, Handle<StandardMaterial>)>>,
+    time: Res<Time>,
+) {
+    let t = time.elapsed_secs();
+    for (mut tf, cloth) in &mut cloth_q {
+        let sway = (t * 2.3 + cloth.seed).sin() * 0.22 + (t * 5.1 + cloth.seed * 1.9).sin() * 0.07;
+        tf.rotation = Quat::from_rotation_y(sway);
+    }
+    let mut flying = std::collections::HashSet::new();
+    for (e, flag) in &flag_q {
+        let still = game.sim.buildings.iter().any(|b| b.id == flag.building_id && b.fever > 0.0);
+        if still {
+            flying.insert(flag.building_id);
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+    let sick: Vec<_> = game.sim.buildings.iter().filter(|b| b.fever > 0.0 && !flying.contains(&b.id)).collect();
+    if sick.is_empty() {
+        return;
+    }
+    let (cube, pole_mat, cloth_mat) = kit
+        .get_or_insert_with(|| {
+            (
+                meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+                materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.30, 0.22, 0.15),
+                    perceptual_roughness: 0.9,
+                    ..default()
+                }),
+                materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.96, 0.82, 0.22),
+                    emissive: LinearRgba::rgb(0.10, 0.08, 0.01),
+                    perceptual_roughness: 0.8,
+                    double_sided: true,
+                    cull_mode: None,
+                    ..default()
+                }),
+            )
+        })
+        .clone();
+    for b in sick {
+        let tile = game.sim.map.get(b.tile_x, b.tile_y);
+        if !tile.explored {
+            continue;
+        }
+        let ground = crate::world_render::tile_surface_y(tile.terrain, tile.elevation);
+        // By the front corner of the plot, clear of the walls
+        let x = b.tile_x as f32 + b.width as f32 - 0.18;
+        let z = b.tile_y as f32 + b.height as f32 - 0.18;
+        commands
+            .spawn((
+                Transform::from_xyz(x, ground, z),
+                Visibility::default(),
+                FeverFlag { building_id: b.id },
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(pole_mat.clone()),
+                    Transform::from_xyz(0.0, 1.05, 0.0).with_scale(Vec3::new(0.07, 2.1, 0.07)),
+                ));
+                p.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(pole_mat.clone()),
+                    Transform::from_xyz(0.0, 2.12, 0.0).with_scale(Vec3::new(0.10, 0.06, 0.10)),
+                ));
+                // The cloth hangs from the pole's top and turns about it
+                p.spawn((
+                    Transform::from_xyz(0.0, 1.80, 0.0),
+                    Visibility::default(),
+                    FeverFlagCloth { seed: b.id as f32 * 0.71 },
+                ))
+                .with_children(|c| {
+                    c.spawn((
+                        Mesh3d(cube.clone()),
+                        MeshMaterial3d(cloth_mat.clone()),
+                        Transform::from_xyz(0.37, 0.0, 0.0).with_scale(Vec3::new(0.70, 0.50, 0.025)),
+                    ));
+                });
+            });
     }
 }
 

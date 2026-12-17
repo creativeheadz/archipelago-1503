@@ -159,6 +159,8 @@ pub const BUILDING_ICON_IDS: &[&str] = &[
     "observatory",
     "fire_watch",
     "well",
+    "physician",
+    "bathhouse",
     // Archetype fallbacks for custom user packs
     "house",
     "cabin",
@@ -206,7 +208,7 @@ impl UiIconBank {
             self.buildings.insert(id.to_string(), tex);
         }
 
-        for id in ["fair", "rain", "storm", "drought", "night", "fire"] {
+        for id in ["fair", "rain", "storm", "drought", "night", "fire", "fever"] {
             let img = paint_weather_icon(id);
             let tex = ctx.load_texture(format!("wx_{}", id), img, TextureOptions::LINEAR);
             self.weather.insert(id.to_string(), tex);
@@ -329,6 +331,20 @@ fn paint_weather_icon(id: &str) -> ColorImage {
                 c.put(x + 1, y, star);
                 c.put(x, y + 1, star);
             }
+        }
+        "fever" => {
+            // The yellow fever flag on its pole
+            let pole = Color32::from_rgb(92, 66, 44);
+            let yellow = Color32::from_rgb(246, 210, 60);
+            c.rect(9, 4, 12, 33, outline);
+            c.rect(10, 5, 11, 32, pole);
+            c.circle(10, 4, 2, Color32::from_rgb(214, 178, 96));
+            c.rect(11, 6, 30, 20, outline);
+            c.rect(12, 7, 29, 19, yellow);
+            c.tri(29, 7, 33, 13, 29, 19, outline);
+            c.tri(29, 8, 31, 13, 29, 18, yellow);
+            c.rect(12, 16, 29, 19, Color32::from_rgb(222, 184, 44));
+            c.rect(5, 32, 17, 34, Color32::from_rgb(120, 104, 84));
         }
         "fire" => {
             // A flame: red outer tongue, orange body, yellow heart
@@ -1253,6 +1269,51 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(23, 17, 24, 22, Color32::from_rgb(200, 180, 140));
             c.rect(20, 22, 27, 27, Color32::from_rgb(120, 82, 50));
             c.rect(36, 15, 39, 16, dark_wood);
+        }
+        "physician" => {
+            let plaster = Color32::from_rgb(236, 226, 204);
+            let green = Color32::from_rgb(52, 112, 78);
+            let brass = Color32::from_rgb(214, 172, 80);
+            // A tall plaster house with a green door, a hanging mortar sign and a herb bed
+            c.rect(8, 14, 34, 42, plaster);
+            c.tri(5, 15, 21, 3, 37, 15, roof_red);
+            c.rect(28, 4, 31, 11, Color32::from_rgb(150, 74, 56));
+            for (x, y) in [(11, 18), (24, 18), (11, 28)] {
+                c.rect(x, y, x + 6, y + 6, Color32::from_rgb(120, 156, 190));
+            }
+            c.rect(24, 30, 31, 42, green);
+            c.circle(29, 36, 1, brass);
+            // The sign on its bracket: a mortar and pestle
+            c.rect(34, 20, 43, 21, dark_wood);
+            c.rect(37, 22, 43, 30, Color32::from_rgb(244, 236, 214));
+            c.tri(38, 25, 42, 25, 40, 29, brass);
+            c.line(40, 25, 42, 22, dark_wood);
+            // Herbs in the bed
+            c.rect(2, 40, 22, 44, Color32::from_rgb(110, 82, 56));
+            for x in [4, 8, 12, 16, 20] {
+                c.circle(x, 39, 2, Color32::from_rgb(86, 150, 80));
+            }
+        }
+        "bathhouse" => {
+            let stone_dark = Color32::from_rgb(132, 128, 120);
+            let copper = Color32::from_rgb(92, 160, 140);
+            let steam = Color32::from_rgb(236, 240, 244);
+            // Steam rising from the dome's vent
+            c.circle(26, 5, 3, steam);
+            c.circle(30, 3, 2, steam);
+            // A low stone hall with a verdigris dome and arched windows
+            c.circle(24, 22, 11, copper);
+            c.rect(12, 22, 36, 26, copper);
+            c.rect(23, 8, 25, 12, stone_dark);
+            c.rect(4, 24, 44, 42, stone);
+            c.rect(4, 24, 44, 26, stone_dark);
+            for x in [8, 18, 28, 37] {
+                c.rect(x, 30, x + 4, 37, Color32::from_rgb(110, 150, 186));
+                c.circle(x + 2, 30, 2, Color32::from_rgb(110, 150, 186));
+            }
+            c.rect(20, 34, 27, 42, dark_wood);
+            // A pool of blue water in front
+            c.rect(6, 43, 42, 46, Color32::from_rgb(96, 170, 210));
         }
         "observatory" => {
             let night = Color32::from_rgb(40, 52, 84);

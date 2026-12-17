@@ -342,3 +342,31 @@ outcome = "The row went up again as it was, in timber and thatch, a little close
 [[stories.choices]]
 label = "Leave them to rebuild"
 outcome = "The families rebuilt as best they could. It took them the whole summer."
+
+[[stories]]
+id = "the_sweating_sickness"
+title = "The Sweating Sickness"
+from = "Martha Crane, midwife"
+trigger = { kind = "fever", max_tier = "citizens" }
+text = """
+Governor,
+
+There is a fever in the lane behind the chapel. It comes on with a sweat and a shaking, and the families keep to their beds and cannot work their trades or pay their dues.
+
+I can nurse them, but I cannot be in every house. A physician from the mainland would know more than I do. Broth and clean water would help in the meantime.
+"""
+
+[[stories.choices]]
+label = "Send for a physician"
+cost = { gold = 120 }
+end_fever = true
+outcome = "A physician came over on the next boat with a bag of powders and a calm manner. Within the week every house in the lane was up and about."
+
+[[stories.choices]]
+label = "Send broth and fish"
+cost = { fish = 8 }
+outcome = "Martha carried broth from door to door. The fever ran its course, but nobody went hungry while it did."
+
+[[stories.choices]]
+label = "Let it run its course"
+outcome = "The lane kept to itself until the fever passed. Martha did what she could."

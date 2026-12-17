@@ -198,6 +198,9 @@ pub struct Simulation {
     /// Fires in the town (older saves see their first one soon after loading).
     #[serde(default)]
     pub fire: crate::fire::FireState,
+    /// Fevers in the town (older saves see their first one a little after loading).
+    #[serde(default)]
+    pub fever: crate::fever::FeverState,
     #[serde(default)]
     pub cultures: Vec<AiCulture>,
     #[serde(default)]
@@ -276,6 +279,7 @@ impl Simulation {
             chronicle: Chronicle::default(),
             weather: Weather::new_realm(),
             fire: crate::fire::FireState::new_realm(),
+            fever: crate::fever::FeverState::new_realm(),
             cultures: Vec::new(),
             unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
@@ -711,6 +715,8 @@ impl Simulation {
             owner_culture_id: None,
             last_damage_time: 0.0,
             burning: 0.0,
+            fever: 0.0,
+            fever_since: 0.0,
         };
 
         let (cx, cy) = entity.center();
@@ -1802,6 +1808,9 @@ impl Simulation {
         // 5g. Fires break out, spread and are put out
         self.step_fire(dt);
 
+        // 5h. Fevers break out, pass along the street and are cured
+        self.step_fever(dt);
+
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
         if self.wind_shift_timer <= 0.0 {
@@ -2825,7 +2834,10 @@ impl Simulation {
                 continue;
             };
             let res_count = self.buildings[idx].house.as_ref().unwrap().residents;
-            total_tax_per_min += tier.base_tax_per_pop_per_min * tax_bonus * res_count;
+            // A household down with fever pays no taxes until it is well again.
+            if self.buildings[idx].fever <= 0.0 {
+                total_tax_per_min += tier.base_tax_per_pop_per_min * tax_bonus * res_count;
+            }
 
             // Consumption & market-stall purchasing
             let stalls_in_range = self.buildings[idx]
@@ -5950,6 +5962,8 @@ impl Simulation {
             owner_culture_id: Some(culture_id),
             last_damage_time: 0.0,
             burning: 0.0,
+            fever: 0.0,
+            fever_since: 0.0,
         });
         Some(id)
     }

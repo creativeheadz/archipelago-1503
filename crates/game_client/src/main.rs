@@ -203,6 +203,7 @@ fn main() {
                 sky::update_rain,
                 sky::update_night_lights,
                 entity_render::update_fire_glow,
+                entity_render::update_fever_flags,
                 sync_entities_and_fx,
                 spin_rotors,
                 building_art::animate_grazers,

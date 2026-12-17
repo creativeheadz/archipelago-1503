@@ -47,3 +47,31 @@ outcome = "The brickmakers got the charcoal, and new walls went up all summer."
 [[stories.choices]]
 label = "Let them settle it themselves"
 outcome = "The two guilds settled it themselves, after a fashion."
+
+[[stories]]
+id = "yellow_flags_on_the_quay"
+title = "Yellow Flags on the Quay"
+from = "Ruth Calloway, Harbour Mistress"
+trigger = { kind = "fever", min_tier = "merchants", max_tier = "merchants" }
+text = """
+Governor,
+
+Two ships came in this morning flying the yellow flag. There is fever aboard, and some of it has already come ashore in the houses by the quay.
+
+The merchants want to land their cargo today. The guilds want the ships held off the point for forty days, as the old ports do, and the sick nursed in the bathhouse.
+"""
+
+[[stories.choices]]
+label = "Hold the ships off the point"
+cost = { gold = 180 }
+end_fever = true
+outcome = "The ships rode at anchor off the point for forty days. The sick ashore were nursed in the bathhouse, and the fever went no further."
+
+[[stories.choices]]
+label = "Let them land their cargo"
+gain = { gold = 260, cloth = 10 }
+outcome = "The cargo came ashore and paid its dues. The fever stayed a while in the houses along the quay."
+
+[[stories.choices]]
+label = "Leave it to the harbour"
+outcome = "The harbour mistress did as she thought best and kept the ships apart from the town."

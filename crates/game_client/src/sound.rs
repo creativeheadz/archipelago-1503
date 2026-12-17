@@ -35,6 +35,8 @@ pub enum SoundEffect {
     Thunder,
     /// The Fire Watch's hand bell, rung when a fire breaks out (an alert).
     FireBell,
+    /// Two soft, low notes when a fever breaks out (an alert).
+    FeverChime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,7 +180,7 @@ struct MixerLevels {
 struct AudioSharedState {
     levels: Mutex<MixerLevels>,
     sfx_queue: Mutex<VecDeque<ActiveSfx>>,
-    sfx_banks: [Arc<Vec<i16>>; 8],
+    sfx_banks: [Arc<Vec<i16>>; 9],
     /// How hard it is raining, 0 to 1, as f32 bits; the mixer plays a rain hiss to match.
     rain_level: AtomicU32,
     last_market_chime: Mutex<Option<Instant>>,
@@ -336,6 +338,7 @@ impl SoundSystem {
             Arc::new(synth_raid_horn()),
             Arc::new(synth_thunder()),
             Arc::new(synth_fire_bell()),
+            Arc::new(synth_fever_chime()),
         ];
 
         let levels = MixerLevels {
@@ -471,6 +474,12 @@ impl SoundSystem {
                     return;
                 }
                 (7, 0.46 * self.settings.alerts_sfx_volume)
+            }
+            SoundEffect::FeverChime => {
+                if !self.settings.alerts_sfx_enabled {
+                    return;
+                }
+                (8, 0.50 * self.settings.alerts_sfx_volume)
             }
         };
 
@@ -1627,6 +1636,25 @@ fn synth_fire_bell() -> Vec<i16> {
             s += (dt * 2400.0 * TAU).sin() * (-dt * 90.0).exp() * 0.3 * strike;
         }
         s * 0.22
+    })
+}
+
+/// Two soft, falling notes on a muted chime (A3 then F3): news to take seriously, not an alarm.
+fn synth_fever_chime() -> Vec<i16> {
+    use std::f32::consts::TAU;
+    synth_stereo(2.0, |t| {
+        let mut s = 0.0;
+        for (start, freq) in [(0.0_f32, 220.0_f32), (0.42, 174.6)] {
+            let dt = t - start;
+            if dt < 0.0 {
+                continue;
+            }
+            let attack = (dt * 60.0).min(1.0);
+            let env = attack * (-dt * 2.4).exp();
+            s += ((dt * freq * TAU).sin() + 0.35 * (dt * freq * 2.0 * TAU).sin() + 0.12 * (dt * freq * 3.01 * TAU).sin())
+                * env;
+        }
+        s * 0.30
     })
 }
 

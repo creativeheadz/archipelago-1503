@@ -13,6 +13,7 @@ set_next_tier_id = "merchants"
 [[tiers]]
 id = "merchants"
 fire_risk = 0.55
+fever_risk = 0.6
 name = "Guildfolk"
 order = 4
 era_year = 1545

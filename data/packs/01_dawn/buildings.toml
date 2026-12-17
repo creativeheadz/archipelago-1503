@@ -203,7 +203,24 @@ service_tags = ["well"]
 unlock_min_pop = 8
 archetype = "stall"
 color = [0.62, 0.60, 0.56]
-description = "A stone well with a little roof, a winch and a bucket. Fires within its reach burn half as long and are half as likely to spread."
+description = "A stone well with a little roof, a winch and a bucket. Fires within its reach burn half as long and are half as likely to spread, and clean water keeps some fevers away."
+
+[[buildings]]
+id = "physician"
+name = "Physician's House"
+max_hp = 600
+category = "civic"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 110
+resource_cost = { wood = 8, stone = 4, tools = 2 }
+upkeep_per_min = 7.0
+influence_radius = 12.0
+service_tags = ["physician"]
+unlock_tier = "settlers"
+archetype = "house"
+color = [0.93, 0.88, 0.74]
+description = "A tall plaster house with a green door, a herb garden and a mortar and pestle over the step. A household down with fever in its reach is well again in moments, and the fever does not pass on."
 
 [[buildings]]
 id = "chapel"

@@ -45,6 +45,23 @@ color = [0.32, 0.48, 0.78]
 description = "Produces Manuscripts, provides Academy education required for Townsfolk/Guildfolk, and unlocks advanced techs."
 
 [[buildings]]
+id = "bathhouse"
+name = "Bathhouse"
+max_hp = 800
+category = "civic"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 160
+resource_cost = { stone = 8, bricks = 6, tools = 2 }
+upkeep_per_min = 10.0
+influence_radius = 12.0
+service_tags = ["bathhouse"]
+unlock_tier = "citizens"
+archetype = "academy"
+color = [0.42, 0.62, 0.70]
+description = "A stone bathhouse under a low dome, steam rising from its vents. Households in its reach seldom fall ill with fever, and those that do recover twice as fast."
+
+[[buildings]]
 id = "archery_range"
 name = "Archery Range"
 max_hp = 1000

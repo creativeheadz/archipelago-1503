@@ -36,6 +36,7 @@ ship as two halves, each still testable on its own.
 | R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
 | R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
 | R19b | Fire (v0.2.20, shipped; pulled forward) | Stakes, story | M | R19a | Fires that break out and spread; the Fire Watch and the Well; a fire alert that flies to each fire; four fire letters |
+| R19c | Fever (v0.2.21, shipped; pulled forward) | Stakes, story | M | R19b | Households fall ill and pay no taxes; the Physician's House and the Bathhouse; yellow flags; four fever letters |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
@@ -63,7 +64,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -480,7 +481,15 @@ Until then every random event was a windfall, and the letters only ever offered 
   spreading; a **Well** (`well`) doubles the burn-down and halves the spread. Drought doubles
   the odds, rain puts fires out. Bell, flames, glow light, a clickable fire alert under the
   top bar and an inspector line in the client.*
-- [ ] **ECO-17** Illness; physician and bathhouse coverage.
+- [x] **ECO-17** Illness; physician and bathhouse coverage. *Shipped in v0.2.21 (`fever.rs`):
+  fevers break out every seven to twelve minutes once the realm has 60 people, weighted by
+  `fever_risk` on the tiers (early timber homes and Machinists' terraces highest). A sick
+  household pays no taxes for 75 seconds and may pass the fever to houses within 2.6 tiles;
+  a household just recovered is safe for four minutes. Nobody dies. A **Physician's House**
+  (`physician` service, Homesteaders) caps a fever at ten seconds and stops it passing on; a
+  **Bathhouse** (`bathhouse`, Townsfolk) cuts the risk to 30% and halves a fever's length; a
+  well in reach cuts the risk to 70%. Drought raises the odds. Yellow flags at the door, a
+  soft chime, a clickable fever alert and an inspector line in the client.*
 - [x] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
   *v0.2.14 added the letter deck with choices (GOAL-03a). v0.2.17 adds the weather
   (`weather.rs`): fair days broken by rain (fields +25%), drought (fields half) and storms
@@ -494,7 +503,14 @@ Until then every random event was a windfall, and the letters only ever offered 
   waterfront, pirates off the point. These wait for fire and illness (ECO-16, ECO-17).
   *v0.2.20 adds four fire letters (`StoryTrigger::Fire`, choice field `end_fires`): a
   weavers' row, the fire office, a burst gas main and a picture house's projection box.
-  Fever and pirates are still to come.*
+  v0.2.21 adds four fever letters (`StoryTrigger::Fever`, choice field `end_fever`): a
+  midwife's lane, ships under the yellow flag, the Broad Lane pump and a vaccine at the corner
+  clinic. Pirates are still to come.*
+
+**Test it (v0.2.21).** Load any save with 60 or more people and set 4x: within about a minute
+a soft chime sounds and a yellow alert appears under the top bar. Click it to go to the sick
+house and its yellow flag, then build a Physician's House beside it: the household is well
+again in moments.
 
 **Test it (v0.2.20).** Load any save with 30 or more people and set 2x: within a minute the
 fire bell rings and a notice says where. Click the orange fire alert under the top bar to go to it, then

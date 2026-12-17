@@ -107,6 +107,12 @@ pub struct BuildingEntity {
     /// Seconds of fire left in the building (0 when it is not burning).
     #[serde(default)]
     pub burning: f32,
+    /// Seconds of fever left in the household (0 when it is well).
+    #[serde(default)]
+    pub fever: f32,
+    /// Simulation time at which the household was last sick (0 = never).
+    #[serde(default)]
+    pub fever_since: f32,
 }
 
 impl BuildingEntity {

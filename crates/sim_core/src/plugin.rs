@@ -40,6 +40,11 @@ pub enum SimEvent {
         x: f32,
         y: f32,
     },
+    /// A fever broke out here; the client sounds a soft chime.
+    FeverNotice {
+        x: f32,
+        y: f32,
+    },
 }
 
 /// Snapshot passed to custom BuildingBehavior plugins so they can read surroundings and apply modifiers.

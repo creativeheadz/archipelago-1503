@@ -790,7 +790,8 @@ pub fn draw_hud(
         .rect
         .bottom();
 
-    // Fires: an orange alert under the top bar while anything burns; a click flies to each in turn.
+    // Fires and fevers: an alert under the top bar for each; a click flies to each place in turn.
+    let mut alert_y = top_bar_bottom + 8.0;
     let fires: Vec<(f32, f32)> = game
         .sim
         .buildings
@@ -799,7 +800,6 @@ pub fn draw_hud(
         .map(|b| b.center())
         .collect();
     if !fires.is_empty() {
-        let orange = egui::Color32::from_rgb(246, 140, 72);
         let text = if fires.len() == 1 {
             "Fire in the town".to_string()
         } else {
@@ -812,35 +812,47 @@ pub fn draw_hud(
             if fires.len() == 1 { "A building is".to_string() } else { format!("{} buildings are", fires.len()) },
             if fires.len() == 1 { "it" } else { "each in turn" }
         );
-        egui::Area::new(egui::Id::new("fire_alert"))
-            .fixed_pos(egui::pos2(12.0, top_bar_bottom + 8.0))
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                oak_frame().inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut go = false;
-                        if let Some(tex) = icons.weather.get("fire") {
-                            go |= ui
-                                .add(egui::Image::new((tex.id(), egui::vec2(22.0, 22.0))).sense(egui::Sense::click()))
-                                .on_hover_text(&tip)
-                                .clicked();
-                        }
-                        go |= ui
-                            .add(
-                                egui::Label::new(egui::RichText::new(text).size(13.5).strong().color(orange))
-                                    .sense(egui::Sense::click()),
-                            )
-                            .on_hover_text(&tip)
-                            .clicked();
-                        if go {
-                            let (fx, fz) = fires[ui_state.fire_cycle % fires.len()];
-                            ui_state.fire_cycle = ui_state.fire_cycle.wrapping_add(1);
-                            rig.target_focus.x = fx;
-                            rig.target_focus.z = fz;
-                        }
-                    });
-                });
-            });
+        let icon = icons.weather.get("fire").map(|t| t.id());
+        let (clicked, bottom) =
+            town_alert(ctx, "fire_alert", alert_y, icon, &text, egui::Color32::from_rgb(246, 140, 72), &tip);
+        alert_y = bottom + 6.0;
+        if clicked {
+            let (fx, fz) = fires[ui_state.fire_cycle % fires.len()];
+            ui_state.fire_cycle = ui_state.fire_cycle.wrapping_add(1);
+            rig.target_focus.x = fx;
+            rig.target_focus.z = fz;
+        }
+    }
+    let sick: Vec<(f32, f32)> = game
+        .sim
+        .buildings
+        .iter()
+        .filter(|b| b.fever > 0.0 && b.owner_culture_id.is_none())
+        .map(|b| b.center())
+        .collect();
+    if !sick.is_empty() {
+        let text = if sick.len() == 1 {
+            "Fever in one house".to_string()
+        } else {
+            format!("Fever in {} houses", sick.len())
+        };
+        let tip = format!(
+            "{} down with fever and paying no taxes until {} well. Fever can pass to the houses close by. \
+             A physician in reach has a household well in moments; a bathhouse in reach keeps most fevers away. \
+             Click to go to {}.",
+            if sick.len() == 1 { "A household is".to_string() } else { format!("{} households are", sick.len()) },
+            if sick.len() == 1 { "it is" } else { "they are" },
+            if sick.len() == 1 { "it" } else { "each in turn" }
+        );
+        let icon = icons.weather.get("fever").map(|t| t.id());
+        let (clicked, _) =
+            town_alert(ctx, "fever_alert", alert_y, icon, &text, egui::Color32::from_rgb(236, 208, 92), &tip);
+        if clicked {
+            let (fx, fz) = sick[ui_state.fever_cycle % sick.len()];
+            ui_state.fever_cycle = ui_state.fever_cycle.wrapping_add(1);
+            rig.target_focus.x = fx;
+            rig.target_focus.z = fz;
+        }
     }
 
     // Status Banner
@@ -1280,6 +1292,33 @@ pub fn draw_hud(
                                             (true, _) => "Covered by a Fire Watch.",
                                             (false, true) => "A well in reach; no Fire Watch.",
                                             _ => "Can catch fire; no Fire Watch in reach.",
+                                        };
+                                        ui.label(egui::RichText::new(cover).size(12.0).color(PARCHMENT_DIM));
+                                    }
+                                }
+
+                                // Fever: whether the household is sick now, and what would help.
+                                if b.owner_culture_id.is_none() && b.house.is_some() {
+                                    let physician = game.sim.fire_cover(&b, "physician");
+                                    let bathhouse = game.sim.fire_cover(&b, "bathhouse");
+                                    if b.fever > 0.0 {
+                                        let help = if physician {
+                                            "The physician is with them."
+                                        } else {
+                                            "No taxes until it is well, and it may pass to the houses close by. A physician in reach would see to it."
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(format!("Down with fever. {}", help))
+                                                .size(13.5)
+                                                .strong()
+                                                .color(egui::Color32::from_rgb(236, 208, 92)),
+                                        );
+                                    } else if game.sim.fever_risk(&b) > 0.0 {
+                                        let cover = match (physician, bathhouse) {
+                                            (true, true) => "A physician and a bathhouse in reach.",
+                                            (true, false) => "A physician in reach; no bathhouse.",
+                                            (false, true) => "A bathhouse in reach; no physician.",
+                                            _ => "Can fall ill with fever; no physician in reach.",
                                         };
                                         ui.label(egui::RichText::new(cover).size(12.0).color(PARCHMENT_DIM));
                                     }
@@ -5027,4 +5066,41 @@ fn draw_save_row(
                 });
             }
         });
+}
+
+/// A small clickable alert under the top bar (a fire, a fever). Returns whether it was clicked
+/// and where its bottom edge is, so the next alert can sit beneath it.
+fn town_alert(
+    ctx: &egui::Context,
+    id: &str,
+    y: f32,
+    icon: Option<egui::TextureId>,
+    text: &str,
+    color: egui::Color32,
+    tip: &str,
+) -> (bool, f32) {
+    let mut go = false;
+    let resp = egui::Area::new(egui::Id::new(id))
+        .fixed_pos(egui::pos2(12.0, y))
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            oak_frame().inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(tex) = icon {
+                        go |= ui
+                            .add(egui::Image::new((tex, egui::vec2(22.0, 22.0))).sense(egui::Sense::click()))
+                            .on_hover_text(tip)
+                            .clicked();
+                    }
+                    go |= ui
+                        .add(
+                            egui::Label::new(egui::RichText::new(text).size(13.5).strong().color(color))
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(tip)
+                        .clicked();
+                });
+            });
+        });
+    (go, resp.response.rect.bottom())
 }

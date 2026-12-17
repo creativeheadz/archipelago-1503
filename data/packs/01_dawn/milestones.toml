@@ -55,6 +55,15 @@ reward = { gold = 250, tools = 8 }
 chronicle = "Two families glazed their windows and called themselves Homesteaders."
 
 [[milestones]]
+id = "the_physicians_door"
+title = "The Physician's Door"
+hint = "Build a Physician's House among the homes. A household down with fever in its reach is well again in moments."
+order = 55
+goal = { kind = "buildings", building = "physician", count = 1 }
+reward = { gold = 150, tools = 4 }
+chronicle = "A physician hung a mortar and pestle over a green door, and the town learnt where to knock at night."
+
+[[milestones]]
 id = "shipyard_on_the_strand"
 title = "A Shipyard on the Strand"
 hint = "Build a Harbor Shipyard on the coast."

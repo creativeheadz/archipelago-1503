@@ -356,6 +356,13 @@ pub struct CitizenTierDef {
     /// far less.
     #[serde(default = "default_house_fire_risk")]
     pub fire_risk: f32,
+    /// How readily a household of this tier falls ill with fever (0 never).
+    #[serde(default = "default_house_fever_risk")]
+    pub fever_risk: f32,
+}
+
+fn default_house_fever_risk() -> f32 {
+    0.6
 }
 
 fn default_house_fire_risk() -> f32 {
@@ -550,6 +557,13 @@ pub enum StoryTrigger {
         #[serde(default)]
         max_tier: Option<String>,
     },
+    /// Opens when a fever breaks out in the realm.
+    Fever {
+        #[serde(default)]
+        min_tier: Option<String>,
+        #[serde(default)]
+        max_tier: Option<String>,
+    },
 }
 
 impl Default for StoryTrigger {
@@ -591,6 +605,9 @@ pub struct StoryChoiceDef {
     /// Every fire in the realm is put out.
     #[serde(default)]
     pub end_fires: bool,
+    /// Every sick household is well again.
+    #[serde(default)]
+    pub end_fever: bool,
     /// What the chronicle records once this choice is made.
     #[serde(default)]
     pub outcome: String,

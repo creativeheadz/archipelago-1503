@@ -35,6 +35,9 @@ pub struct ShowcaseRunner {
     /// Where the Fire Watch stands, and the houses set alight for the fire shot
     pub fire_watch_at: Option<(f32, f32)>,
     pub fire_houses: Vec<u32>,
+    /// Where the physician lives, and the households down with fever for the fever shot
+    pub physician_at: Option<(f32, f32)>,
+    pub fever_houses: Vec<u32>,
 }
 
 impl ShowcaseRunner {
@@ -73,6 +76,8 @@ impl ShowcaseRunner {
             mod_z: 22.0,
             fire_watch_at: None,
             fire_houses: Vec::new(),
+            physician_at: None,
+            fever_houses: Vec::new(),
         })
     }
 }
@@ -106,6 +111,7 @@ pub fn tick_showcase_screenshots(
         sky.fixed_time = Some(crate::sky::AFTERNOON);
         // No chance fires in the staged shots; the fire shot lights its own.
         game.sim.fire.next_in = 99_999.0;
+        game.sim.fever.next_in = 99_999.0;
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -191,6 +197,11 @@ pub fn tick_showcase_screenshots(
                 }
             }
         }
+        // The physician among the houses, a door the whole street can find
+        if let Some(pos) = try_place_fn(&mut game.sim, "physician", 8, 2, 8) {
+            r.era_checks.push(("check_physician".into(), pos.0, pos.1));
+            r.physician_at = Some(pos);
+        }
 
         let ind = try_place_fn(&mut game.sim, "sheep_farm", 9, -7, 10).unwrap_or((hx as f32 + 7.0, hy as f32 - 5.0));
         let _ = try_place_fn(&mut game.sim, "hop_farm", 11, -4, 10);
@@ -241,6 +252,16 @@ pub fn tick_showcase_screenshots(
             ("sand_pit", -8, 3),
         ] {
             let _ = try_place_fn(&mut game.sim, def, era_tile.0 + dx, era_tile.1 + dy, 9);
+        }
+
+        // The bathhouse near the old houses, once the Townsfolk have come
+        if let Some(pos) = [(4, 6), (-4, -8), (12, 6)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "bathhouse", *dx, *dy, 8))
+        {
+            r.era_checks.push(("check_bathhouse".into(), pos.0, pos.1));
+        } else {
+            eprintln!("showcase: could not place bathhouse");
         }
 
         // The Observatory at the quarter's edge, where its dome has a clear sky
@@ -518,7 +539,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 432,
+            78 => 442,
             _ => 0,
         }
     } else if r.era_only {
@@ -545,7 +566,10 @@ pub fn tick_showcase_screenshots(
             f if f == checks_end + 88 => 400,
             f if f == checks_end + 100 => 408,
             f if f == checks_end + 102 => 410,
-            f if f == checks_end + 108 => 432,
+            f if f == checks_end + 110 => 412,
+            f if f == checks_end + 122 => 418,
+            f if f == checks_end + 124 => 420,
+            f if f == checks_end + 130 => 442,
             _ => 0,
         }
     } else {
@@ -1095,9 +1119,90 @@ pub fn tick_showcase_screenshots(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
         }
+        // Fever on a street of houses by day: yellow flags at the doors, the physician near by
+        412 | 418 | 420 if !r.verify_ui && !r.siege_only => {
+            ui.popups.clear();
+            if step == 412 {
+                game.sim.douse_all_fires();
+                sky.fixed_time = Some(0.42);
+                let anchor = r.physician_at.unwrap_or((r.center_x, r.center_z));
+                let mut houses: Vec<(u32, f32, f32)> = game
+                    .sim
+                    .buildings
+                    .iter()
+                    .filter(|b| {
+                        b.burning <= 0.0
+                            && !r.fire_houses.contains(&b.id)
+                            && b.house.as_ref().is_some_and(|h| {
+                                game.sim.registry.tiers.get(&h.tier_id).is_some_and(|t| t.fever_risk >= 0.9)
+                            })
+                    })
+                    .map(|b| {
+                        let (x, z) = b.center();
+                        (b.id, x, z)
+                    })
+                    .collect();
+                houses.sort_by(|a, b| {
+                    let da = (a.1 - anchor.0).powi(2) + (a.2 - anchor.1).powi(2);
+                    let db = (b.1 - anchor.0).powi(2) + (b.2 - anchor.1).powi(2);
+                    da.total_cmp(&db)
+                });
+                // The household nearest the physician, and its two nearest neighbours
+                if let Some(&(_, fx, fz)) = houses.first() {
+                    houses.sort_by(|a, b| {
+                        let da = (a.1 - fx).powi(2) + (a.2 - fz).powi(2);
+                        let db = (b.1 - fx).powi(2) + (b.2 - fz).powi(2);
+                        da.total_cmp(&db)
+                    });
+                }
+                r.fever_houses = houses.iter().take(3).map(|h| h.0).collect();
+                let (sx, sz) = houses.iter().take(3).fold((0.0, 0.0), |acc, h| (acc.0 + h.1, acc.1 + h.2));
+                let n = houses.len().min(3).max(1) as f32;
+                let mid = Vec2::new(sx / n, sz / n);
+                let toward = Vec2::new(anchor.0, anchor.1) - mid;
+                rig.focus = Vec3::new(mid.x + toward.x * 0.5, 0.6, mid.y + toward.y * 0.5);
+                rig.target_focus = rig.focus;
+                rig.distance = 10.0;
+                rig.target_distance = 10.0;
+                rig.yaw = 0.30;
+                rig.target_yaw = 0.30;
+                rig.pitch = 0.66;
+                rig.target_pitch = 0.66;
+                ui.selected_building_id = None;
+            }
+            let ids = r.fever_houses.clone();
+            for b in &mut game.sim.buildings {
+                if ids.contains(&b.id) {
+                    b.fever = 500.0;
+                }
+            }
+            // The notice names the first household's tier, as the game's own would
+            let first = r.fever_houses.first().and_then(|id| game.sim.buildings.iter().find(|b| b.id == *id));
+            let tier = first
+                .and_then(|b| b.house.as_ref())
+                .and_then(|h| game.sim.registry.tiers.get(&h.tier_id))
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| "Townsfolk".into());
+            let tended = first.is_some_and(|b| game.sim.fire_cover(b, "physician"));
+            let place = if tier.ends_with('s') { format!("a {}' household", tier) } else { format!("a {}'s household", tier) };
+            ui.status_banner = Some((
+                if tended {
+                    format!("Fever in {}. The physician is on the way.", place)
+                } else {
+                    format!("Fever in {}, out of the physician's reach.", place)
+                },
+                30.0,
+            ));
+            if step == 420 {
+                let path = r.out_dir.join("fever_and_the_physician.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
         // The title screen, on its page for founding a new realm under a charter
-        412 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        422 if !r.verify_ui && !r.siege_only && !r.era_only => {
             game.sim.douse_all_fires();
+            game.sim.cure_all_fevers();
+            ui.selected_building_id = None;
             ui.status_banner = None;
             ui.status_banner = None;
             sky.fixed_time = Some(crate::sky::AFTERNOON);
@@ -1115,11 +1220,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        427 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        437 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        432 if !r.verify_ui => {
+        442 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

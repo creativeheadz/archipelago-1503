@@ -161,3 +161,34 @@ outcome = "The new box was lined with brick and fitted with steel shutters. The 
 [[stories.choices]]
 label = "Show by daylight for now"
 outcome = "The picture house showed only matinees for a season. The evening crowd went to the dance hall instead."
+
+[[stories]]
+id = "the_clinic_on_the_corner"
+title = "The Clinic on the Corner"
+from = "Ivy Holt, District Nurse"
+trigger = { kind = "fever", min_tier = "engineers" }
+text = """
+Governor,
+
+The fever is back in the old streets by the works. The new clinic has a vaccine for it now. It costs money, and it has to be given to every child to do any good.
+
+We could give it everywhere at once, or begin with the poorer streets and do the rest next year.
+"""
+
+[[stories.choices]]
+label = "Vaccinate every child"
+cost = { gold = 600 }
+end_fever = true
+tax_bonus = 0.08
+tax_bonus_seconds = 600.0
+outcome = "Every child on the isles queued at the clinic in their best clothes. The fever has not been seen since."
+
+[[stories.choices]]
+label = "Begin with the poorer streets"
+cost = { gold = 250 }
+end_fever = true
+outcome = "The clinic began with the streets by the works. The fever went out of them and did not come back that year."
+
+[[stories.choices]]
+label = "Leave it to the families"
+outcome = "Some families paid for the vaccine and some did not. The fever stayed in the old streets a while longer."

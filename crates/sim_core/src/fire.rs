@@ -187,7 +187,7 @@ impl Simulation {
         self.pending_events.push(SimEvent::FireBell { x, y });
         let text = if watched {
             format!("Fire in {}. The Fire Watch is on its way.", name)
-        } else if self.has_fire_watch() {
+        } else if self.has_service("fire_watch") {
             format!("Fire in {}, out of the Fire Watch's reach.", name)
         } else {
             format!(
@@ -205,17 +205,6 @@ impl Simulation {
         }
         self.queue_fire_letter();
         true
-    }
-
-    fn has_fire_watch(&self) -> bool {
-        self.buildings.iter().any(|o| {
-            o.owner_culture_id.is_none()
-                && self
-                    .registry
-                    .buildings
-                    .get(&o.def_id)
-                    .is_some_and(|d| d.service_tags.iter().any(|t| t == "fire_watch"))
-        })
     }
 
     /// Opens a letter about the fire, if the deck holds one the realm has not read.

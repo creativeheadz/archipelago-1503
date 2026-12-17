@@ -33,6 +33,8 @@ pub enum ChronicleKind {
     Weather,
     /// Fires in the town.
     Fire,
+    /// Fevers in the town.
+    Fever,
 }
 
 /// The terms the Crown set when the realm was founded: how the game is won.
@@ -786,6 +788,9 @@ impl Simulation {
         }
         if c.end_fires {
             self.douse_all_fires();
+        }
+        if c.end_fever {
+            self.cure_all_fevers();
         }
         if c.end_weather {
             self.end_weather_now();

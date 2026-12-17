@@ -146,3 +146,33 @@ outcome = "New iron mains went in under the street, and the fire in the old one 
 label = "Shut the street's supply"
 loss = { coal = 12 }
 outcome = "The street went dark until spring. The coal for its lamps sat in the gasworks yard and was taken for other fires."
+
+[[stories]]
+id = "the_pump_on_broad_lane"
+title = "The Pump on Broad Lane"
+from = "Dr Edwin Marsh, of the Dispensary"
+trigger = { kind = "fever", min_tier = "machinists", max_tier = "machinists" }
+text = """
+Governor,
+
+I have marked every case of the fever on a map of the town. They gather around a single pump on Broad Lane like iron filings round a magnet. I believe the water is to blame, not the air.
+
+Take the handle off that pump and the fever should stop. Lay proper sewers under the terraces and it should not come back.
+"""
+
+[[stories.choices]]
+label = "Lay sewers under the terraces"
+cost = { gold = 450, bricks = 24 }
+end_fever = true
+tax_bonus = 0.10
+tax_bonus_seconds = 480.0
+outcome = "Brick sewers went in under every terrace. The fever stopped, and the streets smelled better than anyone could remember."
+
+[[stories.choices]]
+label = "Take the handle off the pump"
+end_fever = true
+outcome = "The parish took the handle off the Broad Lane pump that evening. Within a few days there were no new cases."
+
+[[stories.choices]]
+label = "The water has always been fine"
+outcome = "The pump stayed. Dr Marsh kept marking his map."
