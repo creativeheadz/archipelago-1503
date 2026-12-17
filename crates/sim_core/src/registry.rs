@@ -185,6 +185,8 @@ pub enum BuildingCategory {
     Processing,
     Civic,
     Military,
+    /// Trees, hedges, flower beds, fountains and statues.
+    Ornament,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,6 +292,9 @@ pub struct BuildingDef {
     /// Houses take theirs from the tier that lives in them.
     #[serde(default)]
     pub fire_risk: f32,
+    /// What an ornament adds to the pleasantness of the houses in its reach (0 for most).
+    #[serde(default)]
+    pub beauty: f32,
 }
 
 fn default_footprint() -> [u8; 2] {

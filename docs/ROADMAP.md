@@ -36,6 +36,7 @@ ship as two halves, each still testable on its own.
 | R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
 | R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
 | R19b | Fire (v0.2.20, shipped; pulled forward) | Stakes, story | M | R19a | Fires that break out and spread; the Fire Watch and the Well; a fire alert that flies to each fire; four fire letters |
+| R17a | Gardens (v0.2.22, shipped; pulled forward) | Beauty, cosiness | S | R19c | Shade trees, hedges, flower beds, a fountain and a statue; beauty raises a street's taxes |
 | R19c | Fever (v0.2.21, shipped; pulled forward) | Stakes, story | M | R19b | Households fall ill and pay no taxes; the Physician's House and the Bathhouse; yellow flags; four fever letters |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
@@ -64,7 +65,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -418,7 +419,17 @@ and the golden afternoon is back.
 
 - [ ] **ERA-01** Civic depth: school, bathhouse, guildhall, and a church that grows into a
   cathedral in stages as the monument.
-- [ ] **ERA-02** Ornaments: trees, hedges, fountains, statues, with an attractiveness effect.
+- [x] **ERA-02** Ornaments: trees, hedges, fountains, statues, with an attractiveness effect.
+  *Shipped in v0.2.22: a Gardens tab (`BuildingCategory::Ornament`) with a Shade Tree, Box
+  Hedge, Flower Beds, Fountain (also a `well`) and Statue of the First Governor. `beauty` on
+  the building sums over the ornaments in reach into `HouseState.beauty`, capped at 1.0; a
+  house at full beauty pays 15% more tax. Inspector lines for houses and ornaments; a
+  milestone and two letters. Bandstands, parks and squares that pave themselves wait for
+  ECO-10b.*
+
+**Test it (v0.2.22).** Load any save and open the Gardens tab. Select a house: "A plain
+street". Plant two Shade Trees and a Flower Bed beside it and select it again: "A pleasant
+street", with the extra taxes it pays.
 - [ ] **ERA-03** Tech tree: effects by tag instead of one building id (`registry.rs:325`),
   techs that unlock buildings and units, a tree view. Today there are seven techs.
 - [ ] **FW-06** Building behaviours by tag; the forge aura hard-codes ids (`plugin.rs:94`).

@@ -485,6 +485,11 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "fire_watch" => 2.70,
         "well" => 1.35,
         "physician" => 2.40,
+        "shade_tree" => 2.10,
+        "box_hedge" => 0.75,
+        "flower_bed" => 0.55,
+        "fountain" => 1.55,
+        "statue" => 2.60,
         "bathhouse" => 2.25,
         "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
@@ -649,6 +654,11 @@ pub fn spawn_building_visual(
                 "fire_watch" => spawn_fire_watch(p, bank, &pal, w, d),
                 "well" => spawn_well(p, bank, &pal),
                 "physician" => spawn_physician(p, bank, &pal, w, d),
+                "shade_tree" => spawn_shade_tree(p, bank, &pal),
+                "box_hedge" => spawn_box_hedge(p, bank, &pal),
+                "flower_bed" => spawn_flower_bed(p, bank, &pal),
+                "fountain" => spawn_fountain(p, bank, &pal, w, d),
+                "statue" => spawn_statue(p, bank, &pal, w, d),
                 "bathhouse" => spawn_bathhouse(p, bank, &pal, w, d),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
@@ -3313,6 +3323,124 @@ fn spawn_well(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette) {
     // The bucket on its rope
     box_part(p, &bank.cube, &pal.burlap, [0.0, 0.70, 0.0], [0.012, 0.26, 0.012]);
     cyl_part(p, &bank.cylinder, &pal.coffee_brown, [0.0, 0.54, 0.0], [0.12, 0.10, 0.12]);
+}
+
+fn sphere_part(p: &mut ChildSpawnerCommands, bank: &AssetBank, mat: &Handle<StandardMaterial>, pos: [f32; 3], scale: [f32; 3]) {
+    p.spawn((
+        Mesh3d(bank.sphere.clone()),
+        MeshMaterial3d(mat.clone()),
+        Transform::from_xyz(pos[0], pos[1], pos[2]).with_scale(Vec3::from_array(scale)),
+    ));
+}
+
+fn spawn_shade_tree(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette) {
+    // A ring of stones, a straight trunk and a rounded crown of three lobes
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 0.07, 0.0], [0.62, 0.10, 0.62]);
+    cyl_part(p, &bank.cylinder, &pal.turf, [0.0, 0.10, 0.0], [0.52, 0.06, 0.52]);
+    cyl_part(p, &bank.cylinder, &pal.coffee_brown, [0.0, 0.62, 0.0], [0.12, 1.10, 0.12]);
+    rot_box_part(p, &bank.cube, &pal.coffee_brown, [0.10, 1.08, 0.02], Quat::from_rotation_z(-0.6), [0.06, 0.36, 0.06]);
+    sphere_part(p, bank, &pal.leaf_dark, [0.0, 1.52, 0.0], [0.86, 0.70, 0.86]);
+    sphere_part(p, bank, &pal.leaf_dark, [0.20, 1.40, 0.14], [0.56, 0.50, 0.56]);
+    sphere_part(p, bank, &pal.turf, [-0.16, 1.74, -0.06], [0.54, 0.46, 0.54]);
+    sphere_part(p, bank, &pal.turf, [0.10, 1.86, 0.10], [0.36, 0.30, 0.36]);
+}
+
+fn spawn_box_hedge(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette) {
+    // A clipped hedge filling the tile with a round topiary ball rising from it
+    box_part(p, &bank.cube, &pal.dark_stone, [0.0, 0.05, 0.0], [0.86, 0.06, 0.86]);
+    box_part(p, &bank.cube, &pal.leaf_dark, [0.0, 0.26, 0.0], [0.80, 0.40, 0.80]);
+    box_part(p, &bank.cube, &pal.turf, [0.0, 0.47, 0.0], [0.72, 0.04, 0.72]);
+    cyl_part(p, &bank.cylinder, &pal.coffee_brown, [0.0, 0.52, 0.0], [0.05, 0.10, 0.05]);
+    sphere_part(p, bank, &pal.leaf_dark, [0.0, 0.66, 0.0], [0.30, 0.28, 0.30]);
+}
+
+fn spawn_flower_bed(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette) {
+    // A low timber edge round dark earth, planted in rows of colour
+    box_part(p, &bank.cube, &pal.timber, [0.0, 0.10, 0.0], [0.86, 0.14, 0.86]);
+    box_part(p, &bank.cube, &pal.coffee_brown, [0.0, 0.16, 0.0], [0.78, 0.04, 0.78]);
+    let colours = [&pal.saffron, &pal.wine, &pal.crimson, &pal.salt_white, &pal.cobalt];
+    for row in 0..3 {
+        for col in 0..3 {
+            let x = -0.24 + col as f32 * 0.24;
+            let z = -0.24 + row as f32 * 0.24;
+            sphere_part(p, bank, &pal.leaf_dark, [x, 0.22, z], [0.16, 0.10, 0.16]);
+            let mat = colours[(row * 3 + col * 2) % colours.len()];
+            sphere_part(p, bank, mat, [x, 0.30, z], [0.12, 0.10, 0.12]);
+        }
+    }
+}
+
+fn spawn_fountain(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // A paved square, a round carved basin of water and a column with two bowls
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.06, 0.0], [w * 0.96, 0.08, d * 0.96]);
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [0.0, 0.16, 0.0], [1.56, 0.12, 1.56]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 0.28, 0.0], [1.46, 0.30, 1.46]);
+    // The water sits just above the drum, leaving a ring of stone round it
+    cyl_part(p, &bank.cylinder, &pal.brine_aqua, [0.0, 0.435, 0.0], [1.28, 0.02, 1.28]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 0.68, 0.0], [0.16, 0.56, 0.16]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 0.92, 0.0], [0.62, 0.08, 0.62]);
+    cyl_part(p, &bank.cylinder, &pal.brine_aqua, [0.0, 0.96, 0.0], [0.52, 0.03, 0.52]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 1.10, 0.0], [0.10, 0.30, 0.10]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 1.24, 0.0], [0.30, 0.05, 0.30]);
+    sphere_part(p, bank, &pal.copper, [0.0, 1.32, 0.0], [0.10, 0.10, 0.10]);
+    // Water spilling from the bowls: rings of drops that turn slowly, so the water seems to fall
+    p.spawn((Transform::default(), Visibility::default(), RotorSpin { speed: 0.9 }))
+        .with_children(|spray| {
+            for k in 0..10 {
+                let a = k as f32 * std::f32::consts::TAU / 10.0;
+                let (s, c) = a.sin_cos();
+                spray.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(pal.glass.clone()),
+                    Transform::from_xyz(s * 0.34, 0.76 + (k % 2) as f32 * 0.07, c * 0.34)
+                        .with_scale(Vec3::new(0.06, 0.16, 0.06)),
+                ));
+            }
+            for k in 0..6 {
+                let a = k as f32 * std::f32::consts::TAU / 6.0 + 0.3;
+                let (s, c) = a.sin_cos();
+                spray.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(pal.glass.clone()),
+                    Transform::from_xyz(s * 0.17, 1.14, c * 0.17).with_scale(Vec3::new(0.04, 0.10, 0.04)),
+                ));
+            }
+        });
+    sphere_part(p, bank, &pal.glass, [0.0, 1.44, 0.0], [0.05, 0.14, 0.05]);
+    // Benches facing the water
+    for (x, z, yaw) in [(0.0_f32, 0.88_f32, 0.0_f32), (0.0, -0.88, 0.0), (0.88, 0.0, std::f32::consts::FRAC_PI_2)] {
+        rot_box_part(p, &bank.cube, &pal.timber, [x, 0.22, z], Quat::from_rotation_y(yaw), [0.46, 0.04, 0.12]);
+    }
+}
+
+fn spawn_statue(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // Steps, a stone plinth with a brass plaque, and the governor in green bronze
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.06, 0.0], [w * 0.96, 0.08, d * 0.96]);
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.16, 0.0], [1.10, 0.14, 1.10]);
+    box_part(p, &bank.cube, &pal.dark_stone, [0.0, 0.26, 0.0], [0.86, 0.08, 0.86]);
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.62, 0.0], [0.62, 0.66, 0.62]);
+    box_part(p, &bank.cube, &pal.dark_stone, [0.0, 0.98, 0.0], [0.72, 0.08, 0.72]);
+    box_part(p, &bank.cube, &pal.gold_brass, [0.0, 0.62, 0.315], [0.30, 0.16, 0.02]);
+    let bronze = &pal.verdigris;
+    // Legs, a long coat, the torso, a head with a tricorn, one arm raised toward the harbour
+    for side in [-1.0_f32, 1.0] {
+        box_part(p, &bank.cube, bronze, [side * 0.08, 1.20, 0.0], [0.10, 0.36, 0.12]);
+    }
+    box_part(p, &bank.cube, bronze, [0.0, 1.36, 0.0], [0.32, 0.36, 0.20]);
+    box_part(p, &bank.cube, bronze, [0.0, 1.62, 0.0], [0.28, 0.30, 0.18]);
+    sphere_part(p, bank, bronze, [0.0, 1.86, 0.0], [0.15, 0.17, 0.15]);
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(bronze.clone()),
+        Transform::from_xyz(0.0, 1.96, 0.0).with_scale(Vec3::new(0.24, 0.08, 0.24)),
+    ));
+    rot_box_part(p, &bank.cube, bronze, [0.20, 1.86, 0.06], Quat::from_rotation_z(-0.5) * Quat::from_rotation_x(-0.5), [0.07, 0.34, 0.07]);
+    rot_box_part(p, &bank.cube, bronze, [-0.17, 1.52, 0.04], Quat::from_rotation_z(0.15), [0.07, 0.30, 0.07]);
+    box_part(p, &bank.cube, &pal.salt_white, [-0.19, 1.36, 0.08], [0.06, 0.16, 0.06]);
+    // Clipped box at the plinth's four corners
+    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        sphere_part(p, bank, &pal.leaf_dark, [sx * 0.66, 0.30, sz * 0.66], [0.24, 0.22, 0.24]);
+    }
 }
 
 fn spawn_physician(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {

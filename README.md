@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.21`)
+# Archipelago (`v0.2.22`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,9 +6,12 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.21)
+## Screenshots (In-Game v0.2.22)
 
-### Fever on a Homesteaders' Street: Yellow Flags at the Doors and the Physician on the Way
+### A Fountain in the Square: Lime Trees, Flower Beds, Clipped Box and the First Governor in Bronze
+![A Fountain in the Square](assets/screenshots/a_fountain_in_the_square.png)
+
+### Fever on a Crowded Street: Yellow Flags at the Doors and the Physician on the Way
 ![Fever and the Physician](assets/screenshots/fever_and_the_physician.png)
 
 ### Fire in the Town at Dusk: Three Houses Alight and the Fire Watch's Bell Tower
@@ -90,7 +93,8 @@ You can also build the AppImage locally from source anytime:
   - **Weather and bad news:** fair days are broken by **rain** (fields and pastures work faster), **drought** (they bring in half) and **storms** (dark skies, slanting rain, lightning and thunder; fishers stay ashore and ships out at sea are battered, though never sunk). Ships at a Contor's or Shipyard's quay ride a storm out and are mended there; the **Great Lighthouse's** light keeps ships safe far out. Storms and droughts bring letters with bad news for every age, from a boat on the bar to power lines down in the gale. The weather sits in the top bar beside the wind, and an **Observatory** forecasts what comes next.
   - **Fire:** now and then a spark catches in a timber house or a hot workshop (charcoal, smelting, brewing, glass, gas). The bell rings, the building burns with flames and smoke and does no work, and with nobody to fight it the fire leaps to its neighbours. Buildings lose strength but never burn down. A **Fire Watch** (bell tower, pump cart, ladders) puts out any fire in its reach in moments; a **Well** halves a fire's time and reach. Drought makes fires likelier, rain puts them out, and an orange alert under the top bar takes you to each fire.
   - **Fever:** now and then a household falls ill. A yellow flag goes up by its door, it pays no taxes until it is well, and the fever can pass along a crowded street. Nobody dies of it. Early timber homes and the factory terraces of the Machinists catch it most. A **Physician's House** (green door, herb beds, a mortar and pestle sign) has a household in its reach well in moments and stops the fever passing on; a **Bathhouse** (dome, columned porch, plunge pool) keeps most fevers away; clean water from a **Well** helps a little. Drought makes fever likelier, and a yellow alert under the top bar takes you to each sick house.
-  - A **milestone chain** of 31 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
+  - **Gardens:** a new build tab of ornaments: **Shade Trees**, **Box Hedges**, **Flower Beds**, a **Fountain** and a **Statue of the First Governor**. Each makes the houses in its reach pleasanter, and a pleasant street pays up to 15% more in taxes. The inspector says how pleasant a street is. The fountain's clean water also serves as a well against fire and fever.
+  - A **milestone chain** of 32 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
   - The **Chronicle** window (`C`, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.
   - **A title screen** over the slowly turning isles: **Continue** the latest realm, **Found a New Realm** (map size, mode, seed and charter), **Load a Saved Realm**, or leave. The Game Menu's **Title Screen** button brings it back while your realm waits.
   - **Charters, the ways to win:** *The Long Road* (house 10 families of the last age), *A Merchant Realm* (100,000 Gold in the treasury), *The Great Lighthouse* (raise the wonder on the shore), *Lord of the Isles* (every rival yields), or *A Free Charter* with no terms. Progress sits in the corner panel; when the terms are met the **Crown's Verdict** arrives with a ledger of the realm, and you can build on. Older saves can take up a charter from the Chronicle's Milestones tab.
@@ -225,7 +229,7 @@ cargo test --workspace
 Choose a charter when you found the realm: it says how this game is won. The corner panel always shows the next milestone, and each one pays a reward; the steps below follow the same road.
 
 1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
-2. **Homesteaders & Townsfolk:** At 8+ pop, sink a **Well** or two among the houses, and once the hamlet has 20 people put up a **Fire Watch** before the first fire comes. Once the first Homesteaders move in, open a **Physician's House** among the homes, and add a **Bathhouse** when the Townsfolk come. Build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
+2. **Homesteaders & Townsfolk:** At 8+ pop, sink a **Well** or two among the houses, and once the hamlet has 20 people put up a **Fire Watch** before the first fire comes. Once the first Homesteaders move in, open a **Physician's House** among the homes, and add a **Bathhouse** when the Townsfolk come. Plant **Shade Trees**, **Box Hedges** and **Flower Beds** along the streets, and give the Townsfolk a **Fountain** on a square (Gardens tab): pleasant streets pay more. Build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
 3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
 4. **Guildfolk & Notables:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**. Then dig **Quartz Sand** on a beach for the **Glassworks**, set a **Paper Mill** by the water to feed a **Printing House**, plant **Coffee** for a **Roastery** and **Coffee House**, and open an **Emporium**: Guildfolk with books, coffee and a coffee house in reach become **Notables**, who also want **Glass**, **Clocks** and a **University**. Raise an **Observatory** to read the weather ahead, and launch **East Indiamen** to raise your trade income.
 5. **Machinists:** Sink a **Coal Mine** by a mountain, build an **Engine Works** and a **Gasworks**, and feed your Notables **Tinned Food** from a **Cannery** through a **Market Hall**: they become **Machinists**, and the Harbor Shipyard can build **Paddle Steamers**.
@@ -238,8 +242,8 @@ Choose a charter when you found the realm: it says how this game is won. The cor
 
 All content is loaded from `data/packs/` in ascending `load_order`:
 
-- `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the `fire_watch`, `well` and `physician`, the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
-- `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `bathhouse`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
+- `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the `fire_watch`, `well` and `physician`, the garden ornaments (`shade_tree`, `box_hedge`, `flower_bed`, `fountain`), the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
+- `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `bathhouse`, `statue`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
 - `data/packs/03_manufactories/` — *The Age of Manufactories*: `quartz_sand`, `glass`, `paper`, `books`, `clocks`, `coffee_beans`, `coffee`; `sand_pit`, `glassworks`, `paper_mill`, `printing_house`, `clockmaker`, `coffee_plantation`, `coffee_roastery`, `coffeehouse`, `emporium`, `university`, `observatory`, the `great_lighthouse` wonder; the `musketeer` and the `indiaman` (East Indiaman); and Tier 5 `notables` (**Notables**). Needs `forge_academy`.
 - `data/packs/04_age_of_steam/` — *The Age of Steam*: `coal`, `steam_engines`, `canned_food`; `coal_mine`, `engine_works`, `textile_mill`, `gasworks`, `cannery`, `market_hall`; the `steamship` (Paddle Steamer); and Tier 6 `machinists` (**Machinists**). Needs `manufactories`.
 - `data/packs/05_electric_age/` — *The Electric Age*: `copper`, `light_bulbs`, `wireless_sets`; `copper_mine`, `power_station`, `lamp_works`, `wireless_works`, `tram_depot`, `picture_house`, `department_store`, `airship_mast`; the `airship`; and Tier 7 `engineers` (**Engineers**). Needs `steam`.

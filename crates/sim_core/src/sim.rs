@@ -685,6 +685,7 @@ impl Simulation {
                 stalls_in_range: Vec::new(),
                 missing_for_upgrade: Vec::new(),
                 market_buy_timer: 1.0,
+                beauty: 0.0,
             })
         } else {
             None
@@ -1870,7 +1871,7 @@ impl Simulation {
         }
 
         // Collect service providers
-        let service_providers: Vec<(u16, f32, f32, f32, Vec<String>, Vec<String>)> = self
+        let service_providers: Vec<(u16, f32, f32, f32, Vec<String>, Vec<String>, f32)> = self
             .buildings
             .iter()
             .filter_map(|b| {
@@ -1878,7 +1879,7 @@ impl Simulation {
                     return None;
                 }
                 let def = self.registry.buildings.get(&b.def_id)?;
-                if def.service_tags.is_empty() && def.sells_resources.is_empty() {
+                if def.service_tags.is_empty() && def.sells_resources.is_empty() && def.beauty <= 0.0 {
                     return None;
                 }
                 let (cx, cy) = b.center();
@@ -1889,6 +1890,7 @@ impl Simulation {
                     def.influence_radius,
                     def.service_tags.clone(),
                     def.sells_resources.clone(),
+                    def.beauty,
                 ))
             })
             .collect();
@@ -1904,7 +1906,8 @@ impl Simulation {
             if let Some(house) = &mut b.house {
                 let mut services = HashSet::new();
                 let mut sells = HashSet::new();
-                for (isl, sx, sy, rad, tags, goods) in &service_providers {
+                let mut beauty = 0.0_f32;
+                for (isl, sx, sy, rad, tags, goods, charm) in &service_providers {
                     let pad = if tags.iter().any(|t| t == "market") {
                         1.5
                     } else {
@@ -1919,10 +1922,12 @@ impl Simulation {
                         for g in goods {
                             sells.insert(g.clone());
                         }
+                        beauty += *charm;
                     }
                 }
                 house.services_in_range = services.into_iter().collect();
                 house.stalls_in_range = sells.into_iter().collect();
+                house.beauty = beauty.min(crate::economy::MAX_BEAUTY);
             }
         }
 
@@ -2835,8 +2840,10 @@ impl Simulation {
             };
             let res_count = self.buildings[idx].house.as_ref().unwrap().residents;
             // A household down with fever pays no taxes until it is well again.
+            // A pleasant street, with ornaments in reach, pays a little more.
             if self.buildings[idx].fever <= 0.0 {
-                total_tax_per_min += tier.base_tax_per_pop_per_min * tax_bonus * res_count;
+                let charm = 1.0 + crate::economy::BEAUTY_TAX_BONUS * self.buildings[idx].house.as_ref().unwrap().beauty;
+                total_tax_per_min += tier.base_tax_per_pop_per_min * tax_bonus * res_count * charm;
             }
 
             // Consumption & market-stall purchasing
@@ -5933,6 +5940,7 @@ impl Simulation {
                 stalls_in_range: Vec::new(),
                 missing_for_upgrade: Vec::new(),
                 market_buy_timer: 1.0,
+                beauty: 0.0,
             })
         } else {
             None

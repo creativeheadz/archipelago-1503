@@ -75,3 +75,34 @@ outcome = "The cargo came ashore and paid its dues. The fever stayed a while in 
 [[stories.choices]]
 label = "Leave it to the harbour"
 outcome = "The harbour mistress did as she thought best and kept the ships apart from the town."
+
+[[stories]]
+id = "a_sculptors_offer"
+title = "A Sculptor's Offer"
+from = "Giulia Marchetti, sculptor"
+trigger = { kind = "random", min_tier = "merchants", max_tier = "notables", requires_building = "statue" }
+text = """
+Governor,
+
+I have admired the statue of your first governor on the square. It is honest work, though the hands could be finer.
+
+I could carve a pair of stone lions for its plinth. Or, more cheaply, a sundial for the square, so the town can set its clocks by the sun.
+"""
+
+[[stories.choices]]
+label = "Commission the lions"
+cost = { gold = 260, stone = 10 }
+tax_bonus = 0.08
+tax_bonus_seconds = 420.0
+outcome = "Two stone lions settled on the plinth. People came from the other isles to see them, and spent their money on the square."
+
+[[stories.choices]]
+label = "A sundial will do"
+cost = { gold = 80 }
+tax_bonus = 0.03
+tax_bonus_seconds = 300.0
+outcome = "A sundial went up on the square. The town argued for a month about whether it was right."
+
+[[stories.choices]]
+label = "Thank her and decline"
+outcome = "Signora Marchetti took the next boat to a richer port."

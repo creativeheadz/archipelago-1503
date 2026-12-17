@@ -70,7 +70,15 @@ pub struct HouseState {
     pub stalls_in_range: Vec<String>,
     pub missing_for_upgrade: Vec<String>,
     pub market_buy_timer: f32,
+    /// How pleasant the street is: the beauty of the ornaments in reach, up to MAX_BEAUTY.
+    #[serde(default)]
+    pub beauty: f32,
 }
+
+/// A street can be no pleasanter than this, however many ornaments stand in reach.
+pub const MAX_BEAUTY: f32 = 1.0;
+/// Taxes a house at full beauty pays on top of its usual dues.
+pub const BEAUTY_TAX_BONUS: f32 = 0.15;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildingEntity {

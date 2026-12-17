@@ -3116,3 +3116,54 @@ fn test_a_fever_breaks_out_in_time_and_brings_a_letter() {
     let old: crate::fever::FeverState = serde_json::from_value(serde_json::json!({})).unwrap();
     assert_eq!(old.next_in, crate::fever::OLD_SAVE_FEVER_DELAY);
 }
+
+#[test]
+fn test_ornaments_make_a_street_pleasant_and_raise_its_taxes() {
+    let mut sim = Simulation::new(packs_path(), None, 41, true).unwrap();
+    let street = fever_street(&mut sim, 4);
+    sim.economy.total_population = 90;
+    sim.step(0.05);
+    let plain_tax = sim.economy.tax_gold_per_min;
+    let house = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().clone();
+    assert_eq!(house.house.as_ref().unwrap().beauty, 0.0, "a bare street has no charm");
+
+    for id in ["shade_tree", "box_hedge", "flower_bed", "fountain", "statue"] {
+        let def = sim.registry.buildings.get(id).unwrap_or_else(|| panic!("{id} in the packs")).clone();
+        assert!(def.beauty > 0.0, "{id} adds beauty");
+        assert_eq!(def.category, crate::registry::BuildingCategory::Ornament, "{id} is an ornament");
+        assert!(def.outputs.is_empty(), "{id} makes nothing, so it never asks for a road");
+    }
+    assert!(sim.registry.buildings["fountain"].service_tags.iter().any(|t| t == "well"), "a fountain serves as a well");
+
+    sim.economy.highest_tier_order = sim.registry.tier_rank("merchants");
+    for id in ["fountain", "statue"] {
+        for (res, amt) in sim.registry.buildings[id].resource_cost.clone() {
+            *sim.stockpile.entry(res).or_insert(0) += amt + 5;
+        }
+    }
+    for id in ["shade_tree", "shade_tree", "flower_bed", "fountain"] {
+        sim.economy.highest_tier_order = sim.registry.tier_rank("merchants");
+        place_closest(&mut sim, id, house.tile_x, house.tile_y, 6).unwrap_or_else(|| panic!("room for {id}"));
+    }
+    sim.step(0.05);
+    let charmed = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().house.as_ref().unwrap().beauty;
+    assert!(charmed > 0.5, "trees, flowers and a fountain make the street pleasant ({charmed})");
+    assert!(sim.economy.tax_gold_per_min > plain_tax * 1.02, "a pleasant street pays more");
+
+    // However many ornaments crowd in, the charm has a ceiling.
+    sim.economy.highest_tier_order = sim.registry.tier_rank("merchants");
+    place_closest(&mut sim, "statue", house.tile_x, house.tile_y, 8).expect("room for a statue");
+    for _ in 0..6 {
+        place_closest(&mut sim, "box_hedge", house.tile_x, house.tile_y, 6);
+    }
+    sim.step(0.05);
+    let full = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().house.as_ref().unwrap().beauty;
+    assert!(full <= crate::economy::MAX_BEAUTY + 1e-6, "beauty is capped ({full})");
+    let ornament_warnings = sim
+        .buildings
+        .iter()
+        .filter(|b| sim.registry.buildings.get(&b.def_id).is_some_and(|d| d.beauty > 0.0))
+        .filter(|b| b.connectivity_warning.is_some())
+        .count();
+    assert_eq!(ornament_warnings, 0, "ornaments never warn about roads");
+}

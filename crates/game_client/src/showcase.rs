@@ -38,6 +38,8 @@ pub struct ShowcaseRunner {
     /// Where the physician lives, and the households down with fever for the fever shot
     pub physician_at: Option<(f32, f32)>,
     pub fever_houses: Vec<u32>,
+    /// The fountain at the heart of the staged garden square
+    pub square_at: Option<(f32, f32)>,
 }
 
 impl ShowcaseRunner {
@@ -78,6 +80,7 @@ impl ShowcaseRunner {
             fire_houses: Vec::new(),
             physician_at: None,
             fever_houses: Vec::new(),
+            square_at: None,
         })
     }
 }
@@ -262,6 +265,36 @@ pub fn tick_showcase_screenshots(
             r.era_checks.push(("check_bathhouse".into(), pos.0, pos.1));
         } else {
             eprintln!("showcase: could not place bathhouse");
+        }
+
+        // A garden square: a fountain and a statue, with trees, hedges and flower beds round them
+        if let Some(pos) = [(11, 7), (14, 3), (-5, 9), (6, 11)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "fountain", *dx, *dy, 5))
+        {
+            r.era_checks.push(("check_fountain".into(), pos.0, pos.1));
+            r.square_at = Some(pos);
+            let (fx, fy) = (pos.0 as i32 - hx as i32 - 1, pos.1 as i32 - hy as i32 - 1);
+            if let Some(sp) = try_place_fn(&mut game.sim, "statue", fx + 3, fy, 3) {
+                r.era_checks.push(("check_statue".into(), sp.0, sp.1));
+            }
+            for (dx, dy, id) in [
+                (-2, -2, "shade_tree"),
+                (3, -2, "shade_tree"),
+                (-2, 3, "shade_tree"),
+                (-1, -2, "box_hedge"),
+                (0, -2, "box_hedge"),
+                (1, -2, "box_hedge"),
+                (2, -2, "box_hedge"),
+                (-2, 0, "flower_bed"),
+                (-2, 1, "flower_bed"),
+                (0, 3, "flower_bed"),
+                (1, 3, "flower_bed"),
+            ] {
+                let _ = try_place_fn(&mut game.sim, id, fx + dx, fy + dy, 1);
+            }
+        } else {
+            eprintln!("showcase: could not place the fountain");
         }
 
         // The Observatory at the quarter's edge, where its dome has a clear sky
@@ -539,7 +572,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 442,
+            78 => 452,
             _ => 0,
         }
     } else if r.era_only {
@@ -569,7 +602,10 @@ pub fn tick_showcase_screenshots(
             f if f == checks_end + 110 => 412,
             f if f == checks_end + 122 => 418,
             f if f == checks_end + 124 => 420,
-            f if f == checks_end + 130 => 442,
+            f if f == checks_end + 132 => 422,
+            f if f == checks_end + 142 => 428,
+            f if f == checks_end + 144 => 430,
+            f if f == checks_end + 150 => 452,
             _ => 0,
         }
     } else {
@@ -1198,8 +1234,31 @@ pub fn tick_showcase_screenshots(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
         }
+        // The garden square on a bright morning: fountain, statue, trees, hedges and flowers
+        422 | 428 | 430 if !r.verify_ui && !r.siege_only => {
+            ui.popups.clear();
+            if step == 422 {
+                game.sim.douse_all_fires();
+                game.sim.cure_all_fevers();
+                ui.status_banner = None;
+                sky.fixed_time = Some(0.36);
+                let (sx, sz) = r.square_at.unwrap_or((r.center_x, r.center_z));
+                rig.focus = Vec3::new(sx + 0.8, 0.4, sz + 0.4);
+                rig.target_focus = rig.focus;
+                rig.distance = 9.0;
+                rig.target_distance = 9.0;
+                rig.yaw = 0.55;
+                rig.target_yaw = 0.55;
+                rig.pitch = 0.56;
+                rig.target_pitch = 0.56;
+            }
+            if step == 430 {
+                let path = r.out_dir.join("a_fountain_in_the_square.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
         // The title screen, on its page for founding a new realm under a charter
-        422 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        432 if !r.verify_ui && !r.siege_only && !r.era_only => {
             game.sim.douse_all_fires();
             game.sim.cure_all_fevers();
             ui.selected_building_id = None;
@@ -1220,11 +1279,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        437 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        447 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        442 if !r.verify_ui => {
+        452 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

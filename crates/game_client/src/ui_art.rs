@@ -161,6 +161,11 @@ pub const BUILDING_ICON_IDS: &[&str] = &[
     "well",
     "physician",
     "bathhouse",
+    "shade_tree",
+    "box_hedge",
+    "flower_bed",
+    "fountain",
+    "statue",
     // Archetype fallbacks for custom user packs
     "house",
     "cabin",
@@ -1269,6 +1274,76 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(23, 17, 24, 22, Color32::from_rgb(200, 180, 140));
             c.rect(20, 22, 27, 27, Color32::from_rgb(120, 82, 50));
             c.rect(36, 15, 39, 16, dark_wood);
+        }
+        "shade_tree" => {
+            let leaf = Color32::from_rgb(70, 132, 64);
+            let leaf_light = Color32::from_rgb(110, 172, 86);
+            c.rect(10, 40, 38, 44, stone);
+            c.rect(12, 38, 36, 41, Color32::from_rgb(96, 150, 74));
+            c.rect(22, 22, 26, 40, Color32::from_rgb(110, 76, 46));
+            c.circle(24, 16, 13, leaf);
+            c.circle(14, 22, 8, leaf);
+            c.circle(34, 22, 8, leaf);
+            c.circle(20, 11, 6, leaf_light);
+            c.circle(29, 14, 4, leaf_light);
+        }
+        "box_hedge" => {
+            let leaf = Color32::from_rgb(62, 120, 58);
+            let leaf_light = Color32::from_rgb(98, 160, 80);
+            c.rect(5, 26, 43, 42, leaf);
+            c.rect(5, 26, 43, 28, leaf_light);
+            for x in [10, 20, 30, 38] {
+                c.rect(x, 32, x + 2, 33, Color32::from_rgb(48, 96, 46));
+            }
+            c.rect(23, 18, 25, 26, Color32::from_rgb(110, 76, 46));
+            c.circle(24, 13, 8, leaf);
+            c.circle(22, 11, 3, leaf_light);
+        }
+        "flower_bed" => {
+            c.rect(4, 26, 44, 42, Color32::from_rgb(150, 104, 60));
+            c.rect(7, 28, 41, 39, Color32::from_rgb(98, 66, 42));
+            let petals = [
+                Color32::from_rgb(240, 178, 56),
+                Color32::from_rgb(160, 112, 196),
+                Color32::from_rgb(214, 70, 76),
+                Color32::from_rgb(244, 240, 226),
+            ];
+            for (k, (x, y)) in [(11, 31), (19, 33), (27, 31), (35, 33), (15, 36), (23, 37), (31, 36), (39, 37)].iter().enumerate() {
+                c.circle(*x, *y + 2, 2, Color32::from_rgb(70, 130, 64));
+                c.circle(*x, *y - 1, 3, petals[k % petals.len()]);
+            }
+        }
+        "fountain" => {
+            let water = Color32::from_rgb(110, 184, 226);
+            let stone_dark = Color32::from_rgb(132, 128, 120);
+            c.rect(4, 32, 44, 44, stone);
+            c.rect(4, 32, 44, 34, stone_dark);
+            c.rect(8, 30, 40, 33, water);
+            c.rect(22, 14, 26, 32, stone);
+            c.rect(14, 18, 34, 21, stone);
+            c.rect(16, 16, 32, 18, water);
+            c.circle(24, 8, 3, water);
+            c.rect(23, 9, 25, 14, water);
+            for (x0, x1) in [(15, 11), (33, 37)] {
+                c.line(x0, 21, x1, 30, water);
+            }
+        }
+        "statue" => {
+            let bronze = Color32::from_rgb(86, 150, 128);
+            let stone_dark = Color32::from_rgb(132, 128, 120);
+            c.rect(6, 40, 42, 45, stone_dark);
+            c.rect(12, 26, 36, 40, stone);
+            c.rect(10, 24, 38, 26, stone_dark);
+            c.rect(20, 32, 28, 35, Color32::from_rgb(214, 172, 80));
+            // The governor: coat, head and tricorn, an arm raised
+            c.rect(20, 12, 28, 24, bronze);
+            c.rect(19, 18, 29, 24, bronze);
+            c.circle(24, 9, 3, bronze);
+            c.rect(19, 5, 29, 6, bronze);
+            c.line(28, 13, 34, 5, bronze);
+            c.line(29, 13, 35, 6, bronze);
+            c.circle(8, 40, 3, Color32::from_rgb(62, 120, 58));
+            c.circle(40, 40, 3, Color32::from_rgb(62, 120, 58));
         }
         "physician" => {
             let plaster = Color32::from_rgb(236, 226, 204);

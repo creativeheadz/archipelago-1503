@@ -91,6 +91,15 @@ reward = { gold = 400, bricks = 10 }
 chronicle = "With four Townsfolk households the hamlet became a market town."
 
 [[milestones]]
+id = "a_fountain_in_the_square"
+title = "A Fountain in the Square"
+hint = "Build a Fountain among the Townsfolk's houses (Gardens tab). Trees, hedges and flower beds help too: a pleasant street pays more in taxes."
+order = 85
+goal = { kind = "buildings", building = "fountain", count = 1 }
+reward = { gold = 200, stone = 10 }
+chronicle = "Water rose in the new fountain on the square, and the children threw in their first coins."
+
+[[milestones]]
 id = "tools_of_the_trade"
 title = "Tools of the Trade"
 hint = "Build the iron chain: Iron Ore Mine, Ore Smelter and a Toolmaker."

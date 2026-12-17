@@ -206,6 +206,11 @@ that lights the street at dusk. It never blackens or collapses a building; the c
 damaged, not destroyed. The notice names the place plainly ("Fire in a Founders' house") and
 the bell is a hand bell, not a siren.
 
+**Gardens** are made from the same few shapes as the rest of the town: rounded crowns of two
+greens on a straight trunk, clipped box as soft blocks, flower beds as rows of small round
+blooms in the Bible's accent colours, and stone and green bronze for fountains and statues. No
+lawn textures, no realistic foliage; a garden should read as tended, not wild.
+
 **Fever** is shown without gloom: a yellow flag on a pole by the door, the old quarantine
 signal, stirring in the wind; never a skull, a cross on the door or a death. The notice says "a
 Homesteaders' household", the chime is two soft falling notes, and the letters are about

@@ -62,6 +62,23 @@ color = [0.42, 0.62, 0.70]
 description = "A stone bathhouse under a low dome, steam rising from its vents. Households in its reach seldom fall ill with fever, and those that do recover twice as fast."
 
 [[buildings]]
+id = "statue"
+name = "Statue of the First Governor"
+max_hp = 900
+category = "ornament"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 300
+resource_cost = { stone = 16, steel = 4, tools = 2 }
+upkeep_per_min = 2.0
+influence_radius = 8.0
+beauty = 0.5
+unlock_tier = "merchants"
+archetype = "stall"
+color = [0.82, 0.80, 0.74]
+description = "The first governor in green bronze on a stone plinth, a hand raised toward the harbour, with clipped box at the corners. The pride of a Guildfolk square."
+
+[[buildings]]
 id = "archery_range"
 name = "Archery Range"
 max_hp = 1000

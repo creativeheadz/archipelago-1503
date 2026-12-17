@@ -370,3 +370,31 @@ outcome = "Martha carried broth from door to door. The fever ran its course, but
 [[stories.choices]]
 label = "Let it run its course"
 outcome = "The lane kept to itself until the fever passed. Martha did what she could."
+
+[[stories]]
+id = "coins_in_the_fountain"
+title = "Coins in the Fountain"
+from = "Tobias Wren, Keeper of the Square"
+trigger = { kind = "random", min_tier = "citizens", requires_building = "fountain" }
+text = """
+Governor,
+
+The children have taken to throwing coins in the new fountain and making wishes. By the end of the month there was a fair handful at the bottom of the basin.
+
+We could fish them out for the treasury. Or we could leave them where they are and let the square keep its luck.
+"""
+
+[[stories.choices]]
+label = "Fish them out for the treasury"
+gain = { gold = 90 }
+outcome = "The coins went to the treasury. The children went on throwing them in all the same."
+
+[[stories.choices]]
+label = "Spend them on flowers for the square"
+tax_bonus = 0.05
+tax_bonus_seconds = 300.0
+outcome = "The coins bought marigolds for every bed around the square, and the streets nearby paid their dues with a smile."
+
+[[stories.choices]]
+label = "Leave them for luck"
+outcome = "The coins stayed at the bottom of the basin, catching the light."

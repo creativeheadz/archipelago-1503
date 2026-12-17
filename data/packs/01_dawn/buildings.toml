@@ -222,6 +222,75 @@ archetype = "house"
 color = [0.93, 0.88, 0.74]
 description = "A tall plaster house with a green door, a herb garden and a mortar and pestle over the step. A household down with fever in its reach is well again in moments, and the fever does not pass on."
 
+# --- Gardens: ornaments that make a street pleasant (taxes rise with beauty) ---
+[[buildings]]
+id = "shade_tree"
+name = "Shade Tree"
+max_hp = 120
+category = "ornament"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 12
+resource_cost = { wood = 1 }
+upkeep_per_min = 0.2
+influence_radius = 4.0
+beauty = 0.15
+unlock_min_pop = 8
+archetype = "stall"
+color = [0.36, 0.58, 0.30]
+description = "A young lime tree in a ring of stones, planted for its shade. The houses in its reach are a little pleasanter, and pleasant streets pay a little more in taxes."
+
+[[buildings]]
+id = "box_hedge"
+name = "Box Hedge"
+max_hp = 80
+category = "ornament"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 6
+upkeep_per_min = 0.1
+influence_radius = 3.0
+beauty = 0.08
+unlock_min_pop = 8
+archetype = "stall"
+color = [0.30, 0.50, 0.28]
+description = "A clipped box hedge with a little round topiary. A row of them makes a street look cared for."
+
+[[buildings]]
+id = "flower_bed"
+name = "Flower Beds"
+max_hp = 80
+category = "ornament"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 10
+resource_cost = { wood = 1 }
+upkeep_per_min = 0.3
+influence_radius = 3.5
+beauty = 0.12
+unlock_tier = "settlers"
+archetype = "stall"
+color = [0.84, 0.46, 0.52]
+description = "Raised beds of marigolds, lavender and roses inside a low timber edge. Homesteaders like a bit of colour by the door."
+
+[[buildings]]
+id = "fountain"
+name = "Fountain"
+max_hp = 700
+category = "ornament"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 140
+resource_cost = { stone = 12, tools = 2 }
+upkeep_per_min = 3.0
+influence_radius = 7.0
+beauty = 0.4
+service_tags = ["well"]
+unlock_tier = "citizens"
+archetype = "stall"
+color = [0.80, 0.78, 0.72]
+description = "A carved stone basin on a paved square, with water rising from a column in the middle. It makes the whole square pleasant, and its clean water serves as a well against fire and fever."
+
 [[buildings]]
 id = "chapel"
 name = "Chapel"

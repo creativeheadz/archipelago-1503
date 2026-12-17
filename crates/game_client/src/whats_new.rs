@@ -14,6 +14,22 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.22",
+        title: "Gardens: trees, flowers, a fountain and a statue",
+        highlights: &[
+            "A new Gardens tab in the build menu, with five ornaments of our own: a Shade Tree in a ring of stones, a clipped Box Hedge with a topiary ball, raised Flower Beds, a Fountain with water spilling from two bowls, and a Statue of the First Governor in green bronze.",
+            "Each ornament makes the houses in its reach pleasanter. A pleasant street pays up to 15% more in taxes. Trees and hedges come early and cost little; the fountain comes with the Townsfolk and the statue with the Guildfolk.",
+            "Select any house: the inspector says how pleasant its street is, and what that adds to its taxes. Select an ornament to see how far its charm reaches.",
+            "The fountain's clean water also serves as a well: fires near it burn shorter and fevers come less often.",
+            "A new milestone, A Fountain in the Square, and two new letters: coins in the fountain, and a sculptor who would carve lions for the statue's plinth.",
+        ],
+        test_it: &[
+            "Load any save and open the new Gardens tab in the build menu.",
+            "Select a house and note its line: A plain street. Plant two Shade Trees and a Flower Bed beside it.",
+            "Select the house again: it now reads A pleasant street, with the extra taxes it pays.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.21",
         title: "Fever, the Physician and the Bathhouse",
         highlights: &[

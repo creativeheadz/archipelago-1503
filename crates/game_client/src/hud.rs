@@ -1297,6 +1297,41 @@ pub fn draw_hud(
                                     }
                                 }
 
+                                // Beauty: how pleasant the street is, or what an ornament gives.
+                                if b.owner_culture_id.is_none() {
+                                    if let Some(h) = &b.house {
+                                        if h.beauty > 0.01 {
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "A pleasant street: taxes +{:.0}%.",
+                                                    h.beauty * sim_core::economy::BEAUTY_TAX_BONUS * 100.0
+                                                ))
+                                                .size(12.5)
+                                                .color(egui::Color32::from_rgb(150, 206, 132)),
+                                            );
+                                        } else {
+                                            ui.label(
+                                                egui::RichText::new(
+                                                    "A plain street. Trees, flowers or a fountain in reach would raise its taxes.",
+                                                )
+                                                .size(12.0)
+                                                .color(PARCHMENT_DIM),
+                                            );
+                                        }
+                                    } else if let Some(def) = game.sim.registry.buildings.get(&b.def_id) {
+                                        if def.beauty > 0.0 {
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Makes the houses within {:.0} tiles pleasanter.",
+                                                    def.influence_radius
+                                                ))
+                                                .size(12.5)
+                                                .color(egui::Color32::from_rgb(150, 206, 132)),
+                                            );
+                                        }
+                                    }
+                                }
+
                                 // Fever: whether the household is sick now, and what would help.
                                 if b.owner_culture_id.is_none() && b.house.is_some() {
                                     let physician = game.sim.fire_cover(&b, "physician");
@@ -1717,6 +1752,7 @@ pub fn draw_hud(
                     (BuildingCategory::Processing, "Industry"),
                     (BuildingCategory::Civic, "Civic"),
                     (BuildingCategory::Military, "Military"),
+                    (BuildingCategory::Ornament, "Gardens"),
                 ];
                 for (cat, label) in cats {
                     let active = ui_state.build_category == cat;
@@ -2787,6 +2823,7 @@ fn category_tab_label(cat: BuildingCategory) -> &'static str {
         BuildingCategory::Processing => "Industry",
         BuildingCategory::Civic => "Civic",
         BuildingCategory::Military => "Military",
+        BuildingCategory::Ornament => "Gardens",
     }
 }
 
