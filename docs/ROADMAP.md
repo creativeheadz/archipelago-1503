@@ -37,6 +37,7 @@ ship as two halves, each still testable on its own.
 | R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
 | R19b | Fire (v0.2.20, shipped; pulled forward) | Stakes, story | M | R19a | Fires that break out and spread; the Fire Watch and the Well; a fire alert that flies to each fire; four fire letters |
 | R19d | Pirates off the point (v0.2.23, shipped; pulled forward) | Threat from the sea | S | R17a | A pirate sloop that takes a toll until a harbour battery, watchtower or ships drive her off |
+| R17b | The Cathedral and the Guildhall (v0.2.24, shipped) | Monument, civic depth | M | R17a | A cathedral raised in four paid stages with scaffolding, a crane and bells; a guildhall that speeds its workshops |
 | R17a | Gardens (v0.2.22, shipped; pulled forward) | Beauty, cosiness | S | R19c | Shade trees, hedges, flower beds, a fountain and a statue; beauty raises a street's taxes |
 | R19c | Fever (v0.2.21, shipped; pulled forward) | Stakes, story | M | R19b | Households fall ill and pay no taxes; the Physician's House and the Bathhouse; yellow flags; four fever letters |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
@@ -66,7 +67,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -419,7 +420,19 @@ and the golden afternoon is back.
 ## R17 — Guild Age Complete
 
 - [ ] **ERA-01** Civic depth: school, bathhouse, guildhall, and a church that grows into a
-  cathedral in stages as the monument.
+  cathedral in stages as the monument. *The bathhouse shipped in v0.2.21. v0.2.24 adds the
+  Guildhall (`guild_aura`: workshops, buildings with inputs and outputs, within 12 tiles
+  work 15% faster) and the Cathedral (`monuments.rs`): `stages` on a building, paid for one
+  by one from the inspector (`SimCommand::RaiseStage`), each worked for a minute under
+  scaffolding and a treadwheel crane; `unique` keeps it to one per realm. Its beauty grows
+  stage by stage and it serves as a chapel once finished. Milestone goal `monument`, the
+  Monument chronicle kind and a peal of four bells. The school is still to come.*
+
+**Test it (v0.2.24).** Load a save with Guildfolk and lay out the Cathedral (Civic tab). Set
+4x: the masons finish the foundations in about a quarter of a minute and the bells ring.
+Select it and click Begin the nave walls; watch the walls rise in their scaffolding, then
+raise the roof and the spire. Build a Guildhall beside a Toolmaker and select it: it counts
+the workshops it speeds.
 - [x] **ERA-02** Ornaments: trees, hedges, fountains, statues, with an attractiveness effect.
   *Shipped in v0.2.22: a Gardens tab (`BuildingCategory::Ornament`) with a Shade Tree, Box
   Hedge, Flower Beds, Fountain (also a `well`) and Statue of the First Governor. `beauty` on

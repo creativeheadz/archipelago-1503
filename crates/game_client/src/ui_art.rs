@@ -167,6 +167,8 @@ pub const BUILDING_ICON_IDS: &[&str] = &[
     "fountain",
     "statue",
     "harbour_battery",
+    "cathedral",
+    "guildhall",
     // Archetype fallbacks for custom user packs
     "house",
     "cabin",
@@ -1380,6 +1382,72 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(41, 4, 42, 30, Color32::from_rgb(92, 66, 44));
             c.rect(31, 5, 41, 12, Color32::from_rgb(196, 52, 44));
             c.rect(31, 8, 41, 9, Color32::from_rgb(240, 234, 220));
+        }
+        "cathedral" => {
+            // A west front with a rose window and a door, the nave behind, and a tall spire
+            let stone_light = Color32::from_rgb(214, 206, 188);
+            let stone_dark = Color32::from_rgb(150, 142, 128);
+            let slate = Color32::from_rgb(78, 88, 104);
+            let glow = Color32::from_rgb(246, 206, 112);
+            let gold = Color32::from_rgb(226, 182, 74);
+            // The nave's roof running back, and the spire over the crossing
+            c.tri(14, 22, 40, 22, 30, 12, slate);
+            c.rect(30, 14, 37, 24, stone_dark);
+            c.tri(29, 14, 38, 14, 33, 0, slate);
+            c.rect(33, 0, 33, 0, gold);
+            // The aisle walls with buttresses
+            c.rect(14, 22, 42, 44, stone_dark);
+            for x in [26, 33, 40] {
+                c.rect(x, 26, x + 1, 44, stone_light);
+            }
+            for x in [29, 36] {
+                c.rect(x, 30, x + 1, 37, glow);
+            }
+            // The west front and its gable
+            c.rect(4, 22, 24, 45, stone_light);
+            c.tri(4, 22, 24, 22, 14, 9, stone_light);
+            c.rect(13, 5, 15, 13, gold);
+            c.rect(11, 7, 17, 8, gold);
+            // The rose window and the door under its arch
+            c.circle(14, 24, 5, stone_dark);
+            c.circle(14, 24, 4, glow);
+            c.rect(14, 20, 14, 28, stone_dark);
+            c.rect(10, 24, 18, 24, stone_dark);
+            c.rect(11, 35, 17, 45, Color32::from_rgb(86, 54, 28));
+            c.tri(11, 35, 17, 35, 14, 31, Color32::from_rgb(86, 54, 28));
+            c.rect(4, 45, 42, 46, stone_dark);
+        }
+        "guildhall" => {
+            // A brick hall over a stone arcade, the stepped gable and the guild's arms
+            let stone_dark = Color32::from_rgb(132, 128, 120);
+            let dark = Color32::from_rgb(40, 34, 30);
+            let glow = Color32::from_rgb(246, 206, 112);
+            let gold = Color32::from_rgb(226, 182, 74);
+            let crimson = Color32::from_rgb(180, 46, 40);
+            // The stepped gable
+            for (i, (x0, x1)) in [(8, 40), (11, 37), (14, 34), (17, 31), (20, 28)].into_iter().enumerate() {
+                let y = 20 - i as i32 * 4;
+                c.rect(x0, y - 3, x1, y, brick);
+                c.rect(x0 - 1, y - 4, x1 + 1, y - 4, stone);
+            }
+            c.rect(22, 6, 26, 9, glow);
+            // The hall
+            c.rect(6, 20, 42, 32, brick);
+            c.rect(6, 32, 42, 33, stone_dark);
+            c.rect(10, 23, 14, 30, glow);
+            c.rect(34, 23, 38, 30, glow);
+            c.rect(20, 22, 28, 31, crimson);
+            c.rect(22, 24, 26, 28, gold);
+            c.tri(22, 28, 26, 28, 24, 30, gold);
+            // The arcade
+            c.rect(6, 34, 42, 46, stone);
+            for x in [9, 21, 33] {
+                c.rect(x, 38, x + 6, 46, dark);
+                c.circle(x + 3, 38, 3, dark);
+            }
+            // Banners
+            c.rect(3, 22, 5, 34, Color32::from_rgb(56, 104, 176));
+            c.rect(43, 22, 45, 34, Color32::from_rgb(222, 172, 56));
         }
         "statue" => {
             let bronze = Color32::from_rgb(86, 150, 128);

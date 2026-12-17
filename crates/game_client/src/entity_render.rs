@@ -871,11 +871,18 @@ pub fn sync_entities_and_fx(
         if b.owner_culture_id.is_some() && !t_check.explored {
             continue;
         }
+        // A monument is drawn anew as each stage is begun and finished.
         let tier_tag = b
             .house
             .as_ref()
             .map(|h| h.tier_id.clone())
-            .unwrap_or_else(|| b.def_id.clone());
+            .unwrap_or_else(|| {
+                if b.stage > 0 || b.raising > 0.0 {
+                    format!("{}#{}{}", b.def_id, b.stage, if b.raising > 0.0 { "+" } else { "" })
+                } else {
+                    b.def_id.clone()
+                }
+            });
 
         let needs_respawn = match vis_map.buildings.get(&b.id) {
             None => true,
@@ -3027,6 +3034,9 @@ pub fn pump_sim_events(
             }
             sim_core::SimEvent::PirateNotice { .. } => {
                 sound.play(SoundEffect::RaidHorn);
+            }
+            sim_core::SimEvent::StageRaised { .. } => {
+                sound.play(SoundEffect::CathedralBells);
             }
             sim_core::SimEvent::WarOutcome { victory, .. } => {
                 sound.play_stinger(victory);

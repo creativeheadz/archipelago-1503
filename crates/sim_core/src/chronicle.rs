@@ -37,6 +37,8 @@ pub enum ChronicleKind {
     Fever,
     /// Pirates off the point.
     Pirates,
+    /// A monument begun or finished.
+    Monument,
 }
 
 /// The terms the Crown set when the realm was founded: how the game is won.
@@ -212,6 +214,10 @@ pub fn milestone_progress(sim: &Simulation, m: &MilestoneDef) -> (i64, i64) {
             (n as i64, *count as i64)
         }
         MilestoneGoal::Techs { count } => (sim.economy.researched_techs.len() as i64, *count as i64),
+        MilestoneGoal::Monument { building } => {
+            let (done, total) = sim.monument_stages(building);
+            (done as i64, total.max(1) as i64)
+        }
     }
 }
 
@@ -222,6 +228,9 @@ fn milestone_applies(sim: &Simulation, m: &MilestoneDef) -> bool {
         MilestoneGoal::HousesAtTier { tier, .. } => sim.registry.tiers.contains_key(tier),
         MilestoneGoal::Stock { resource, .. } => sim.registry.resources.contains_key(resource),
         MilestoneGoal::Units { profession, .. } => sim.registry.professions.contains_key(profession),
+        MilestoneGoal::Monument { building } => {
+            sim.registry.buildings.get(building).is_some_and(|d| !d.stages.is_empty())
+        }
         _ => true,
     }
 }

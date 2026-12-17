@@ -40,6 +40,13 @@ pub enum SimEvent {
         x: f32,
         y: f32,
     },
+    /// The masons finished a stage of a monument; the client rings its bells.
+    StageRaised {
+        x: f32,
+        y: f32,
+        /// The last stage: the monument is whole.
+        finished: bool,
+    },
     /// A fever broke out here; the client sounds a soft chime.
     FeverNotice {
         x: f32,
@@ -63,6 +70,8 @@ pub struct BuildingBehaviorView<'a> {
     pub active: bool,
     /// `None` for the player's buildings, otherwise the owning culture.
     pub owner_culture_id: Option<u32>,
+    /// A workshop: it turns goods into other goods.
+    pub is_workshop: bool,
 }
 
 #[derive(Debug, Default)]
@@ -130,6 +139,49 @@ impl BuildingBehavior for ForgeAuraBehavior {
                 if dx * dx + dy * dy <= r2 {
                     out.building_speed_bonuses.insert(other.building_id, 0.20);
                 }
+            }
+        }
+        out
+    }
+}
+
+/// How much faster a guildhall makes the workshops in its reach work.
+pub const GUILD_SPEED_BONUS: f32 = 0.15;
+
+/// Built-in plug-in: a Guildhall sets the masters over the workshops in its reach, which work
+/// faster for it.
+pub struct GuildAuraBehavior;
+
+impl BuildingBehavior for GuildAuraBehavior {
+    fn id(&self) -> &'static str {
+        "guild_aura"
+    }
+    fn description(&self) -> &'static str {
+        "Workshops within its reach work 15% faster."
+    }
+    fn evaluate(
+        &self,
+        me: &BuildingBehaviorView<'_>,
+        world: &WorldSnapshotForBehavior<'_>,
+        _cooldown: &mut f32,
+    ) -> BehaviorOutput {
+        let mut out = BehaviorOutput::default();
+        if !me.active {
+            return out;
+        }
+        let r2 = me.influence_radius * me.influence_radius;
+        for other in world.buildings {
+            if !other.is_workshop
+                || other.owner_culture_id != me.owner_culture_id
+                || other.island_id != me.island_id
+            {
+                continue;
+            }
+            let dx = other.center_x - me.center_x;
+            let dy = other.center_y - me.center_y;
+            if dx * dx + dy * dy <= r2 {
+                // Two guildhalls over one workshop do no more than one.
+                out.building_speed_bonuses.insert(other.building_id, GUILD_SPEED_BONUS);
             }
         }
         out
@@ -268,6 +320,7 @@ impl BehaviorRegistry {
         reg.register(Arc::new(AcademyResearchBehavior));
         reg.register(Arc::new(WatchtowerDefenseBehavior));
         reg.register(Arc::new(BatteryDefenseBehavior));
+        reg.register(Arc::new(GuildAuraBehavior));
         reg
     }
 

@@ -37,6 +37,8 @@ pub enum SoundEffect {
     FireBell,
     /// Two soft, low notes when a fever breaks out (an alert).
     FeverChime,
+    /// A round rung on four church bells when a stage of a monument is finished.
+    CathedralBells,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,7 +182,7 @@ struct MixerLevels {
 struct AudioSharedState {
     levels: Mutex<MixerLevels>,
     sfx_queue: Mutex<VecDeque<ActiveSfx>>,
-    sfx_banks: [Arc<Vec<i16>>; 9],
+    sfx_banks: [Arc<Vec<i16>>; 10],
     /// How hard it is raining, 0 to 1, as f32 bits; the mixer plays a rain hiss to match.
     rain_level: AtomicU32,
     last_market_chime: Mutex<Option<Instant>>,
@@ -339,6 +341,7 @@ impl SoundSystem {
             Arc::new(synth_thunder()),
             Arc::new(synth_fire_bell()),
             Arc::new(synth_fever_chime()),
+            Arc::new(synth_cathedral_bells()),
         ];
 
         let levels = MixerLevels {
@@ -480,6 +483,12 @@ impl SoundSystem {
                     return;
                 }
                 (8, 0.50 * self.settings.alerts_sfx_volume)
+            }
+            SoundEffect::CathedralBells => {
+                if !self.settings.alerts_sfx_enabled {
+                    return;
+                }
+                (9, 0.52 * self.settings.alerts_sfx_volume)
             }
         };
 
@@ -1655,6 +1664,33 @@ fn synth_fever_chime() -> Vec<i16> {
                 * env;
         }
         s * 0.30
+    })
+}
+
+/// Four church bells rung in a round, treble to tenor, then the round again: deep bells with a
+/// bell's hum, strike note and minor-third partials, each dying slowly away.
+fn synth_cathedral_bells() -> Vec<i16> {
+    use std::f32::consts::TAU;
+    // A bell's partials as ratios of its strike note: hum, prime, tierce, quint, nominal
+    const PARTIALS: [(f32, f32, f32); 5] = [(0.5, 0.55, 0.9), (1.0, 1.0, 1.5), (1.2, 0.45, 2.1), (1.5, 0.30, 2.6), (2.0, 0.40, 3.2)];
+    // E4, D4, C4 and the tenor A3, a descending round
+    const BELLS: [f32; 4] = [329.6, 293.7, 261.6, 220.0];
+    synth_stereo(4.6, |t| {
+        let mut s = 0.0;
+        for round in 0..2 {
+            for (i, freq) in BELLS.iter().enumerate() {
+                let start = round as f32 * 1.7 + i as f32 * 0.38;
+                let dt = t - start;
+                if dt < 0.0 {
+                    continue;
+                }
+                let attack = (dt * 200.0).min(1.0);
+                for (ratio, amp, decay) in PARTIALS {
+                    s += (dt * freq * ratio * TAU).sin() * amp * (-dt * decay).exp() * attack;
+                }
+            }
+        }
+        s * 0.11
     })
 }
 

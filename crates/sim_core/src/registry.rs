@@ -295,6 +295,34 @@ pub struct BuildingDef {
     /// What an ornament adds to the pleasantness of the houses in its reach (0 for most).
     #[serde(default)]
     pub beauty: f32,
+    /// A monument raised in stages: placing it lays the first; the rest are paid for one by one
+    /// from the inspector. Empty for ordinary buildings.
+    #[serde(default)]
+    pub stages: Vec<StageDef>,
+    /// Only one may stand in the realm.
+    #[serde(default)]
+    pub unique: bool,
+}
+
+/// One stage of a monument: what it is called, what it costs and how long the masons take.
+/// The first stage's cost is the building's own; it begins as soon as the site is laid out.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StageDef {
+    pub name: String,
+    #[serde(default)]
+    pub gold_cost: i32,
+    #[serde(default)]
+    pub resource_cost: BTreeMap<String, i32>,
+    /// Seconds of work once it is paid for.
+    #[serde(default = "default_stage_seconds")]
+    pub seconds: f32,
+    /// The tier the realm must have reached before this stage can be begun.
+    #[serde(default)]
+    pub unlock_tier: Option<String>,
+}
+
+fn default_stage_seconds() -> f32 {
+    60.0
 }
 
 fn default_footprint() -> [u8; 2] {
@@ -515,6 +543,8 @@ pub enum MilestoneGoal {
     CulturesMet { count: u32 },
     /// Have researched this many techs.
     Techs { count: u32 },
+    /// Finish every stage of this monument.
+    Monument { building: String },
 }
 
 /// A letter that arrives during play and asks the player to choose.

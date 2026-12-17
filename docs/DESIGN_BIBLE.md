@@ -211,6 +211,15 @@ takes a toll and never fires on the town. The black flag carries a small white s
 crossed bones, read at a glance, never gory. Cannon fire is a flash and a white cloud, not
 explosions; nothing in the town burns because of it.
 
+**Monuments raised in stages**, such as the Cathedral, show the work as well as the result. Each
+stage adds what a passer-by would see go up: a staked plan and trenches, then a stone floor and
+low courses, walls with lancet windows still open to the sky, the slate roof and the glazed rose
+window, and last the crossing tower and its spire. While the masons are at work, timber
+scaffolding with plank walks wraps the part being built and a treadwheel crane leans over it
+with a block on its rope. A finished stage is marked by bells, never fanfare. The Cathedral is
+pale ashlar with slate roofs and one gilded cross on the spire; it should be the tallest thing
+in a Guildfolk town, but no wider than a street of houses.
+
 **Gardens** are made from the same few shapes as the rest of the town: rounded crowns of two
 greens on a straight trunk, clipped box as soft blocks, flower beds as rows of small round
 blooms in the Bible's accent colours, and stone and green bronze for fountains and statues. No

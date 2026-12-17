@@ -2334,6 +2334,14 @@ fn test_every_milestone_and_letter_names_loaded_content() {
             crate::registry::MilestoneGoal::Units { profession, .. } => {
                 assert!(reg.professions.contains_key(profession), "milestone {} wants '{}'", m.id, profession)
             }
+            crate::registry::MilestoneGoal::Monument { building } => {
+                assert!(
+                    reg.buildings.get(building).is_some_and(|d| !d.stages.is_empty()),
+                    "milestone {} wants the monument '{}'",
+                    m.id,
+                    building
+                )
+            }
             _ => {}
         }
     }
@@ -3253,4 +3261,103 @@ fn test_pirates_take_a_toll_off_the_point_until_a_battery_drives_them_off() {
     sim.end_pirates_now();
     assert!(!sim.pirates_lurking());
     assert_eq!(sim.pirates.driven_off, 1, "no bounty for one paid to go");
+}
+
+#[test]
+fn test_a_cathedral_rises_stage_by_stage_and_a_guildhall_speeds_its_workshops() {
+    let mut sim = Simulation::new(packs_path(), None, 43, true).unwrap();
+    let street = fever_street(&mut sim, 4);
+    sim.economy.total_population = 220;
+    sim.economy.highest_tier_order = sim.registry.tier_rank("merchants");
+    sim.economy.gold = 20_000.0;
+    for res in ["stone", "wood", "tools", "bricks", "glass", "steel"] {
+        sim.stockpile.insert(res.into(), 400);
+    }
+    let def = sim.registry.buildings.get("cathedral").expect("the cathedral is in the packs").clone();
+    assert_eq!(def.stages.len(), 4, "foundations, walls, roof, spire");
+    assert!(def.unique);
+    let house = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().clone();
+    let cid = place_closest(&mut sim, "cathedral", house.tile_x, house.tile_y, 12).expect("room for a cathedral");
+    let cat = |sim: &Simulation| sim.buildings.iter().find(|b| b.id == cid).unwrap().clone();
+    assert_eq!(cat(&sim).stage, 0);
+    assert!(cat(&sim).raising > 40.0, "the masons start on the foundations at once");
+    assert!(sim.next_stage(cid).is_err(), "no second stage while the first is in hand");
+
+    // Only one may stand in the realm.
+    let mut second = false;
+    for dy in -20..=20_i32 {
+        for dx in -20..=20_i32 {
+            let tx = (house.tile_x as i32 + dx).clamp(1, sim.map.width as i32 - 5) as u16;
+            let ty = (house.tile_y as i32 + dy).clamp(1, sim.map.height as i32 - 5) as u16;
+            second |= sim.can_place_building("cathedral", tx, ty) == PlacementResult::Ok;
+        }
+    }
+    assert!(!second, "a second cathedral cannot be laid out");
+
+    // A building site is not yet a chapel, nor a pleasure to live beside.
+    sim.step(0.05);
+    let h = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().house.clone().unwrap();
+    let in_reach = cat(&sim).distance_to_footprint(house.center().0, house.center().1) <= def.influence_radius;
+    assert!(in_reach, "the street is within the cathedral's reach");
+    assert_eq!(h.beauty, 0.0, "the building site adds no beauty yet");
+
+    // The foundations are finished; then each stage is paid for in turn.
+    sim.pending_events.clear();
+    for _ in 0..50 {
+        sim.step_stages(1.0);
+    }
+    assert_eq!(cat(&sim).stage, 1);
+    assert_eq!(cat(&sim).raising, 0.0);
+    assert!(sim.pending_events.iter().any(|e| matches!(e, crate::plugin::SimEvent::StageRaised { finished: false, .. })));
+    let gold = sim.economy.gold;
+    let stone = sim.stockpile["stone"];
+    sim.issue_command(SimCommand::RaiseStage { building_id: cid }).expect("the walls can be begun");
+    assert_eq!(sim.economy.gold, gold - def.stages[1].gold_cost as f32, "the walls are paid for");
+    assert_eq!(sim.stockpile["stone"], stone - def.stages[1].resource_cost["stone"]);
+    assert!(sim.issue_command(SimCommand::RaiseStage { building_id: cid }).is_err(), "one stage at a time");
+    for _ in 0..70 {
+        sim.step_stages(1.0);
+    }
+    assert_eq!(cat(&sim).stage, 2);
+    sim.step(0.05);
+    let half = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().house.clone().unwrap().beauty;
+    assert!(half > 0.0, "each stage makes the streets around it pleasanter ({half})");
+
+    // A stage the treasury cannot pay for waits.
+    sim.economy.gold = 10.0;
+    assert!(sim.next_stage(cid).unwrap_err().contains("Gold"));
+    sim.economy.gold = 20_000.0;
+    for _ in 0..2 {
+        sim.issue_command(SimCommand::RaiseStage { building_id: cid }).expect("the next stage can be begun");
+        for _ in 0..80 {
+            sim.step_stages(1.0);
+        }
+    }
+    assert_eq!(cat(&sim).stage, 4, "the spire is raised");
+    assert!(sim.next_stage(cid).is_err(), "nothing left to build");
+    assert!(sim.pending_events.iter().any(|e| matches!(e, crate::plugin::SimEvent::StageRaised { finished: true, .. })));
+    assert!(sim.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Monument));
+    assert_eq!(sim.monument_stages("cathedral"), (4, 4));
+    sim.step(0.05);
+    let h = sim.buildings.iter().find(|b| b.id == street[0]).unwrap().house.clone().unwrap();
+    assert!(h.services_in_range.iter().any(|t| t == "chapel"), "the finished cathedral serves as a chapel");
+    assert!(h.beauty > half, "the finished cathedral is a pleasure to live beside");
+
+    // A guildhall makes the workshops in its reach work faster.
+    assert_eq!(sim.registry.buildings["guildhall"].behavior_id.as_deref(), Some("guild_aura"));
+    sim.economy.total_population = 220;
+    sim.economy.highest_tier_order = sim.registry.tier_rank("merchants");
+    let tm = place_closest(&mut sim, "toolmaker", house.tile_x, house.tile_y, 14).expect("room for a toolmaker");
+    sim.step(0.05);
+    let before = sim.buildings.iter().find(|b| b.id == tm).unwrap().speed_multiplier;
+    let tmb = sim.buildings.iter().find(|b| b.id == tm).unwrap().clone();
+    sim.economy.total_population = 220;
+    sim.economy.highest_tier_order = sim.registry.tier_rank("merchants");
+    place_closest(&mut sim, "guildhall", tmb.tile_x, tmb.tile_y, 8).expect("room for a guildhall");
+    sim.step(0.05);
+    let after = sim.buildings.iter().find(|b| b.id == tm).unwrap().speed_multiplier;
+    assert!(
+        (after - before - crate::plugin::GUILD_SPEED_BONUS).abs() < 1e-4,
+        "the guild speeds its workshops ({before} -> {after})"
+    );
 }

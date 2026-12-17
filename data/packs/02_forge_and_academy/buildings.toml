@@ -79,6 +79,48 @@ color = [0.78, 0.76, 0.70]
 description = "Two cannon behind a stone breastwork on the shore. It fires on pirate ships and raiders within ten tiles. A pirate sloop under its guns soon runs for the open sea, and the harbour pays a bounty."
 
 [[buildings]]
+id = "guildhall"
+name = "Guildhall"
+max_hp = 1100
+category = "civic"
+footprint = [2, 3]
+placement = "land"
+gold_cost = 360
+resource_cost = { bricks = 10, wood = 8, tools = 4 }
+upkeep_per_min = 12.0
+influence_radius = 12.0
+behavior_id = "guild_aura"
+unlock_tier = "merchants"
+archetype = "guildhall"
+color = [0.74, 0.38, 0.28]
+description = "A brick hall over a stone arcade, with a stepped gable to the street and the guild's arms over the door. The masters meet here and keep the trades to their standards. Every workshop within twelve tiles works 15% faster."
+
+[[buildings]]
+id = "cathedral"
+name = "Cathedral"
+max_hp = 3200
+category = "civic"
+footprint = [3, 4]
+placement = "land"
+gold_cost = 500
+resource_cost = { stone = 30, wood = 10, tools = 4 }
+upkeep_per_min = 14.0
+influence_radius = 18.0
+service_tags = ["chapel"]
+beauty = 0.6
+unique = true
+unlock_tier = "merchants"
+archetype = "cathedral"
+color = [0.86, 0.83, 0.76]
+description = "The realm's great church, raised in four stages: the foundations and the crypt, the nave walls, the roof and the rose window, and the spire. Each stage is paid for in turn from its inspector, and each makes the streets around it a little pleasanter. Finished, it serves every house within eighteen tiles as a chapel."
+stages = [
+    { name = "The foundations and the crypt", seconds = 45 },
+    { name = "The nave walls", gold_cost = 700, resource_cost = { stone = 40, bricks = 16, tools = 4 }, seconds = 60 },
+    { name = "The roof and the rose window", gold_cost = 900, resource_cost = { wood = 30, bricks = 12, glass = 12 }, seconds = 60 },
+    { name = "The spire and its bells", gold_cost = 1200, resource_cost = { stone = 30, steel = 8, glass = 6 }, seconds = 75 },
+]
+
+[[buildings]]
 id = "statue"
 name = "Statue of the First Governor"
 max_hp = 900

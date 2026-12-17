@@ -121,6 +121,12 @@ pub struct BuildingEntity {
     /// Simulation time at which the household was last sick (0 = never).
     #[serde(default)]
     pub fever_since: f32,
+    /// For a monument raised in stages: how many stages are finished.
+    #[serde(default)]
+    pub stage: u8,
+    /// Seconds of work left on the stage the masons are raising (0 when none is in hand).
+    #[serde(default)]
+    pub raising: f32,
 }
 
 impl BuildingEntity {

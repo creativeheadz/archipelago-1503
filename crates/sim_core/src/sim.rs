@@ -120,6 +120,10 @@ pub enum SimCommand {
     SpawnRaiderWave,
     SetPeacefulMode(bool),
     SetStrictRoads(bool),
+    /// Pay for the next stage of a monument and set the masons to work on it.
+    RaiseStage {
+        building_id: u32,
+    },
     TradeResource {
         resource_id: String,
         /// Positive = buy from visiting trader, negative = sell from stockpile
@@ -531,6 +535,14 @@ impl Simulation {
         if let Err(reason) = self.is_building_unlocked(&def) {
             return PlacementResult::Locked(reason);
         }
+        if def.unique
+            && self
+                .buildings
+                .iter()
+                .any(|b| b.owner_culture_id.is_none() && b.def_id == def.id)
+        {
+            return PlacementResult::Locked(format!("The realm already has its {}", def.name));
+        }
         if self.economy.gold < def.gold_cost as f32 {
             return PlacementResult::InsufficientGold(def.gold_cost);
         }
@@ -722,6 +734,8 @@ impl Simulation {
             burning: 0.0,
             fever: 0.0,
             fever_since: 0.0,
+            stage: 0,
+            raising: def.stages.first().map(|st| st.seconds).unwrap_or(0.0),
         };
 
         let (cx, cy) = entity.center();
@@ -1661,6 +1675,11 @@ impl Simulation {
                 self.refresh_connectivity();
                 Ok(())
             }
+            SimCommand::RaiseStage { building_id } => {
+                self.raise_stage(building_id)?;
+                self.refresh_economy_summary();
+                Ok(())
+            }
             SimCommand::TradeResource { resource_id, delta } => {
                 if delta == 0 {
                     return Ok(());
@@ -1818,6 +1837,7 @@ impl Simulation {
 
         // 5i. Pirates come to lie off the point, and are driven off or sail away
         self.step_pirates(dt);
+        self.step_stages(dt);
 
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
@@ -1890,14 +1910,18 @@ impl Simulation {
                     return None;
                 }
                 let (cx, cy) = b.center();
+                // A monument serves only once it is whole; its beauty grows stage by stage.
+                let (done, total) = crate::monuments::stage_progress(b, def);
+                let whole = total == 0 || done >= total;
+                let beauty = if total == 0 { def.beauty } else { def.beauty * done as f32 / total as f32 };
                 Some((
                     b.island_id,
                     cx,
                     cy,
                     def.influence_radius,
-                    def.service_tags.clone(),
-                    def.sells_resources.clone(),
-                    def.beauty,
+                    if whole { def.service_tags.clone() } else { Vec::new() },
+                    if whole { def.sells_resources.clone() } else { Vec::new() },
+                    beauty,
                 ))
             })
             .collect();
@@ -1976,8 +2000,8 @@ impl Simulation {
             .map(|u| (u.id, u.x, u.y, u.faction))
             .collect();
 
-        // (index into self.buildings, def id, centre, island, radius, active, behaviour id, owner)
-        let b_views: Vec<(usize, u32, String, f32, f32, u16, f32, bool, Option<String>, Option<u32>)> =
+        // (index into self.buildings, def id, centre, island, radius, active, behaviour id, owner, workshop)
+        let b_views: Vec<(usize, u32, String, f32, f32, u16, f32, bool, Option<String>, Option<u32>, bool)> =
             self.buildings
                 .iter()
                 .enumerate()
@@ -1995,6 +2019,7 @@ impl Simulation {
                         !b.paused && b.connected_to_market,
                         def.behavior_id.clone(),
                         b.owner_culture_id,
+                        !def.inputs.is_empty() && !def.outputs.is_empty(),
                     ))
                 })
                 .collect();
@@ -2002,7 +2027,7 @@ impl Simulation {
         let view_refs: Vec<BuildingBehaviorView<'_>> = b_views
             .iter()
             .map(
-                |(_, id, def_id, cx, cy, isl, rad, active, _, owner)| BuildingBehaviorView {
+                |(_, id, def_id, cx, cy, isl, rad, active, _, owner, workshop)| BuildingBehaviorView {
                     building_id: *id,
                     def_id: def_id.as_str(),
                     center_x: *cx,
@@ -2011,6 +2036,7 @@ impl Simulation {
                     influence_radius: *rad,
                     active: *active,
                     owner_culture_id: *owner,
+                    is_workshop: *workshop,
                 },
             )
             .collect();
@@ -2023,7 +2049,7 @@ impl Simulation {
         // (from, target, damage, a cannon rather than a bow)
         let mut tower_shots: Vec<(f32, f32, u32, i32, bool)> = Vec::new();
 
-        for (view_idx, (b_idx, _, _, cx, cy, _, _, _, beh_id, owner)) in b_views.iter().enumerate() {
+        for (view_idx, (b_idx, _, _, cx, cy, _, _, _, beh_id, owner, _)) in b_views.iter().enumerate() {
             let Some(bid_str) = beh_id else {
                 continue;
             };
@@ -5989,6 +6015,8 @@ impl Simulation {
             burning: 0.0,
             fever: 0.0,
             fever_since: 0.0,
+            stage: 0,
+            raising: 0.0,
         });
         Some(id)
     }

@@ -8,6 +8,15 @@ reward = { gold = 600, steel = 4 }
 chronicle = "Four households joined the guilds and hung their signs over the street."
 
 [[milestones]]
+id = "masters_of_the_craft"
+title = "Masters of the Craft"
+hint = "Build a Guildhall among your workshops. Every workshop in its reach works faster."
+order = 115
+goal = { kind = "buildings", building = "guildhall", count = 1 }
+reward = { gold = 300, tools = 6 }
+chronicle = "The masters of the trades met for the first time in their own hall, and set their marks on the town's work."
+
+[[milestones]]
 id = "first_research"
 title = "Learning"
 hint = "Research a technique at the Royal Academy (Techs in the top bar)."
@@ -15,3 +24,12 @@ order = 120
 goal = { kind = "techs", count = 1 }
 reward = { gold = 300, manuscripts = 6 }
 chronicle = "The scholars of the Academy put their first discovery to use."
+
+[[milestones]]
+id = "the_spire_is_raised"
+title = "The Spire Is Raised"
+hint = "Lay out a Cathedral and raise it stage by stage from its inspector, from the foundations to the spire."
+order = 125
+goal = { kind = "monument", building = "cathedral" }
+reward = { gold = 1500, glass = 6 }
+chronicle = "The last scaffolding came down from the spire, and the bells of the Cathedral were rung for the first time."

@@ -129,3 +129,57 @@ outcome = "The Kestrel ran the sloop out of the channel before dark, and her cap
 [[stories.choices]]
 label = "We keep our own guns"
 outcome = "The captain shrugged and sailed for richer waters."
+
+[[stories]]
+id = "the_master_masons_plans"
+title = "The Master Mason's Plans"
+from = "Hugh Aldred, Master Mason"
+trigger = { kind = "random", min_tier = "merchants", max_tier = "notables" }
+text = """
+Governor,
+
+I have drawn plans for a cathedral, a church fit for the isles: a long nave with aisles, a crossing tower, a rose window over the west door. It will take years and a great deal of stone, and it will outlast all of us.
+
+If you mean to build it, let me open the quarries early and have the glaziers start on the glass.
+"""
+
+[[stories.choices]]
+label = "Open the quarries"
+cost = { gold = 150 }
+gain = { stone = 30 }
+outcome = "The quarries were opened early, and cut stone was stacked against the day the Cathedral is begun."
+
+[[stories.choices]]
+label = "Have the glaziers start"
+cost = { gold = 200 }
+gain = { glass = 10 }
+outcome = "The glaziers began on the glass for a rose window, years before there was a wall to hold it."
+
+[[stories.choices]]
+label = "Put the plans away for now"
+outcome = "The plans for a cathedral were rolled up and put away in the Contor."
+
+[[stories]]
+id = "the_bells_are_cast"
+title = "The Bells Are Cast"
+from = "Martha Pell, Bellfounder"
+trigger = { kind = "random", min_tier = "merchants", max_tier = "engineers", requires_building = "cathedral" }
+text = """
+Governor,
+
+The Cathedral will want bells. I can cast a ring of four in the pit by the quay: treble, second, third and a great tenor that will be heard on every isle.
+
+The tenor alone takes a ton of bronze. The four cost a good deal, but the old chapel bell could be hung in the spire instead.
+"""
+
+[[stories.choices]]
+label = "Cast the full ring"
+cost = { gold = 400 }
+tax_bonus = 0.10
+tax_bonus_seconds = 300.0
+outcome = "A ring of four bells was cast by the quay, and the whole town turned out to watch the bronze poured."
+
+[[stories.choices]]
+label = "Hang the old chapel bell"
+outcome = "The old chapel bell was hung in the Cathedral, and it rang well enough."
+

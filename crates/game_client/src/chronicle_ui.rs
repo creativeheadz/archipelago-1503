@@ -44,6 +44,7 @@ fn kind_label(kind: ChronicleKind) -> (&'static str, Color32) {
         ChronicleKind::Fire => ("Fire", Color32::from_rgb(236, 138, 92)),
         ChronicleKind::Fever => ("Fever", Color32::from_rgb(222, 200, 96)),
         ChronicleKind::Pirates => ("Pirates", Color32::from_rgb(196, 150, 150)),
+        ChronicleKind::Monument => ("Monument", Color32::from_rgb(214, 200, 168)),
     }
 }
 

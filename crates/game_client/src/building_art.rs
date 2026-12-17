@@ -492,6 +492,14 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "statue" => 2.60,
         "harbour_battery" => 1.85,
         "bathhouse" => 2.25,
+        "guildhall" => 3.20,
+        "cathedral" => match b.stage {
+            0 => 1.30,
+            1 => 1.30,
+            2 => 2.20,
+            3 => 3.10,
+            _ => 5.10,
+        },
         "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
         "engine_works" => 2.70,
@@ -662,6 +670,8 @@ pub fn spawn_building_visual(
                 "statue" => spawn_statue(p, bank, &pal, w, d),
                 "harbour_battery" => spawn_harbour_battery(p, bank, &pal, w, d, b.id),
                 "bathhouse" => spawn_bathhouse(p, bank, &pal, w, d),
+                "cathedral" => spawn_cathedral(p, bank, &pal, w, d, b.stage as usize, b.raising > 0.0),
+                "guildhall" => spawn_guildhall(p, bank, &pal, w, d),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
                 "engine_works" => spawn_engine_works(p, bank, &pal, w, d),
@@ -3881,4 +3891,445 @@ fn spawn_great_lighthouse(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &
     // Oil store and a coil of rope on the apron
     box_part(p, &bank.cube, &pal.stone, [w * 0.34, 0.38, d * 0.26], [0.26, 0.26, 0.22]);
     cyl_part(p, &bank.cylinder, &pal.burlap, [w * 0.36, 0.32, -d * 0.36], [0.16, 0.06, 0.16]);
+}
+
+/// Timber scaffolding round a box of work: poles at the corners and along the sides, and plank
+/// walks every half tile of height.
+#[allow(clippy::too_many_arguments)]
+fn spawn_scaffold(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, cx: f32, cz: f32, hx: f32, hz: f32, y0: f32, y1: f32) {
+    let h = (y1 - y0).max(0.2);
+    let ox = hx + 0.10;
+    let oz = hz + 0.10;
+    let nx = ((ox * 2.0) / 0.62).ceil().max(1.0) as i32;
+    let nz = ((oz * 2.0) / 0.62).ceil().max(1.0) as i32;
+    // Poles
+    let mut poles: Vec<(f32, f32)> = Vec::new();
+    for i in 0..=nx {
+        let x = cx - ox + (ox * 2.0) * i as f32 / nx as f32;
+        poles.push((x, cz - oz));
+        poles.push((x, cz + oz));
+    }
+    for k in 1..nz {
+        let z = cz - oz + (oz * 2.0) * k as f32 / nz as f32;
+        poles.push((cx - ox, z));
+        poles.push((cx + ox, z));
+    }
+    for (x, z) in poles {
+        cyl_part(p, &bank.cylinder, &pal.timber, [x, y0 + (h + 0.12) * 0.5, z], [0.035, h + 0.12, 0.035]);
+    }
+    // Plank walks and ledgers
+    let levels = ((h / 0.5).floor() as i32).max(1);
+    for l in 1..=levels {
+        let y = y0 + h * l as f32 / levels as f32;
+        for side in [-1.0_f32, 1.0] {
+            box_part(p, &bank.cube, &pal.dark_oak, [cx, y, cz + side * oz], [ox * 2.0 + 0.06, 0.03, 0.16]);
+            box_part(p, &bank.cube, &pal.dark_oak, [cx + side * ox, y, cz], [0.16, 0.03, oz * 2.0 + 0.06]);
+        }
+    }
+    // A diagonal brace on each long side
+    for side in [-1.0_f32, 1.0] {
+        let len = ((oz * 2.0).powi(2) + h.powi(2)).sqrt();
+        let ang = (h / (oz * 2.0)).atan();
+        rot_box_part(
+            p,
+            &bank.cube,
+            &pal.timber,
+            [cx + side * (ox + 0.03), y0 + h * 0.5, cz],
+            Quat::from_rotation_x(ang * side),
+            [0.025, 0.025, len],
+        );
+    }
+}
+
+/// A treadwheel crane, its jib swung over the work and a block of stone on the rope.
+fn spawn_mason_crane(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, x: f32, z: f32, top: f32, reach: f32) {
+    use std::f32::consts::FRAC_PI_2;
+    cyl_part(p, &bank.cylinder, &pal.dark_oak, [x, 0.12 + top * 0.5, z], [0.09, top, 0.09]);
+    // Two raking legs
+    for side in [-1.0_f32, 1.0] {
+        rot_box_part(
+            p,
+            &bank.cube,
+            &pal.dark_oak,
+            [x + side * 0.16, 0.12 + top * 0.25, z + 0.10],
+            Quat::from_rotation_z(side * 0.32),
+            [0.05, top * 0.52, 0.05],
+        );
+    }
+    // The jib, leaning out toward the work (-x), and its rope and block
+    let jib_len = reach + 0.3;
+    rot_box_part(
+        p,
+        &bank.cube,
+        &pal.dark_oak,
+        [x - jib_len * 0.42, 0.12 + top + 0.12, z],
+        Quat::from_rotation_z(-0.28),
+        [jib_len, 0.06, 0.06],
+    );
+    let tip_x = x - jib_len * 0.86;
+    let tip_y = 0.12 + top + 0.12 + jib_len * 0.42 * 0.28 * 2.0 * 0.5;
+    let rope = (tip_y - (top * 0.55)).max(0.2);
+    box_part(p, &bank.cube, &pal.burlap, [tip_x, tip_y - rope * 0.5, z], [0.012, rope, 0.012]);
+    box_part(p, &bank.cube, &pal.stone, [tip_x, tip_y - rope - 0.08, z], [0.20, 0.16, 0.16]);
+    // The treadwheel at the foot
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.timber.clone()),
+        Transform::from_xyz(x + 0.05, 0.50, z - 0.22)
+            .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
+            .with_scale(Vec3::new(0.72, 0.20, 0.72)),
+    ));
+    cyl_part(p, &bank.cylinder, &pal.dark_oak, [x + 0.05, 0.50, z - 0.22], [0.10, 0.30, 0.10]);
+}
+
+/// The Cathedral, drawn as far as the masons have got: `stage` stages finished, and `raising`
+/// when they are at work on the next (scaffolding and a crane over it).
+///
+/// The west front with its door and rose window faces +z; the crossing tower and spire stand
+/// over the crossing; the apse rounds off the east end at -z.
+#[allow(clippy::too_many_arguments)]
+fn spawn_cathedral(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32, stage: usize, raising: bool) {
+    use std::f32::consts::FRAC_PI_2;
+    let base = 0.12;
+    // Plan
+    let nw = w * 0.25; // half the nave's width
+    let aisle = 0.30; // each aisle's width
+    let z_west = d * 0.43;
+    let z_cross0 = -d * 0.16; // the crossing runs from here...
+    let z_cross1 = -d * 0.38; // ...to here
+    let z_east = -d * 0.47; // the apse's centre
+    let nave_len = z_west - z_cross0;
+    let nave_cz = (z_west + z_cross0) * 0.5;
+    let cross_cz = (z_cross0 + z_cross1) * 0.5;
+    let cross_d = z_cross0 - z_cross1;
+    let trans_hw = w * 0.47;
+    let wall_h = 1.55;
+    let aisle_h = 0.92;
+    let stone = &pal.stone;
+    let dark = &pal.dark_stone;
+
+    // Stage 1, the foundations and the crypt: a raised floor over the whole plan
+    let floor_h = if stage >= 1 { 0.16 } else { 0.05 };
+    box_part(p, &bank.cube, dark, [0.0, base + floor_h * 0.5, nave_cz], [(nw + aisle) * 2.0 + 0.12, floor_h, nave_len + 0.10]);
+    box_part(p, &bank.cube, dark, [0.0, base + floor_h * 0.5, cross_cz], [trans_hw * 2.0 + 0.10, floor_h, cross_d + 0.10]);
+    cyl_part(p, &bank.cylinder, dark, [0.0, base + floor_h * 0.5, z_east + 0.12], [nw * 2.0 + 0.10, floor_h, nw * 2.0 + 0.10]);
+    let fl = base + floor_h;
+    if stage == 0 {
+        // Laid out with stakes and line; trenches dug; stone stacked ready
+        for (x, z) in [(-nw - aisle, z_west), (nw + aisle, z_west), (-trans_hw, cross_cz), (trans_hw, cross_cz), (0.0, z_east - 0.4)] {
+            cyl_part(p, &bank.cylinder, &pal.timber, [x, base + 0.18, z], [0.04, 0.36, 0.04]);
+        }
+        for side in [-1.0_f32, 1.0] {
+            box_part(p, &bank.cube, &pal.coal_black, [side * (nw + aisle), base + 0.03, nave_cz], [0.16, 0.04, nave_len]);
+        }
+    }
+    if stage >= 1 {
+        // Steps up to the west door, and the stair down into the crypt
+        for k in 0..3 {
+            let kz = z_west + 0.10 + 0.08 * (2 - k) as f32;
+            box_part(p, &bank.cube, stone, [0.0, base + 0.03 + 0.05 * k as f32, kz], [0.86, 0.06 + 0.10 * k as f32, 0.10]);
+        }
+        box_part(p, &bank.cube, &pal.coal_black, [nw + aisle * 0.5, fl + 0.005, z_cross0 + 0.25], [0.22, 0.01, 0.30]);
+    }
+    // Low courses of the walls once the foundations are in
+    if stage == 1 {
+        let c = 0.34;
+        for side in [-1.0_f32, 1.0] {
+            box_part(p, &bank.cube, stone, [side * (nw + aisle), fl + c * 0.5, nave_cz], [0.14, c, nave_len]);
+            box_part(p, &bank.cube, stone, [side * nw, fl + c * 0.4, nave_cz], [0.10, c * 0.8, nave_len]);
+            box_part(p, &bank.cube, stone, [side * trans_hw, fl + c * 0.5, cross_cz], [0.14, c, cross_d]);
+        }
+        box_part(p, &bank.cube, stone, [0.0, fl + c * 0.5, z_west], [(nw + aisle) * 2.0, c, 0.16]);
+    }
+
+    // Stage 2, the walls (half-built while the masons are at them)
+    let walls_up = stage >= 2;
+    let walls_rising = stage == 1 && raising;
+    if walls_up || walls_rising {
+        let k: f32 = if walls_up { 1.0 } else { 0.55 };
+        let wh = wall_h * k;
+        let ah = aisle_h * k.max(0.8).min(1.0);
+        // The nave's high walls and the aisles' low ones
+        for side in [-1.0_f32, 1.0] {
+            box_part(p, &bank.cube, stone, [side * nw, fl + wh * 0.5, nave_cz], [0.12, wh, nave_len]);
+            box_part(p, &bank.cube, stone, [side * (nw + aisle), fl + ah * 0.5, nave_cz], [0.12, ah, nave_len]);
+            // Buttresses along the aisle wall
+            let n = 4;
+            for i in 0..n {
+                let z = z_cross0 + 0.22 + (nave_len - 0.40) * i as f32 / (n - 1) as f32;
+                box_part(p, &bank.cube, stone, [side * (nw + aisle + 0.08), fl + ah * 0.46, z], [0.14, ah * 0.92, 0.16]);
+                p.spawn((
+                    Mesh3d(bank.cone.clone()),
+                    MeshMaterial3d(stone.clone()),
+                    Transform::from_xyz(side * (nw + aisle + 0.08), fl + ah + 0.05, z).with_scale(Vec3::new(0.13, 0.22, 0.13)),
+                ));
+            }
+        }
+        // The transepts and the chancel, with the apse
+        for side in [-1.0_f32, 1.0] {
+            box_part(p, &bank.cube, stone, [side * (trans_hw - 0.06), fl + wh * 0.5, cross_cz], [0.12, wh, cross_d]);
+            for zz in [z_cross0, z_cross1] {
+                box_part(p, &bank.cube, stone, [side * (nw + (trans_hw - nw) * 0.5), fl + wh * 0.5, zz], [trans_hw - nw, wh, 0.12]);
+            }
+        }
+        cyl_part(p, &bank.cylinder, stone, [0.0, fl + wh * 0.42, z_east + 0.06], [nw * 2.0, wh * 0.84, nw * 2.0]);
+        // The west front
+        box_part(p, &bank.cube, stone, [0.0, fl + (wh + 0.15) * 0.5, z_west], [(nw + aisle) * 2.0 + 0.08, wh + 0.15, 0.18]);
+        if walls_up {
+            // The great west door under a pointed arch
+            box_part(p, &bank.cube, &pal.dark_oak, [0.0, fl + 0.34, z_west + 0.095], [0.36, 0.66, 0.02]);
+            p.spawn((
+                Mesh3d(bank.cone.clone()),
+                MeshMaterial3d(dark.clone()),
+                Transform::from_xyz(0.0, fl + 0.74, z_west + 0.093).with_scale(Vec3::new(0.44, 0.26, 0.02)),
+            ));
+            // Lancet windows: open while the roof is still to come, glazed after
+            let win = if stage >= 3 { &pal.window } else { &pal.coal_black };
+            for side in [-1.0_f32, 1.0] {
+                for i in 0..4 {
+                    let z = z_cross0 + 0.34 + (nave_len - 0.62) * i as f32 / 3.0;
+                    // Aisle windows, and clerestory windows high in the nave
+                    box_part(p, &bank.cube, win, [side * (nw + aisle + 0.065), fl + ah * 0.50, z], [0.02, ah * 0.48, 0.15]);
+                    box_part(p, &bank.cube, win, [side * (nw + 0.065), fl + aisle_h + (wall_h - aisle_h) * 0.55, z], [0.02, (wall_h - aisle_h) * 0.55, 0.13]);
+                }
+                // A tall window in each transept end
+                box_part(p, &bank.cube, win, [side * (trans_hw + 0.005), fl + wall_h * 0.52, cross_cz], [0.02, wall_h * 0.55, 0.26]);
+            }
+            // Flying buttresses from the aisle buttresses to the nave wall
+            for side in [-1.0_f32, 1.0] {
+                for i in 0..4 {
+                    let z = z_cross0 + 0.22 + (nave_len - 0.40) * i as f32 / 3.0;
+                    rot_box_part(
+                        p,
+                        &bank.cube,
+                        stone,
+                        [side * (nw + aisle * 0.5 + 0.04), fl + aisle_h + 0.22, z],
+                        Quat::from_rotation_z(side * 0.78),
+                        [0.06, aisle * 1.25, 0.08],
+                    );
+                }
+            }
+        }
+    }
+
+    // Stage 3, the roofs and the rose window (trusses on the walls while it rises)
+    let roof_y = fl + wall_h;
+    if stage >= 3 {
+        let slate = &pal.slate;
+        gable_part(p, bank, slate, [0.0, roof_y, nave_cz - 0.02], [nw * 2.0 + 0.20, 0.95, nave_len + 0.04], 0.0);
+        gable_part(p, bank, slate, [0.0, roof_y, cross_cz], [cross_d + 0.16, 0.95, trans_hw * 2.0 + 0.04], FRAC_PI_2);
+        // Lean-to aisle roofs
+        for side in [-1.0_f32, 1.0] {
+            rot_box_part(
+                p,
+                &bank.cube,
+                slate,
+                [side * (nw + aisle * 0.5 + 0.02), fl + aisle_h + 0.10, nave_cz],
+                Quat::from_rotation_z(side * -0.42),
+                [aisle + 0.14, 0.04, nave_len],
+            );
+        }
+        // The apse's conical roof
+        p.spawn((
+            Mesh3d(bank.cone.clone()),
+            MeshMaterial3d(slate.clone()),
+            Transform::from_xyz(0.0, fl + wall_h * 0.84 + 0.30, z_east + 0.06).with_scale(Vec3::new(nw * 2.0 + 0.14, 0.60, nw * 2.0 + 0.14)),
+        ));
+        // The west gable over the front, with the rose window in it
+        gable_part(p, bank, stone, [0.0, roof_y + 0.15, z_west], [(nw + aisle) * 1.30, 0.90, 0.18], 0.0);
+        p.spawn((
+            Mesh3d(bank.cylinder.clone()),
+            MeshMaterial3d(dark.clone()),
+            Transform::from_xyz(0.0, fl + 1.20, z_west + 0.09)
+                .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
+                .with_scale(Vec3::new(0.66, 0.03, 0.66)),
+        ));
+        p.spawn((
+            Mesh3d(bank.cylinder.clone()),
+            MeshMaterial3d(pal.window.clone()),
+            Transform::from_xyz(0.0, fl + 1.20, z_west + 0.105)
+                .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
+                .with_scale(Vec3::new(0.54, 0.02, 0.54)),
+        ));
+        // The rose's tracery: spokes and a hub
+        for k in 0..6 {
+            let a = k as f32 * std::f32::consts::PI / 6.0;
+            rot_box_part(p, &bank.cube, stone, [0.0, fl + 1.20, z_west + 0.12], Quat::from_rotation_z(a), [0.025, 0.54, 0.01]);
+        }
+        cyl_part(p, &bank.cylinder, stone, [0.0, fl + 1.20, z_west + 0.12], [0.10, 0.02, 0.10]);
+        // A gilded cross on the west gable
+        box_part(p, &bank.cube, &pal.gold_brass, [0.0, roof_y + 1.20, z_west], [0.04, 0.26, 0.04]);
+        box_part(p, &bank.cube, &pal.gold_brass, [0.0, roof_y + 1.24, z_west], [0.16, 0.04, 0.04]);
+    } else if stage == 2 && raising {
+        // Roof trusses going up over the nave
+        let n = 6;
+        for i in 0..n {
+            let z = z_cross0 + 0.10 + (nave_len - 0.20) * i as f32 / (n - 1) as f32;
+            for side in [-1.0_f32, 1.0] {
+                rot_box_part(
+                    p,
+                    &bank.cube,
+                    &pal.timber,
+                    [side * nw * 0.5, roof_y + 0.45, z],
+                    Quat::from_rotation_z(side * 0.92),
+                    [0.05, nw * 1.45, 0.05],
+                );
+            }
+            box_part(p, &bank.cube, &pal.timber, [0.0, roof_y + 0.04, z], [nw * 2.0, 0.05, 0.05]);
+        }
+        box_part(p, &bank.cube, &pal.timber, [0.0, roof_y + 0.92, nave_cz], [0.05, 0.05, nave_len]);
+    }
+
+    // Stage 4, the crossing tower and its spire (half up, in scaffolding, while it rises)
+    let tower_w = nw * 2.0 + 0.10;
+    let tower_top = roof_y + 1.35;
+    if stage >= 4 || (stage == 3 && raising) {
+        let finished = stage >= 4;
+        let top = if finished { tower_top } else { roof_y + 0.70 };
+        box_part(p, &bank.cube, stone, [0.0, (roof_y + top) * 0.5 + 0.2, cross_cz], [tower_w, top - roof_y + 0.4, tower_w]);
+        if finished {
+            // Belfry openings on each face
+            for (dx, dz, sx, sz) in [
+                (0.0, tower_w * 0.5 + 0.005, 0.16, 0.02),
+                (0.0, -tower_w * 0.5 - 0.005, 0.16, 0.02),
+                (tower_w * 0.5 + 0.005, 0.0, 0.02, 0.16),
+                (-tower_w * 0.5 - 0.005, 0.0, 0.02, 0.16),
+            ] {
+                for off in [-0.13_f32, 0.13] {
+                    let (ox, oz) = if sx > sz { (off, 0.0) } else { (0.0, off) };
+                    box_part(p, &bank.cube, &pal.coal_black, [dx + ox, top - 0.34, cross_cz + dz + oz], [sx, 0.40, sz]);
+                }
+            }
+            // A cornice, four pinnacles, and the spire with its gilded cross
+            box_part(p, &bank.cube, dark, [0.0, top + 0.20, cross_cz], [tower_w + 0.10, 0.08, tower_w + 0.10]);
+            for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                p.spawn((
+                    Mesh3d(bank.cone.clone()),
+                    MeshMaterial3d(stone.clone()),
+                    Transform::from_xyz(sx * tower_w * 0.45, top + 0.42, cross_cz + sz * tower_w * 0.45).with_scale(Vec3::new(0.14, 0.40, 0.14)),
+                ));
+            }
+            p.spawn((
+                Mesh3d(bank.cone.clone()),
+                MeshMaterial3d(pal.slate.clone()),
+                Transform::from_xyz(0.0, top + 0.24 + 0.95, cross_cz).with_scale(Vec3::new(tower_w * 0.92, 1.90, tower_w * 0.92)),
+            ));
+            box_part(p, &bank.cube, &pal.gold_brass, [0.0, top + 2.30, cross_cz], [0.05, 0.36, 0.05]);
+            box_part(p, &bank.cube, &pal.gold_brass, [0.0, top + 2.36, cross_cz], [0.20, 0.05, 0.05]);
+            // A bell seen through the belfry
+            p.spawn((
+                Mesh3d(bank.cone.clone()),
+                MeshMaterial3d(pal.gold_brass.clone()),
+                Transform::from_xyz(0.0, top - 0.34, cross_cz).with_scale(Vec3::new(0.24, 0.26, 0.24)),
+            ));
+        }
+    }
+
+    // The masons' works: scaffolding over what is being raised, the crane, stone and a lodge
+    if raising {
+        match stage {
+            0 => {}
+            1 => {
+                spawn_scaffold(p, bank, pal, 0.0, nave_cz, nw + aisle, nave_len * 0.5, fl, fl + wall_h * 0.62);
+            }
+            2 => {
+                spawn_scaffold(p, bank, pal, 0.0, nave_cz, nw, nave_len * 0.5, fl + aisle_h, roof_y + 0.40);
+            }
+            _ => {
+                spawn_scaffold(p, bank, pal, 0.0, cross_cz, tower_w * 0.5, tower_w * 0.5, roof_y, roof_y + 1.10);
+            }
+        }
+        let crane_top = match stage {
+            0 | 1 => 1.9,
+            2 => 2.6,
+            _ => 3.3,
+        };
+        spawn_mason_crane(p, bank, pal, w * 0.46, -d * 0.02, crane_top, w * 0.36);
+    }
+    if stage < 4 {
+        // Cut stone stacked by the west front, and the masons' lodge
+        for (i, (x, z)) in [(-w * 0.40, d * 0.40), (-w * 0.40, d * 0.30), (-w * 0.32, d * 0.36)].into_iter().enumerate() {
+            box_part(p, &bank.cube, stone, [x, base + 0.08 + 0.02 * i as f32, z], [0.20, 0.16 + 0.04 * i as f32, 0.16]);
+        }
+        box_part(p, &bank.cube, &pal.timber, [w * 0.40, base + 0.22, d * 0.36], [0.40, 0.44, 0.34]);
+        gable_part(p, bank, &pal.thatch, [w * 0.40, base + 0.44, d * 0.36], [0.46, 0.22, 0.40], 0.0);
+    }
+}
+
+/// A guildhall: a stone arcade below where the merchants meet, a brick hall above with the
+/// guild's arms, a stepped gable to the street, banners, and a lantern on the ridge.
+fn spawn_guildhall(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    let base = 0.12;
+    let fw = w * 0.86;
+    let fd = d * 0.80;
+    let front = fd * 0.5;
+    // The ground floor: a stone arcade of three arches on the street front
+    box_part(p, &bank.cube, &pal.stone, [0.0, base + 0.36, -0.04], [fw, 0.72, fd - 0.08]);
+    for x in [-fw * 0.30, 0.0, fw * 0.30] {
+        box_part(p, &bank.cube, &pal.coal_black, [x, base + 0.30, front - 0.03], [fw * 0.22, 0.50, 0.04]);
+        p.spawn((
+            Mesh3d(bank.cylinder.clone()),
+            MeshMaterial3d(pal.coal_black.clone()),
+            Transform::from_xyz(x, base + 0.55, front - 0.03)
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::new(fw * 0.22, 0.04, fw * 0.22)),
+        ));
+    }
+    // The upper hall in brick, jettied out a little over the arcade
+    let y1 = base + 0.72;
+    box_part(p, &bank.cube, &pal.dark_stone, [0.0, y1 + 0.03, 0.0], [fw + 0.10, 0.06, fd + 0.06]);
+    box_part(p, &bank.cube, &pal.brick, [0.0, y1 + 0.42, 0.0], [fw + 0.06, 0.78, fd]);
+    // Tall windows to the street with stone dressings
+    for x in [-fw * 0.32, fw * 0.32] {
+        box_part(p, &bank.cube, &pal.stone, [x, y1 + 0.44, front + 0.012], [0.26, 0.52, 0.02]);
+        box_part(p, &bank.cube, &pal.window, [x, y1 + 0.44, front + 0.026], [0.18, 0.44, 0.02]);
+    }
+    // The guild's arms over the middle: a gilded shield on a crimson ground
+    box_part(p, &bank.cube, &pal.crimson, [0.0, y1 + 0.46, front + 0.014], [0.28, 0.40, 0.02]);
+    box_part(p, &bank.cube, &pal.gold_brass, [0.0, y1 + 0.50, front + 0.028], [0.16, 0.18, 0.02]);
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(0.0, y1 + 0.37, front + 0.028)
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+            .with_scale(Vec3::new(0.16, 0.10, 0.02)),
+    ));
+    // Side windows
+    for side in [-1.0_f32, 1.0] {
+        for z in [-fd * 0.25, fd * 0.12] {
+            box_part(p, &bank.cube, &pal.window, [side * (fw * 0.5 + 0.035), y1 + 0.44, z], [0.02, 0.36, 0.16]);
+        }
+    }
+    // A steep roof, and the stepped gable to the street
+    let y2 = y1 + 0.81;
+    gable_part(p, bank, &pal.slate, [0.0, y2, -0.06], [fw + 0.16, 1.05, fd - 0.04], 0.0);
+    let steps = 5;
+    for i in 0..steps {
+        let t = i as f32 / steps as f32;
+        let sw = (fw + 0.10) * (1.0 - t * 0.92);
+        box_part(p, &bank.cube, &pal.brick, [0.0, y2 + 0.105 + 0.21 * i as f32, front - 0.05], [sw, 0.21, 0.14]);
+        box_part(p, &bank.cube, &pal.stone, [0.0, y2 + 0.215 + 0.21 * i as f32, front - 0.05], [sw + 0.04, 0.03, 0.16]);
+    }
+    box_part(p, &bank.cube, &pal.window, [0.0, y2 + 0.36, front + 0.025], [0.14, 0.20, 0.02]);
+    // A lantern on the ridge with a green copper cap and a gilded vane
+    let lz = -fd * 0.18;
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, y2 + 1.10, lz], [0.30, 0.32, 0.30]);
+    cyl_part(p, &bank.cylinder, &pal.coal_black, [0.0, y2 + 1.12, lz], [0.31, 0.12, 0.20]);
+    p.spawn((
+        Mesh3d(bank.dome.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(0.0, y2 + 1.26, lz).with_scale(Vec3::new(0.34, 0.30, 0.34)),
+    ));
+    cyl_part(p, &bank.cylinder, &pal.gold_brass, [0.0, y2 + 1.62, lz], [0.03, 0.30, 0.03]);
+    box_part(p, &bank.cube, &pal.gold_brass, [0.06, y2 + 1.70, lz], [0.14, 0.06, 0.01]);
+    // Guild banners hung from the hall's front
+    for (x, col) in [(-fw * 0.5 - 0.02, &pal.cobalt), (fw * 0.5 + 0.02, &pal.saffron)] {
+        box_part(p, &bank.cube, &pal.iron, [x, y1 + 0.80, front + 0.06], [0.04, 0.04, 0.16]);
+        box_part(p, &bank.cube, col, [x, y1 + 0.50, front + 0.12], [0.03, 0.58, 0.18]);
+        box_part(p, &bank.cube, &pal.crimson, [x, y1 + 0.52, front + 0.12], [0.035, 0.12, 0.10]);
+    }
+    // A merchant's bench and a weighing beam under the arcade
+    box_part(p, &bank.cube, &pal.dark_oak, [fw * 0.30, base + 0.12, front + 0.18], [0.40, 0.08, 0.14]);
+    cyl_part(p, &bank.cylinder, &pal.iron, [-fw * 0.30, base + 0.40, front + 0.14], [0.03, 0.56, 0.03]);
+    box_part(p, &bank.cube, &pal.iron, [-fw * 0.30, base + 0.66, front + 0.14], [0.34, 0.03, 0.03]);
 }

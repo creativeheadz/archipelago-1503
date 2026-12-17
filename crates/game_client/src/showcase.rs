@@ -42,6 +42,8 @@ pub struct ShowcaseRunner {
     pub square_at: Option<(f32, f32)>,
     /// The harbour battery for the pirates shot
     pub battery_at: Option<(f32, f32)>,
+    /// The Cathedral, raised in full for the town shots and shown with its spire going up
+    pub cathedral_id: Option<u32>,
 }
 
 impl ShowcaseRunner {
@@ -84,6 +86,7 @@ impl ShowcaseRunner {
             fever_houses: Vec::new(),
             square_at: None,
             battery_at: None,
+            cathedral_id: None,
         })
     }
 }
@@ -472,6 +475,42 @@ pub fn tick_showcase_screenshots(
             eprintln!("showcase: could not place the harbour battery: {:?}", why);
         }
 
+        // The Cathedral, finished, beside the Guildfolk streets, and a Guildhall among the workshops
+        for res in ["stone", "wood", "tools", "bricks"] {
+            let have = game.sim.stockpile.entry(res.to_string()).or_insert(0);
+            *have = (*have).max(120);
+        }
+        game.sim.economy.highest_tier_order = game.sim.economy.highest_tier_order.max(game.sim.registry.tier_rank("merchants"));
+        if let Some(pos) = [(16, 8), (-10, 12), (8, 14), (18, -4)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "cathedral", *dx, *dy, 6))
+            .or_else(|| try_place_fn(&mut game.sim, "cathedral", 0, 0, 22))
+        {
+            r.era_checks.push(("check_cathedral".into(), pos.0, pos.1));
+            if let Some(b) = game.sim.buildings.last_mut() {
+                b.stage = 4;
+                b.raising = 0.0;
+                r.cathedral_id = Some(b.id);
+            }
+        } else {
+            eprintln!("showcase: could not place the cathedral");
+        }
+        // The Guildhall beside it, so the two stand in one picture
+        let cat_tile = r
+            .cathedral_id
+            .and_then(|id| game.sim.buildings.iter().find(|b| b.id == id))
+            .map(|b| (b.tile_x as i32 - hx as i32, b.tile_y as i32 - hy as i32))
+            .unwrap_or(era_tile);
+        if let Some(pos) = [(-4, 1), (-4, -2), (4, 3), (0, 6)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "guildhall", cat_tile.0 + dx, cat_tile.1 + dy, 3))
+            .or_else(|| try_place_fn(&mut game.sim, "guildhall", era_tile.0, era_tile.1, 20))
+        {
+            r.era_checks.push(("check_guildhall".into(), pos.0, pos.1));
+        } else {
+            eprintln!("showcase: could not place the guildhall");
+        }
+
         let open_water = |sim: &sim_core::Simulation, x: i32, y: i32| {
             (-1..=1).all(|oy| {
                 (-1..=1).all(|ox| {
@@ -599,7 +638,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 462,
+            78 => 472,
             _ => 0,
         }
     } else if r.era_only {
@@ -636,7 +675,10 @@ pub fn tick_showcase_screenshots(
             f if f == checks_end + 162 => 436,
             f if f == checks_end + 166 => 438,
             f if f == checks_end + 168 => 440,
-            f if f == checks_end + 174 => 462,
+            f if f == checks_end + 176 => 442,
+            f if f == checks_end + 188 => 448,
+            f if f == checks_end + 190 => 450,
+            f if f == checks_end + 196 => 472,
             _ => 0,
         }
     } else {
@@ -731,19 +773,21 @@ pub fn tick_showcase_screenshots(
         151 if r.era_only => {
             let i = ((r.frame - 120) / 40) as usize;
             let (name, cx, cz) = r.era_checks[i].clone();
-            let (fy, dist) = match name.as_str() {
-                "check_airship" => (2.6, 6.0),
-                "check_great_lighthouse" => (2.3, 8.5),
-                "check_observatory" => (1.2, 7.0),
-                "check_indiaman" => (1.0, 6.5),
-                _ => (0.6, 6.0),
+            let (fy, dist, yaw) = match name.as_str() {
+                "check_airship" => (2.6, 6.0, 0.2),
+                "check_great_lighthouse" => (2.3, 8.5, 0.2),
+                "check_observatory" => (1.2, 7.0, 0.2),
+                "check_indiaman" => (1.0, 6.5, 0.2),
+                "check_cathedral" => (2.2, 11.0, 0.7),
+                "check_guildhall" => (1.0, 6.5, -0.9),
+                _ => (0.6, 6.0, 0.2),
             };
             rig.focus = Vec3::new(cx, fy, cz);
             rig.target_focus = rig.focus;
             rig.distance = dist;
             rig.target_distance = dist;
-            rig.yaw = 0.2;
-            rig.target_yaw = 0.2;
+            rig.yaw = yaw;
+            rig.target_yaw = yaw;
             rig.pitch = 0.55;
             rig.target_pitch = 0.55;
         }
@@ -1367,10 +1411,57 @@ pub fn tick_showcase_screenshots(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
         }
+        // The Cathedral with its spire going up in scaffolding, and its stages in the inspector
+        442 | 448 | 450 if !r.verify_ui && !r.siege_only => {
+            ui.popups.clear();
+            if step == 442 {
+                if let Some(id) = game.sim.pirates.ship_id.take() {
+                    game.sim.units.retain(|u| u.id != id);
+                }
+                ui.status_banner = None;
+                sky.fixed_time = Some(0.40);
+                if let Some(cid) = r.cathedral_id {
+                    if let Some(b) = game.sim.buildings.iter_mut().find(|b| b.id == cid) {
+                        b.stage = 3;
+                        b.raising = 52.0;
+                        let (cx, cz) = b.center();
+                        rig.focus = Vec3::new(cx - 1.2, 1.7, cz + 0.6);
+                        rig.target_focus = rig.focus;
+                        rig.distance = 9.4;
+                        rig.target_distance = 9.4;
+                        rig.yaw = 0.62;
+                        rig.target_yaw = 0.62;
+                        rig.pitch = 0.36;
+                        rig.target_pitch = 0.36;
+                    }
+                    ui.selected_building_id = Some(cid);
+                }
+            }
+            // The masons keep at it while the picture is taken
+            if let Some(cid) = r.cathedral_id {
+                if let Some(b) = game.sim.buildings.iter_mut().find(|b| b.id == cid) {
+                    b.raising = b.raising.max(30.0);
+                }
+            }
+            ui.status_banner = Some((
+                "The masons begin work on the Cathedral: the spire and its bells.".to_string(),
+                30.0,
+            ));
+            if step == 450 {
+                let path = r.out_dir.join("the_cathedral_rising.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
         // The title screen, on its page for founding a new realm under a charter
-        442 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        452 if !r.verify_ui && !r.siege_only && !r.era_only => {
             if let Some(id) = game.sim.pirates.ship_id.take() {
                 game.sim.units.retain(|u| u.id != id);
+            }
+            if let Some(cid) = r.cathedral_id {
+                if let Some(b) = game.sim.buildings.iter_mut().find(|b| b.id == cid) {
+                    b.stage = 4;
+                    b.raising = 0.0;
+                }
             }
             game.sim.douse_all_fires();
             game.sim.cure_all_fevers();
@@ -1392,11 +1483,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        457 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        467 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        462 if !r.verify_ui => {
+        472 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

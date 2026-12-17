@@ -14,6 +14,23 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.24",
+        title: "The Cathedral and the Guildhall",
+        highlights: &[
+            "The Cathedral, once the realm has Guildfolk: a great church raised in four stages. First the foundations and the crypt, then the nave walls, the roof and the rose window, and last the spire and its bells.",
+            "Lay it out like any building and the masons begin at once. When a stage is finished, select the Cathedral and pay for the next one in its inspector. Scaffolding and a treadwheel crane go up over the work, and the bells ring when each stage is done.",
+            "Each stage makes the streets around it pleasanter. The finished Cathedral serves every house within eighteen tiles as a chapel. Only one may stand in the realm.",
+            "The Guildhall, also for the Guildfolk: a brick hall with a stepped gable over a stone arcade, the guild's arms over the door. Every workshop within twelve tiles works 15% faster.",
+            "Two milestones, Masters of the Craft and The Spire Is Raised, and two letters: a master mason's plans, and a bellfounder who would cast a ring of bells.",
+        ],
+        test_it: &[
+            "Load a save with Guildfolk, and open the Civic tab: lay out the Cathedral on open ground.",
+            "Set 4x speed. In about a quarter of a minute the masons finish the foundations and the bells ring.",
+            "Select the Cathedral and click Begin the nave walls. Watch the walls rise inside the scaffolding, then go on to the roof and the spire.",
+            "Build a Guildhall beside a Toolmaker or a Brickworks and select it: it counts the workshops it speeds.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.23",
         title: "Pirates off the point, and the Harbour Battery",
         highlights: &[

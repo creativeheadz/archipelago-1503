@@ -1383,6 +1383,118 @@ pub fn draw_hud(
                                     }
                                 }
 
+                                // A guildhall: the workshops it speeds.
+                                if b.owner_culture_id.is_none() && def.behavior_id.as_deref() == Some("guild_aura") {
+                                    let (gx, gy) = b.center();
+                                    let r2 = def.influence_radius.powi(2);
+                                    let n = game
+                                        .sim
+                                        .buildings
+                                        .iter()
+                                        .filter(|o| o.owner_culture_id.is_none() && o.island_id == b.island_id)
+                                        .filter(|o| {
+                                            game.sim
+                                                .registry
+                                                .buildings
+                                                .get(&o.def_id)
+                                                .is_some_and(|od| !od.inputs.is_empty() && !od.outputs.is_empty())
+                                        })
+                                        .filter(|o| {
+                                            let (ox, oy) = o.center();
+                                            (ox - gx).powi(2) + (oy - gy).powi(2) <= r2
+                                        })
+                                        .count();
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Workshops within {:.0} tiles work {:.0}% faster.",
+                                            def.influence_radius,
+                                            sim_core::plugin::GUILD_SPEED_BONUS * 100.0
+                                        ))
+                                        .size(12.5)
+                                        .color(egui::Color32::from_rgb(214, 186, 150)),
+                                    );
+                                    let (txt, col) = match n {
+                                        0 => ("No workshops in reach yet.".to_string(), PARCHMENT_DIM),
+                                        1 => ("1 workshop in reach.".to_string(), egui::Color32::from_rgb(150, 206, 132)),
+                                        n => (format!("{} workshops in reach.", n), egui::Color32::from_rgb(150, 206, 132)),
+                                    };
+                                    ui.label(egui::RichText::new(txt).size(12.0).color(col));
+                                }
+
+                                // A monument raised in stages: how far the masons have got, and the next stage.
+                                if b.owner_culture_id.is_none() && !def.stages.is_empty() {
+                                    let (done, total) = sim_core::monuments::stage_progress(&b, &def);
+                                    ui.add_space(4.0);
+                                    for (i, st) in def.stages.iter().enumerate() {
+                                        let (mark, col) = if i < done {
+                                            ("Done", egui::Color32::from_rgb(150, 206, 132))
+                                        } else if i == done && b.raising > 0.0 {
+                                            ("Building", egui::Color32::from_rgb(236, 200, 120))
+                                        } else {
+                                            ("To come", PARCHMENT_DIM)
+                                        };
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(format!("{}.", i + 1)).size(12.0).color(PARCHMENT_DIM));
+                                            ui.label(egui::RichText::new(&st.name).size(12.5).color(col));
+                                            ui.label(egui::RichText::new(mark).size(11.0).color(col));
+                                        });
+                                    }
+                                    if done >= total {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "Finished. A chapel for every house within {:.0} tiles, and the streets around it are the finer for it.",
+                                                def.influence_radius
+                                            ))
+                                            .size(12.5)
+                                            .color(egui::Color32::from_rgb(150, 206, 132)),
+                                        );
+                                    } else if b.raising > 0.0 {
+                                        let st = &def.stages[done];
+                                        let frac = 1.0 - (b.raising / st.seconds.max(1.0)).clamp(0.0, 1.0);
+                                        ui.add(
+                                            egui::ProgressBar::new(frac)
+                                                .desired_width(220.0)
+                                                .text(format!("The masons are at work: {:.0}s left", b.raising.ceil())),
+                                        );
+                                    } else {
+                                        let st = &def.stages[done];
+                                        let mut cost = vec![format!("{} Gold", st.gold_cost)];
+                                        for (res, amt) in &st.resource_cost {
+                                            let name = game
+                                                .sim
+                                                .registry
+                                                .resources
+                                                .get(res)
+                                                .map(|r| r.name.clone())
+                                                .unwrap_or_else(|| res.clone());
+                                            cost.push(format!("{} {}", amt, name));
+                                        }
+                                        let ready = game.sim.next_stage(b.id);
+                                        let btn = egui::Button::new(
+                                            egui::RichText::new(format!("Begin {}", st.name.to_lowercase())).size(13.0),
+                                        );
+                                        if ui.add_enabled(ready.is_ok(), btn).clicked() {
+                                            match game.sim.issue_command(SimCommand::RaiseStage { building_id: b.id }) {
+                                                Ok(()) => sound.play(SoundEffect::BuildPlace),
+                                                Err(e) => ui_state.status_banner = Some((e, 4.0)),
+                                            }
+                                        }
+                                        ui.label(egui::RichText::new(cost.join(" · ")).size(12.0).color(BRASS));
+                                        if let Err(why) = ready {
+                                            ui.label(egui::RichText::new(why).size(12.0).color(egui::Color32::from_rgb(236, 150, 110)));
+                                        }
+                                    }
+                                    if done < total {
+                                        ui.label(
+                                            egui::RichText::new(
+                                                "It serves as a chapel once it is finished. Each stage makes the streets around it a little pleasanter.",
+                                            )
+                                            .size(12.0)
+                                            .color(PARCHMENT_DIM),
+                                        );
+                                    }
+                                }
+
                                 // Fever: whether the household is sick now, and what would help.
                                 if b.owner_culture_id.is_none() && b.house.is_some() {
                                     let physician = game.sim.fire_cover(&b, "physician");
