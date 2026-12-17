@@ -40,6 +40,8 @@ pub struct ShowcaseRunner {
     pub fever_houses: Vec<u32>,
     /// The fountain at the heart of the staged garden square
     pub square_at: Option<(f32, f32)>,
+    /// The harbour battery for the pirates shot
+    pub battery_at: Option<(f32, f32)>,
 }
 
 impl ShowcaseRunner {
@@ -81,6 +83,7 @@ impl ShowcaseRunner {
             physician_at: None,
             fever_houses: Vec::new(),
             square_at: None,
+            battery_at: None,
         })
     }
 }
@@ -115,6 +118,7 @@ pub fn tick_showcase_screenshots(
         // No chance fires in the staged shots; the fire shot lights its own.
         game.sim.fire.next_in = 99_999.0;
         game.sim.fever.next_in = 99_999.0;
+        game.sim.pirates.next_in = 99_999.0;
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -182,7 +186,7 @@ pub fn tick_showcase_screenshots(
         game.sim.refresh_economy_summary();
 
         let _ = try_place_fn(&mut game.sim, "marketplace", 6, -9, 8);
-        let _ = try_place_fn(&mut game.sim, "harbor", -2, 2, 10);
+        let harbour_at = try_place_fn(&mut game.sim, "harbor", -2, 2, 10);
         let _ = try_place_fn(&mut game.sim, "fisher", 2, 3, 10);
         let _ = try_place_fn(&mut game.sim, "chapel", 1, -6, 8);
         let _ = try_place_fn(&mut game.sim, "tavern", 5, -5, 8);
@@ -445,6 +449,29 @@ pub fn tick_showcase_screenshots(
         let _ = game.sim.spawn_unit("fishing_boat", UnitFaction::Player, sx as f32 + 1.5, sy as f32 - 1.2);
         let _ = game.sim.spawn_unit("troop_transport", UnitFaction::Player, sx as f32 - 1.5, sy as f32 + 1.2);
         // The paddle steamer lies off the harbour in open water.
+        // A harbour battery on the shore by the shipyard, for the pirates shot
+        let (hox, hoy) = harbour_at
+            .map(|(x, y)| (x as i32 - hx as i32, y as i32 - hy as i32))
+            .unwrap_or((-2, 2));
+        if let Some(pos) = [(3, 0), (-3, 0), (0, 3), (0, -3), (4, 3), (-4, 3)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "harbour_battery", hox + dx, hoy + dy, 3))
+            .or_else(|| try_place_fn(&mut game.sim, "harbour_battery", hox, hoy, 20))
+        {
+            r.era_checks.push(("check_harbour_battery".into(), pos.0, pos.1));
+            r.battery_at = Some(pos);
+        } else {
+            let mut why: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+            for dy in -12..=12 {
+                for dx in -12..=12 {
+                    let tx = (hx as i32 + hox + dx).clamp(1, game.sim.map.width as i32 - 4) as u16;
+                    let ty = (hy as i32 + hoy + dy).clamp(1, game.sim.map.height as i32 - 4) as u16;
+                    *why.entry(format!("{:?}", game.sim.can_place_building("harbour_battery", tx, ty))).or_insert(0) += 1;
+                }
+            }
+            eprintln!("showcase: could not place the harbour battery: {:?}", why);
+        }
+
         let open_water = |sim: &sim_core::Simulation, x: i32, y: i32| {
             (-1..=1).all(|oy| {
                 (-1..=1).all(|ox| {
@@ -572,7 +599,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 452,
+            78 => 462,
             _ => 0,
         }
     } else if r.era_only {
@@ -605,7 +632,11 @@ pub fn tick_showcase_screenshots(
             f if f == checks_end + 132 => 422,
             f if f == checks_end + 142 => 428,
             f if f == checks_end + 144 => 430,
-            f if f == checks_end + 150 => 452,
+            f if f == checks_end + 152 => 432,
+            f if f == checks_end + 162 => 436,
+            f if f == checks_end + 166 => 438,
+            f if f == checks_end + 168 => 440,
+            f if f == checks_end + 174 => 462,
             _ => 0,
         }
     } else {
@@ -1257,8 +1288,90 @@ pub fn tick_showcase_screenshots(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
         }
+        // A pirate sloop off the point, under the guns of the harbour battery
+        432 | 436 | 438 | 440 if !r.verify_ui && !r.siege_only => {
+            ui.popups.clear();
+            if step == 432 {
+                game.sim.douse_all_fires();
+                game.sim.cure_all_fevers();
+                sky.fixed_time = Some(0.58);
+                if let Some((bx, bz)) = r.battery_at {
+                    let water = |sim: &sim_core::Simulation, x: i32, y: i32| {
+                        (-1..=1).all(|oy| {
+                            (-1..=1).all(|ox| {
+                                sim.map.in_bounds(x + ox, y + oy)
+                                    && matches!(
+                                        sim.map.get((x + ox) as u16, (y + oy) as u16).terrain,
+                                        TerrainKind::Water | TerrainKind::DeepWater
+                                    )
+                            })
+                        })
+                    };
+                    let spot = (5..9)
+                        .flat_map(|rad: i32| {
+                            (0..24).map(move |k| {
+                                let a = k as f32 * std::f32::consts::TAU / 24.0;
+                                (bx as i32 + (a.cos() * rad as f32) as i32, bz as i32 + (a.sin() * rad as f32) as i32)
+                            })
+                        })
+                        .find(|&(x, y)| water(&game.sim, x, y))
+                        .map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5));
+                    if let Some((sx, sz)) = spot {
+                        if let Some(id) = game.sim.spawn_unit("pirate_sloop", UnitFaction::Raider, sx, sz) {
+                            if let Some(u) = game.sim.units.iter_mut().find(|u| u.id == id) {
+                                u.name = "Pirate Sloop".into();
+                                u.order = sim_core::UnitOrder::Patrol { ax: sx, ay: sz, bx: sx, by: sz, to_b: false };
+                            }
+                            game.sim.pirates.ship_id = Some(id);
+                            game.sim.pirates.fleeing = false;
+                            game.sim.pirates.remaining = 99_999.0;
+                            game.sim.pirates.toll_in = 99_999.0;
+                        }
+                        // From the land side, the battery in front and the sloop beyond it
+                        let yaw = (bx - sx).atan2(bz - sz) + 0.45;
+                        rig.focus = Vec3::new(bx + (sx - bx) * 0.52, 0.3, bz + (sz - bz) * 0.52);
+                        rig.target_focus = rig.focus;
+                        rig.distance = 8.4;
+                        rig.target_distance = 8.4;
+                        rig.yaw = yaw;
+                        rig.target_yaw = yaw;
+                        rig.pitch = 0.50;
+                        rig.target_pitch = 0.50;
+                    } else {
+                        eprintln!("showcase: no open water before the battery");
+                    }
+                }
+            }
+            // The gunners fire a few frames before the picture, so their smoke is in it
+            if step == 436 {
+                if let Some((bx, bz)) = r.battery_at {
+                    if let Some(b) = game.sim.buildings.iter_mut().find(|b| {
+                        b.def_id == "harbour_battery" && (b.center().0 - bx).abs() < 0.1 && (b.center().1 - bz).abs() < 0.1
+                    }) {
+                        b.behavior_cooldown = 0.0;
+                    }
+                }
+            }
+            // She stays to be painted: the gunners' hits do not drive her off yet
+            if let Some(id) = game.sim.pirates.ship_id {
+                if let Some(u) = game.sim.units.iter_mut().find(|u| u.id == id) {
+                    u.hp = u.max_hp;
+                }
+            }
+            ui.status_banner = Some((
+                "A pirate sloop stands in toward the harbour, under the battery's guns.".to_string(),
+                30.0,
+            ));
+            if step == 440 {
+                let path = r.out_dir.join("pirates_off_the_point.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
         // The title screen, on its page for founding a new realm under a charter
-        432 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        442 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            if let Some(id) = game.sim.pirates.ship_id.take() {
+                game.sim.units.retain(|u| u.id != id);
+            }
             game.sim.douse_all_fires();
             game.sim.cure_all_fevers();
             ui.selected_building_id = None;
@@ -1279,11 +1392,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        447 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        457 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        452 if !r.verify_ui => {
+        462 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

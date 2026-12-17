@@ -43,6 +43,7 @@ fn kind_label(kind: ChronicleKind) -> (&'static str, Color32) {
         ChronicleKind::Weather => ("Weather", Color32::from_rgb(170, 190, 214)),
         ChronicleKind::Fire => ("Fire", Color32::from_rgb(236, 138, 92)),
         ChronicleKind::Fever => ("Fever", Color32::from_rgb(222, 200, 96)),
+        ChronicleKind::Pirates => ("Pirates", Color32::from_rgb(196, 150, 150)),
     }
 }
 
@@ -66,6 +67,9 @@ pub fn choice_effects(sim: &Simulation, c: &StoryChoiceDef) -> String {
     }
     if c.end_fever && sim.houses_with_fever() > 0 {
         parts.push("Every sick household well again".into());
+    }
+    if c.end_pirates && sim.pirates_lurking() {
+        parts.push("The pirates sail away".into());
     }
     if c.end_weather && sim.weather.kind != sim_core::WeatherKind::Fair {
         parts.push(format!("Ends the {}", sim.weather.kind.label().to_lowercase()));

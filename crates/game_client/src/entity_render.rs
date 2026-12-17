@@ -47,6 +47,8 @@ pub struct SmokePuff {
     pub is_dark: bool,
     /// A lick of flame on a burning building: keeps its own glowing material and shrinks away.
     pub is_flame: bool,
+    /// Powder smoke from a cannon: thick and white, fading as it rolls out.
+    pub is_gun: bool,
 }
 
 #[derive(Component)]
@@ -83,10 +85,13 @@ pub struct EntityVisualMap {
     pub smoke_timer: f32,
     pub mountain_smoke_timer: f32,
     pub damage_fx_timer: f32,
+    /// The last cannon shot whose smoke has been drawn.
+    pub gun_smoke_seen: u32,
     /// Rubble piles by `RubbleFx::id`
     pub rubble: HashMap<u32, Entity>,
     flame_mat: Option<Handle<StandardMaterial>>,
     smoke_light_mats: Vec<Handle<StandardMaterial>>,
+    smoke_gun_mats: Vec<Handle<StandardMaterial>>,
     smoke_dark_mats: Vec<Handle<StandardMaterial>>,
     warning_road_mat: Option<Handle<StandardMaterial>>,
     warning_territory_mat: Option<Handle<StandardMaterial>>,
@@ -132,6 +137,14 @@ impl EntityVisualMap {
         for alpha in [0.24_f32, 0.15, 0.08, 0.03] {
             self.smoke_light_mats.push(materials.add(StandardMaterial {
                 base_color: Color::srgba(0.90, 0.91, 0.94, alpha),
+                alpha_mode: AlphaMode::Blend,
+                perceptual_roughness: 1.0,
+                ..default()
+            }));
+        }
+        for alpha in [0.78_f32, 0.56, 0.32, 0.10] {
+            self.smoke_gun_mats.push(materials.add(StandardMaterial {
+                base_color: Color::srgba(0.93, 0.93, 0.91, alpha),
                 alpha_mode: AlphaMode::Blend,
                 perceptual_roughness: 1.0,
                 ..default()
@@ -1160,9 +1173,82 @@ pub fn sync_entities_and_fx(
                     seed,
                     is_dark,
                     is_flame: false,
+                    is_gun: false,
                 },
             ));
         }
+    }
+
+    // 1b'. A cannon shot from a harbour battery: a flash at the muzzle and a cloud of white smoke
+    // that rolls out after the ball
+    if !ui.gun_smoke.is_empty() && ui.next_gun_smoke != vis_map.gun_smoke_seen {
+        let gun_mat = vis_map.smoke_gun_mats[0].clone();
+        let flash_mat = vis_map
+            .flame_mat
+            .get_or_insert_with(|| {
+                materials.add(StandardMaterial {
+                    base_color: Color::srgba(1.0, 0.62, 0.18, 0.88),
+                    emissive: LinearRgba::new(6.0, 2.2, 0.4, 1.0),
+                    alpha_mode: AlphaMode::Blend,
+                    unlit: true,
+                    ..default()
+                })
+            })
+            .clone();
+        let seen = vis_map.gun_smoke_seen;
+        for &(serial, fx, fy, tx, ty) in &ui.gun_smoke {
+            if serial.wrapping_sub(seen) as i32 <= 0 {
+                continue;
+            }
+            let t = game.sim.map.get(
+                fx.clamp(0.0, (game.sim.map.width - 1) as f32) as u16,
+                fy.clamp(0.0, (game.sim.map.height - 1) as f32) as u16,
+            );
+            let ground_y = tile_surface_y(t.terrain, t.elevation);
+            let dir = Vec2::new(tx - fx, ty - fy).normalize_or_zero();
+            let muzzle = Vec3::new(fx + dir.x * 0.55, ground_y + 0.62, fy + dir.y * 0.55);
+            commands.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(flash_mat.clone()),
+                Transform::from_translation(muzzle).with_scale(Vec3::splat(0.32)),
+                NotShadowCaster,
+                SmokePuff {
+                    vel: Vec3::new(dir.x * 1.2, 0.2, dir.y * 1.2),
+                    age: 0.0,
+                    lifetime: 0.20,
+                    start_scale: 0.32,
+                    end_scale: 0.06,
+                    seed: serial as f32,
+                    is_dark: false,
+                    is_flame: true,
+                    is_gun: false,
+                },
+            ));
+            for k in 0..6 {
+                let s = serial as f32 * 1.37 + k as f32 * 2.1;
+                let spread = Vec2::new((s * 3.1).sin(), (s * 2.3).cos()) * 0.16;
+                let speed = 0.30 + k as f32 * 0.14;
+                commands.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(gun_mat.clone()),
+                    Transform::from_translation(muzzle + Vec3::new(spread.x, 0.0, spread.y) * 0.5)
+                        .with_scale(Vec3::splat(0.30)),
+                    NotShadowCaster,
+                    SmokePuff {
+                        vel: Vec3::new(dir.x * speed + spread.x, 0.20 + k as f32 * 0.05, dir.y * speed + spread.y),
+                        age: 0.0,
+                        lifetime: 2.6 + k as f32 * 0.15,
+                        start_scale: 0.30,
+                        end_scale: 0.95 + k as f32 * 0.08,
+                        seed: s,
+                        is_dark: false,
+                        is_flame: false,
+                        is_gun: true,
+                    },
+                ));
+            }
+        }
+        vis_map.gun_smoke_seen = ui.next_gun_smoke;
     }
 
     // 1c. Smoke, then flames, on buildings damaged in a siege
@@ -1212,6 +1298,7 @@ pub fn sync_entities_and_fx(
                     seed,
                     is_dark: true,
                     is_flame: false,
+                    is_gun: false,
                 },
             ));
             // A building on fire throws flames up from its roof as well
@@ -1233,6 +1320,7 @@ pub fn sync_entities_and_fx(
                             seed: seed + k,
                             is_dark: false,
                             is_flame: true,
+                            is_gun: false,
                         },
                     ));
                 }
@@ -1253,6 +1341,7 @@ pub fn sync_entities_and_fx(
                         seed,
                         is_dark: false,
                         is_flame: true,
+                        is_gun: false,
                     },
                 ));
             }
@@ -1402,6 +1491,7 @@ pub fn sync_entities_and_fx(
                         seed,
                         is_dark: true,
                         is_flame: false,
+                        is_gun: false,
                     },
                 ));
             } else {
@@ -1424,6 +1514,7 @@ pub fn sync_entities_and_fx(
                         seed,
                         is_dark: false,
                         is_flame: false,
+                        is_gun: false,
                     },
                 ));
             }
@@ -1449,6 +1540,7 @@ pub fn sync_entities_and_fx(
                     seed: elapsed,
                     is_dark: false,
                     is_flame: false,
+                    is_gun: false,
                 },
             ));
         }
@@ -1480,7 +1572,9 @@ pub fn sync_entities_and_fx(
                 continue;
             }
             let stage = ((t * 4.0).floor() as usize).min(3);
-            let target_mat = if puff.is_dark {
+            let target_mat = if puff.is_gun {
+                &vis_map.smoke_gun_mats[stage]
+            } else if puff.is_dark {
                 &vis_map.smoke_dark_mats[stage]
             } else {
                 &vis_map.smoke_light_mats[stage]
@@ -2037,6 +2131,111 @@ pub fn sync_entities_and_fx(
                                 }
                                 // A long red pennant streams from the main top
                                 part(p, &bank.cube, &pennant, at(0.0, deck + 2.02, -0.24, 0.02, 0.07, 0.42));
+                            }
+                            "pirate_sloop" => {
+                                // A pirate sloop: a low black hull with a red strake, one raked mast
+                                // with a big gaff mainsail and a jib in patched, weathered canvas, a
+                                // long bowsprit, swivel guns on the rails and a black flag at the top
+                                use std::f32::consts::FRAC_PI_2;
+                                let canvas = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Cloth,
+                                    [0.42, 0.36, 0.30],
+                                );
+                                let patch = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Cloth,
+                                    [0.30, 0.25, 0.21],
+                                );
+                                let strake = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.56, 0.14, 0.12],
+                                );
+                                let black = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.05, 0.05, 0.06],
+                                );
+                                let bone = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.92, 0.90, 0.84],
+                                );
+                                let gun = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Iron,
+                                    [0.20, 0.20, 0.22],
+                                );
+                                let part = |p: &mut ChildSpawnerCommands, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, t: Transform| {
+                                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), t));
+                                };
+                                let at = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32| {
+                                    Transform::from_xyz(x, y, z).with_scale(Vec3::new(sx, sy, sz))
+                                };
+                                // Hull, red strake, deck and a low stern cabin
+                                part(p, &bank.cube, &hull_mat, at(0.0, 0.14, 0.0, 0.54, 0.24, 1.26));
+                                part(p, &bank.cone, &hull_mat, Transform::from_xyz(0.0, 0.15, 0.76)
+                                    .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
+                                    .with_scale(Vec3::new(0.52, 0.40, 0.28)));
+                                part(p, &bank.cube, &strake, at(0.0, 0.245, 0.0, 0.555, 0.04, 1.22));
+                                part(p, &bank.cube, &deck_mat, at(0.0, 0.265, 0.0, 0.48, 0.02, 1.16));
+                                part(p, &bank.cube, &hull_mat, at(0.0, 0.34, -0.46, 0.40, 0.14, 0.30));
+                                part(p, &bank.cube, &black, at(0.0, 0.42, -0.46, 0.42, 0.02, 0.32));
+                                // Swivel guns on the rails
+                                for side in [-0.27_f32, 0.27] {
+                                    for z in [0.30_f32, -0.12] {
+                                        part(p, &bank.cylinder, &gun, Transform::from_xyz(side, 0.33, z)
+                                            .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
+                                            .with_scale(Vec3::new(0.05, 0.18, 0.05)));
+                                    }
+                                }
+                                // Bowsprit, a raked mast, boom and gaff
+                                part(p, &bank.cylinder, &dark_trim, Transform::from_xyz(0.0, 0.38, 1.02)
+                                    .with_rotation(Quat::from_rotation_x(1.25))
+                                    .with_scale(Vec3::new(0.04, 0.66, 0.04)));
+                                part(p, &bank.cylinder, &dark_trim, Transform::from_xyz(0.0, 1.00, 0.14)
+                                    .with_rotation(Quat::from_rotation_x(-0.08))
+                                    .with_scale(Vec3::new(0.06, 1.50, 0.06)));
+                                part(p, &bank.cylinder, &dark_trim, Transform::from_xyz(0.05, 0.48, -0.28)
+                                    .with_rotation(Quat::from_rotation_y(0.22) * Quat::from_rotation_x(FRAC_PI_2))
+                                    .with_scale(Vec3::new(0.04, 0.80, 0.04)));
+                                part(p, &bank.cylinder, &dark_trim, Transform::from_xyz(0.05, 1.46, -0.10)
+                                    .with_rotation(Quat::from_rotation_y(0.22) * Quat::from_rotation_x(1.05))
+                                    .with_scale(Vec3::new(0.035, 0.60, 0.035)));
+                                // The mainsail, sheeted out a little, with a darker patch; the jib
+                                part(p, &bank.cube, &canvas, Transform::from_xyz(0.05, 0.98, -0.24)
+                                    .with_rotation(Quat::from_rotation_y(0.22))
+                                    .with_scale(Vec3::new(0.035, 0.92, 0.66)));
+                                part(p, &bank.cube, &patch, Transform::from_xyz(0.07, 0.80, -0.36)
+                                    .with_rotation(Quat::from_rotation_y(0.22))
+                                    .with_scale(Vec3::new(0.04, 0.22, 0.20)));
+                                part(p, &bank.cube, &canvas, Transform::from_xyz(0.0, 0.88, 0.50)
+                                    .with_rotation(Quat::from_rotation_x(-0.42))
+                                    .with_scale(Vec3::new(0.03, 0.86, 0.30)));
+                                // The black flag at the masthead, with a white mark
+                                part(p, &bank.cube, &black, at(0.0, 1.66, 0.00, 0.02, 0.20, 0.30));
+                                part(p, &bank.sphere, &bone, at(0.0, 1.68, 0.00, 0.03, 0.08, 0.08));
+                                part(p, &bank.cube, &bone, Transform::from_xyz(0.0, 1.60, 0.0)
+                                    .with_rotation(Quat::from_rotation_x(0.7))
+                                    .with_scale(Vec3::new(0.026, 0.02, 0.14)));
+                                part(p, &bank.cube, &bone, Transform::from_xyz(0.0, 1.60, 0.0)
+                                    .with_rotation(Quat::from_rotation_x(-0.7))
+                                    .with_scale(Vec3::new(0.026, 0.02, 0.14)));
+                                // A stern lantern
+                                part(p, &bank.sphere, &brass_mat, at(0.0, 0.50, -0.64, 0.07, 0.09, 0.07));
                             }
                             "troop_transport" => {
                                 // Twin-masted Caravel War/Troop Transport with gunwale shields & raised castles
@@ -2769,12 +2968,22 @@ pub fn pump_sim_events(
                 to_y,
                 color,
             } => {
+                // A dark ball is a cannon shot: slower and lower, with smoke at the gun
+                let cannon = color[0] < 0.3 && color[1] < 0.3;
+                if cannon {
+                    ui.next_gun_smoke = ui.next_gun_smoke.wrapping_add(1);
+                    let serial = ui.next_gun_smoke;
+                    ui.gun_smoke.push((serial, from_x, from_y, to_x, to_y));
+                    if ui.gun_smoke.len() > 8 {
+                        ui.gun_smoke.remove(0);
+                    }
+                }
                 ui.projectiles.push(ProjectileFx {
-                    from: Vec3::new(from_x, 0.9, from_y),
+                    from: Vec3::new(from_x, if cannon { 0.6 } else { 0.9 }, from_y),
                     to: Vec3::new(to_x, 0.5, to_y),
                     color: Color::srgb(color[0], color[1], color[2]),
                     age: 0.0,
-                    duration: 0.28,
+                    duration: if cannon { 0.55 } else { 0.28 },
                 });
             }
             sim_core::SimEvent::BannerNotice { text } => {
@@ -2815,6 +3024,9 @@ pub fn pump_sim_events(
             }
             sim_core::SimEvent::FeverNotice { .. } => {
                 sound.play(SoundEffect::FeverChime);
+            }
+            sim_core::SimEvent::PirateNotice { .. } => {
+                sound.play(SoundEffect::RaidHorn);
             }
             sim_core::SimEvent::WarOutcome { victory, .. } => {
                 sound.play_stinger(victory);

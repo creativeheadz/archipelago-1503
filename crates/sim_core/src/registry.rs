@@ -569,6 +569,13 @@ pub enum StoryTrigger {
         #[serde(default)]
         max_tier: Option<String>,
     },
+    /// Opens when a pirate ship comes to lie off the realm's harbour.
+    Pirates {
+        #[serde(default)]
+        min_tier: Option<String>,
+        #[serde(default)]
+        max_tier: Option<String>,
+    },
 }
 
 impl Default for StoryTrigger {
@@ -613,6 +620,9 @@ pub struct StoryChoiceDef {
     /// Every sick household is well again.
     #[serde(default)]
     pub end_fever: bool,
+    /// The pirate ship off the point sails away, with no bounty paid.
+    #[serde(default)]
+    pub end_pirates: bool,
     /// What the chronicle records once this choice is made.
     #[serde(default)]
     pub outcome: String,

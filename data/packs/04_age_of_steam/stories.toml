@@ -176,3 +176,26 @@ outcome = "The parish took the handle off the Broad Lane pump that evening. With
 [[stories.choices]]
 label = "The water has always been fine"
 outcome = "The pump stayed. Dr Marsh kept marking his map."
+
+[[stories]]
+id = "the_revenue_cutter"
+title = "The Revenue Cutter"
+from = "Commander Hugh Penrose, Revenue Service"
+trigger = { kind = "pirates", min_tier = "machinists", max_tier = "machinists" }
+text = """
+Governor,
+
+A pirate sloop is lying off the point again, and the coasters will not leave harbour while she is there.
+
+The Revenue Service has a steam cutter at the quay. If the realm will coal her and pay her crew, she can be out within the hour, and no sail can outrun her.
+"""
+
+[[stories.choices]]
+label = "Coal the cutter"
+cost = { coal = 12, gold = 150 }
+end_pirates = true
+outcome = "The cutter came out under a full head of steam, and the pirate did not wait to meet her."
+
+[[stories.choices]]
+label = "Wait for the battery"
+outcome = "The cutter stayed at the quay with her fires banked, and the battery kept watch on the point."

@@ -490,6 +490,7 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "flower_bed" => 0.55,
         "fountain" => 1.55,
         "statue" => 2.60,
+        "harbour_battery" => 1.85,
         "bathhouse" => 2.25,
         "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
@@ -659,6 +660,7 @@ pub fn spawn_building_visual(
                 "flower_bed" => spawn_flower_bed(p, bank, &pal),
                 "fountain" => spawn_fountain(p, bank, &pal, w, d),
                 "statue" => spawn_statue(p, bank, &pal, w, d),
+                "harbour_battery" => spawn_harbour_battery(p, bank, &pal, w, d, b.id),
                 "bathhouse" => spawn_bathhouse(p, bank, &pal, w, d),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
@@ -3440,6 +3442,138 @@ fn spawn_statue(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w
     // Clipped box at the plinth's four corners
     for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         sphere_part(p, bank, &pal.leaf_dark, [sx * 0.66, 0.30, sz * 0.66], [0.24, 0.22, 0.24]);
+    }
+}
+
+/// The gun deck of a harbour battery: it turns to bear on a pirate ship in reach, or else on
+/// the open water nearest the battery.
+#[derive(Component)]
+pub struct BatteryGuns {
+    pub building_id: u32,
+    /// The bearing of open water from the battery, found once.
+    pub sea_yaw: Option<f32>,
+    pub yaw: f32,
+}
+
+fn spawn_harbour_battery(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32, building_id: u32) {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    // A stone platform and a low round breastwork with gaps for the guns
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.08, 0.0], [w * 0.94, 0.14, d * 0.94]);
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [0.0, 0.20, 0.0], [1.62, 0.10, 1.62]);
+    for k in 0..12 {
+        if k % 3 == 0 {
+            continue;
+        }
+        let a = k as f32 * TAU / 12.0;
+        let (s, c) = a.sin_cos();
+        rot_box_part(p, &bank.cube, &pal.stone, [s * 0.76, 0.34, c * 0.76], Quat::from_rotation_y(a), [0.36, 0.22, 0.16]);
+    }
+    // The gun deck: two cannon on timber carriages, a rammer and a pile of shot
+    p.spawn((
+        Transform::default(),
+        Visibility::default(),
+        BatteryGuns {
+            building_id,
+            sea_yaw: None,
+            yaw: 0.0,
+        },
+    ))
+    .with_children(|g| {
+        cyl_part(g, &bank.cylinder, &pal.timber, [0.0, 0.27, 0.0], [1.22, 0.04, 1.22]);
+        for x in [-0.28_f32, 0.28] {
+            box_part(g, &bank.cube, &pal.dark_oak, [x, 0.38, -0.04], [0.22, 0.13, 0.40]);
+            for (wx, wz) in [(-0.13_f32, -0.17_f32), (0.13, -0.17), (-0.13, 0.11), (0.13, 0.11)] {
+                g.spawn((
+                    Mesh3d(bank.cylinder.clone()),
+                    MeshMaterial3d(pal.timber.clone()),
+                    Transform::from_xyz(x + wx, 0.35, wz)
+                        .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
+                        .with_scale(Vec3::new(0.15, 0.04, 0.15)),
+                ));
+            }
+            // The barrel, thicker at the breech, raised a little toward the sea
+            let lay = Quat::from_rotation_x(FRAC_PI_2 - 0.08);
+            for (z, len, r) in [(0.16_f32, 0.62_f32, 0.11_f32), (-0.10, 0.24, 0.15)] {
+                g.spawn((
+                    Mesh3d(bank.cylinder.clone()),
+                    MeshMaterial3d(pal.cast_iron.clone()),
+                    Transform::from_xyz(x, 0.52 + z * 0.08, z).with_rotation(lay).with_scale(Vec3::new(r, len, r)),
+                ));
+            }
+            // A flared muzzle with a dark bore, and a round knob at the breech
+            g.spawn((
+                Mesh3d(bank.cylinder.clone()),
+                MeshMaterial3d(pal.cast_iron.clone()),
+                Transform::from_xyz(x, 0.556, 0.46).with_rotation(lay).with_scale(Vec3::new(0.16, 0.07, 0.16)),
+            ));
+            g.spawn((
+                Mesh3d(bank.cylinder.clone()),
+                MeshMaterial3d(pal.coal_black.clone()),
+                Transform::from_xyz(x, 0.559, 0.496).with_rotation(lay).with_scale(Vec3::new(0.085, 0.012, 0.085)),
+            ));
+            sphere_part(g, bank, &pal.cast_iron, [x, 0.50, -0.25], [0.15, 0.15, 0.15]);
+            sphere_part(g, bank, &pal.cast_iron, [x, 0.50, -0.34], [0.07, 0.07, 0.07]);
+        }
+        for (sx, sy, sz) in [(-0.07_f32, 0.33_f32, -0.44_f32), (0.07, 0.33, -0.44), (0.0, 0.33, -0.32), (0.0, 0.41, -0.40)] {
+            sphere_part(g, bank, &pal.coal_black, [sx, sy, sz], [0.08, 0.08, 0.08]);
+        }
+        rot_box_part(g, &bank.cube, &pal.timber, [0.0, 0.31, 0.30], Quat::from_rotation_y(0.4), [0.03, 0.03, 0.50]);
+    });
+    // The powder store in one corner, the flagstaff in another
+    let (mx, mz) = (-w * 0.36, -d * 0.36);
+    box_part(p, &bank.cube, &pal.dark_stone, [mx, 0.36, mz], [0.30, 0.42, 0.30]);
+    gable_part(p, bank, &pal.slate, [mx, 0.64, mz], [0.36, 0.18, 0.36], 0.0);
+    box_part(p, &bank.cube, &pal.dark_oak, [mx, 0.30, mz + 0.155], [0.12, 0.22, 0.02]);
+    let (fx, fz) = (w * 0.38, -d * 0.38);
+    cyl_part(p, &bank.cylinder, &pal.dark_oak, [fx, 0.95, fz], [0.05, 1.70, 0.05]);
+    sphere_part(p, bank, &pal.gold_brass, [fx, 1.82, fz], [0.06, 0.06, 0.06]);
+    box_part(p, &bank.cube, &pal.crimson, [fx - 0.20, 1.62, fz], [0.36, 0.22, 0.02]);
+    box_part(p, &bank.cube, &pal.salt_white, [fx - 0.20, 1.62, fz], [0.36, 0.05, 0.025]);
+}
+
+/// Turns each battery's gun deck to bear on a pirate ship in reach, or else on open water.
+pub fn aim_battery_guns(
+    game: Res<crate::state::GameSim>,
+    time: Res<Time>,
+    mut q: Query<(&mut Transform, &GlobalTransform, &mut BatteryGuns)>,
+) {
+    let dt = time.delta_secs();
+    let pirate = game.sim.pirate_ship().map(|u| (u.x, u.y));
+    for (mut tf, gt, mut guns) in &mut q {
+        let here = gt.translation();
+        if guns.sea_yaw.is_none() {
+            if let Some(b) = game.sim.buildings.iter().find(|b| b.id == guns.building_id) {
+                let (wx, wy) = game.sim.map.find_water_near(b.tile_x, b.tile_y);
+                let (cx, cy) = b.center();
+                guns.sea_yaw = Some((wx as f32 + 0.5 - cx).atan2(wy as f32 + 0.5 - cy));
+            }
+        }
+        let radius = game
+            .sim
+            .buildings
+            .iter()
+            .find(|b| b.id == guns.building_id)
+            .and_then(|b| game.sim.registry.buildings.get(&b.def_id))
+            .map(|d| d.influence_radius)
+            .unwrap_or(10.0);
+        let target = match pirate {
+            Some((px, pz)) if (px - here.x).powi(2) + (pz - here.z).powi(2) <= (radius + 3.0).powi(2) => {
+                Some((px - here.x).atan2(pz - here.z))
+            }
+            _ => guns.sea_yaw,
+        };
+        let Some(want) = target else {
+            continue;
+        };
+        let mut diff = (want - guns.yaw) % std::f32::consts::TAU;
+        if diff > std::f32::consts::PI {
+            diff -= std::f32::consts::TAU;
+        } else if diff < -std::f32::consts::PI {
+            diff += std::f32::consts::TAU;
+        }
+        // The crews haul the guns round slowly
+        guns.yaw += diff.clamp(-0.9 * dt, 0.9 * dt);
+        tf.rotation = Quat::from_rotation_y(guns.yaw);
     }
 }
 

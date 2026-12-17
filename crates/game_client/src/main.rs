@@ -206,6 +206,7 @@ fn main() {
                 entity_render::update_fever_flags,
                 sync_entities_and_fx,
                 spin_rotors,
+                building_art::aim_battery_guns,
                 building_art::animate_grazers,
                 tick_showcase_screenshots,
             )

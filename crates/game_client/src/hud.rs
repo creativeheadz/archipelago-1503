@@ -845,13 +845,43 @@ pub fn draw_hud(
             if sick.len() == 1 { "it" } else { "each in turn" }
         );
         let icon = icons.weather.get("fever").map(|t| t.id());
-        let (clicked, _) =
+        let (clicked, bottom) =
             town_alert(ctx, "fever_alert", alert_y, icon, &text, egui::Color32::from_rgb(236, 208, 92), &tip);
+        alert_y = bottom + 6.0;
         if clicked {
             let (fx, fz) = sick[ui_state.fever_cycle % sick.len()];
             ui_state.fever_cycle = ui_state.fever_cycle.wrapping_add(1);
             rig.target_focus.x = fx;
             rig.target_focus.z = fz;
+        }
+    }
+    // A pirate ship off the point
+    if game.sim.pirates_lurking() {
+        if let Some((px, pz)) = game.sim.pirate_ship().map(|u| (u.x, u.y)) {
+            let under_guns = game.sim.battery_covers(px, pz);
+            let tip = format!(
+                "A pirate sloop lies off the point. Every {:.0} seconds she takes a toll of the coasting \
+                 trade from the treasury, and trade pacts pay half while she is there. She never fires \
+                 on the town. A Harbour Battery, a watchtower or armed ships can drive her off, and the \
+                 harbour pays a bounty of {} gold.{} Click to go to her.",
+                sim_core::pirates::TOLL_SECS,
+                sim_core::pirates::PIRATE_BOUNTY,
+                if under_guns { " She is under the battery's guns now." } else { "" }
+            );
+            let icon = icons.weather.get("pirates").map(|t| t.id());
+            let (clicked, _) = town_alert(
+                ctx,
+                "pirate_alert",
+                alert_y,
+                icon,
+                "Pirates off the point",
+                egui::Color32::from_rgb(226, 150, 140),
+                &tip,
+            );
+            if clicked {
+                rig.target_focus.x = px;
+                rig.target_focus.z = pz;
+            }
         }
     }
 
@@ -1319,6 +1349,27 @@ pub fn draw_hud(
                                             );
                                         }
                                     } else if let Some(def) = game.sim.registry.buildings.get(&b.def_id) {
+                                        if def.behavior_id.as_deref() == Some("battery_defense") {
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Fires on pirate ships and raiders within {:.0} tiles.",
+                                                    def.influence_radius
+                                                ))
+                                                .size(12.5)
+                                                .color(egui::Color32::from_rgb(214, 186, 150)),
+                                            );
+                                            let (bx, by) = b.center();
+                                            let firing = game.sim.pirate_ship().is_some_and(|u| {
+                                                (u.x - bx).powi(2) + (u.y - by).powi(2) <= def.influence_radius.powi(2)
+                                            });
+                                            if firing && game.sim.pirates_lurking() {
+                                                ui.label(
+                                                    egui::RichText::new("Firing on the pirate sloop.")
+                                                        .size(12.5)
+                                                        .color(egui::Color32::from_rgb(236, 150, 110)),
+                                                );
+                                            }
+                                        }
                                         if def.beauty > 0.0 {
                                             ui.label(
                                                 egui::RichText::new(format!(
@@ -4324,7 +4375,9 @@ fn draw_diplomacy_window(
                             } else if matches!(c.relation, DiplomaticRelation::TradePact | DiplomaticRelation::Alliance) {
                                 let fleet = game.sim.fleet_trade_multiplier();
                                 let base = if c.relation == DiplomaticRelation::Alliance { 88.0 } else { 48.0 };
-                                let note = if fleet > 1.001 {
+                                let note = if game.sim.pirates_lurking() {
+                                    " Pirates off the point halve it until they are driven off.".to_string()
+                                } else if fleet > 1.001 {
                                     format!(" Your East Indiamen raise it {:.1} times.", fleet)
                                 } else {
                                     " East Indiamen in your fleet would raise it.".to_string()

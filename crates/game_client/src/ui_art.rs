@@ -166,6 +166,7 @@ pub const BUILDING_ICON_IDS: &[&str] = &[
     "flower_bed",
     "fountain",
     "statue",
+    "harbour_battery",
     // Archetype fallbacks for custom user packs
     "house",
     "cabin",
@@ -213,7 +214,7 @@ impl UiIconBank {
             self.buildings.insert(id.to_string(), tex);
         }
 
-        for id in ["fair", "rain", "storm", "drought", "night", "fire", "fever"] {
+        for id in ["fair", "rain", "storm", "drought", "night", "fire", "fever", "pirates"] {
             let img = paint_weather_icon(id);
             let tex = ctx.load_texture(format!("wx_{}", id), img, TextureOptions::LINEAR);
             self.weather.insert(id.to_string(), tex);
@@ -336,6 +337,29 @@ fn paint_weather_icon(id: &str) -> ColorImage {
                 c.put(x + 1, y, star);
                 c.put(x, y + 1, star);
             }
+        }
+        "pirates" => {
+            // A black flag on its pole, with a white skull over crossed bones
+            let pole = Color32::from_rgb(92, 66, 44);
+            let black = Color32::from_rgb(34, 32, 36);
+            let edge = Color32::from_rgb(150, 140, 128);
+            let bone = Color32::from_rgb(240, 236, 224);
+            c.rect(7, 3, 10, 33, outline);
+            c.rect(8, 4, 9, 32, pole);
+            c.circle(8, 3, 2, Color32::from_rgb(214, 178, 96));
+            c.rect(9, 5, 32, 24, edge);
+            c.rect(10, 6, 31, 23, black);
+            c.circle(20, 12, 4, bone);
+            c.rect(18, 15, 22, 17, bone);
+            c.put(18, 12, black);
+            c.put(19, 12, black);
+            c.put(21, 12, black);
+            c.put(22, 12, black);
+            for d in 0..2 {
+                c.line(14, 17 + d, 26, 21 + d, bone);
+                c.line(26, 17 + d, 14, 21 + d, bone);
+            }
+            c.rect(3, 32, 15, 34, Color32::from_rgb(120, 104, 84));
         }
         "fever" => {
             // The yellow fever flag on its pole
@@ -1327,6 +1351,35 @@ fn paint_building_icon(id: &str) -> ColorImage {
             for (x0, x1) in [(15, 11), (33, 37)] {
                 c.line(x0, 21, x1, 30, water);
             }
+        }
+        "harbour_battery" => {
+            // Two black cannon behind a stone breastwork on the shore, the flag above
+            let sea = Color32::from_rgb(76, 136, 186);
+            let stone_dark = Color32::from_rgb(132, 128, 120);
+            let iron = Color32::from_rgb(36, 36, 40);
+            let wood = Color32::from_rgb(124, 86, 52);
+            c.rect(0, 42, 48, 48, sea);
+            c.rect(2, 34, 46, 43, stone);
+            c.rect(2, 41, 46, 43, stone_dark);
+            // Barrels pointing out to sea, on timber carriages with wheels
+            for (x, y) in [(8, 24), (26, 24)] {
+                for d in 0..4 {
+                    c.line(x, y + d, x + 14, y - 4 + d, iron);
+                }
+                c.circle(x + 14, y - 3, 2, iron);
+                c.rect(x + 1, y + 3, x + 10, y + 7, wood);
+                c.circle(x + 2, y + 8, 2, Color32::from_rgb(86, 58, 34));
+                c.circle(x + 9, y + 8, 2, Color32::from_rgb(86, 58, 34));
+            }
+            // The breastwork, with gaps for the guns
+            for (x0, x1) in [(2, 7), (19, 25), (37, 46)] {
+                c.rect(x0, 30, x1, 35, stone_dark);
+                c.rect(x0, 29, x1, 30, stone);
+            }
+            // The flagstaff and the realm's flag
+            c.rect(41, 4, 42, 30, Color32::from_rgb(92, 66, 44));
+            c.rect(31, 5, 41, 12, Color32::from_rgb(196, 52, 44));
+            c.rect(31, 8, 41, 9, Color32::from_rgb(240, 234, 220));
         }
         "statue" => {
             let bronze = Color32::from_rgb(86, 150, 128);

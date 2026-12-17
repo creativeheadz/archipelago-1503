@@ -62,6 +62,23 @@ color = [0.42, 0.62, 0.70]
 description = "A stone bathhouse under a low dome, steam rising from its vents. Households in its reach seldom fall ill with fever, and those that do recover twice as fast."
 
 [[buildings]]
+id = "harbour_battery"
+name = "Harbour Battery"
+max_hp = 1200
+category = "military"
+footprint = [2, 2]
+placement = "coast"
+gold_cost = 220
+resource_cost = { stone = 14, bricks = 6, tools = 4 }
+upkeep_per_min = 8.0
+influence_radius = 10.0
+behavior_id = "battery_defense"
+unlock_tier = "citizens"
+archetype = "tower"
+color = [0.78, 0.76, 0.70]
+description = "Two cannon behind a stone breastwork on the shore. It fires on pirate ships and raiders within ten tiles. A pirate sloop under its guns soon runs for the open sea, and the harbour pays a bounty."
+
+[[buildings]]
 id = "statue"
 name = "Statue of the First Governor"
 max_hp = 900

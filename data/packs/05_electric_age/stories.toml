@@ -192,3 +192,26 @@ outcome = "The clinic began with the streets by the works. The fever went out of
 [[stories.choices]]
 label = "Leave it to the families"
 outcome = "Some families paid for the vaccine and some did not. The fever stayed in the old streets a while longer."
+
+[[stories]]
+id = "a_mayday_on_the_wireless"
+title = "A Mayday on the Wireless"
+from = "Edith Marlowe, Wireless Station"
+trigger = { kind = "pirates", min_tier = "engineers" }
+text = """
+Governor,
+
+A coaster sent a mayday on the wireless an hour ago: a pirate sloop has run alongside her off the point.
+
+We can call out the harbour launch, with a gun on her foredeck. Or we can broadcast the sloop's position to every ship at sea, so they keep clear of the point until she is gone.
+"""
+
+[[stories.choices]]
+label = "Call out the launch"
+cost = { gold = 220 }
+end_pirates = true
+outcome = "The launch came round the point at full speed, and the sloop ran for the open sea."
+
+[[stories.choices]]
+label = "Warn every ship at sea"
+outcome = "Every ship at sea kept clear of the point, and the station kept the sloop's position on the air until she was gone."

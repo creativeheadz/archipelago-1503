@@ -109,6 +109,15 @@ reward = { gold = 350, wood = 10 }
 chronicle = "The isle began to make its own tools."
 
 [[milestones]]
+id = "guns_on_the_point"
+title = "Guns on the Point"
+hint = "Build a Harbour Battery on the coast by the harbour. A pirate ship under its guns soon runs for the open sea."
+order = 95
+goal = { kind = "buildings", building = "harbour_battery", count = 1 }
+reward = { gold = 200, stone = 10 }
+chronicle = "Two cannon were hauled up onto the point, and the gunners fired a salute that rattled every window in the town."
+
+[[milestones]]
 id = "two_hundred"
 title = "Two Hundred"
 hint = "Grow the realm to 200 residents."

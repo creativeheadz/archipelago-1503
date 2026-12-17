@@ -398,3 +398,31 @@ outcome = "The coins bought marigolds for every bed around the square, and the s
 [[stories.choices]]
 label = "Leave them for luck"
 outcome = "The coins stayed at the bottom of the basin, catching the light."
+
+[[stories]]
+id = "a_black_flag_off_the_point"
+title = "A Black Flag Off the Point"
+from = "Samuel Ashby, Harbour Master"
+trigger = { kind = "pirates", max_tier = "citizens" }
+text = """
+Governor,
+
+A sloop has lain off the point since first light with a black flag at her masthead. She stops every coaster that tries the channel and takes what she likes.
+
+The masters ask whether the realm will pay her to go, or keep the boats in until she is driven off.
+"""
+
+[[stories.choices]]
+label = "Pay her to go"
+cost = { gold = 200 }
+end_pirates = true
+outcome = "The sloop took the purse and sailed before noon. The masters say she will be back."
+
+[[stories.choices]]
+label = "Keep the boats in"
+loss = { fish = 10 }
+outcome = "The coasters stayed in harbour, and the fish market was thin until the sloop was gone."
+
+[[stories.choices]]
+label = "Leave it to the harbour"
+outcome = "The harbour master kept a lookout on the point and the boats close in."

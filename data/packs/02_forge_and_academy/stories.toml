@@ -106,3 +106,26 @@ outcome = "A sundial went up on the square. The town argued for a month about wh
 [[stories.choices]]
 label = "Thank her and decline"
 outcome = "Signora Marchetti took the next boat to a richer port."
+
+[[stories]]
+id = "the_privateers_commission"
+title = "The Privateer's Commission"
+from = "Captain Isobel Strand, the brig Kestrel"
+trigger = { kind = "pirates", min_tier = "merchants", max_tier = "notables" }
+text = """
+Governor,
+
+Give me a letter of marque, and the Kestrel will see the sloop off your point by nightfall. I ask the realm's commission and a fee for my crew.
+
+Or you may wait for your own guns. They are slower, but they ask no fee.
+"""
+
+[[stories.choices]]
+label = "Grant the commission"
+cost = { gold = 300 }
+end_pirates = true
+outcome = "The Kestrel ran the sloop out of the channel before dark, and her captain drank the realm's health in the tavern."
+
+[[stories.choices]]
+label = "We keep our own guns"
+outcome = "The captain shrugged and sailed for richer waters."

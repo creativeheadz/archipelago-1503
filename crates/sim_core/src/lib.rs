@@ -9,6 +9,7 @@ pub mod sim;
 pub mod units;
 pub mod weather;
 pub mod fever;
+pub mod pirates;
 pub mod fire;
 pub mod world;
 

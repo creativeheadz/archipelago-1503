@@ -45,6 +45,11 @@ pub enum SimEvent {
         x: f32,
         y: f32,
     },
+    /// A pirate ship has come to lie off the point here; the client sounds the horn.
+    PirateNotice {
+        x: f32,
+        y: f32,
+    },
 }
 
 /// Snapshot passed to custom BuildingBehavior plugins so they can read surroundings and apply modifiers.
@@ -198,6 +203,49 @@ impl BuildingBehavior for WatchtowerDefenseBehavior {
     }
 }
 
+/// Built-in plug-in: a harbour battery fires its guns at pirate ships and raiders in its reach.
+pub struct BatteryDefenseBehavior;
+
+impl BuildingBehavior for BatteryDefenseBehavior {
+    fn id(&self) -> &'static str {
+        "battery_defense"
+    }
+    fn description(&self) -> &'static str {
+        "Fires its cannon at pirate ships, raiders and wartime enemies within its reach."
+    }
+    fn evaluate(
+        &self,
+        me: &BuildingBehaviorView<'_>,
+        world: &WorldSnapshotForBehavior<'_>,
+        cooldown: &mut f32,
+    ) -> BehaviorOutput {
+        let mut out = BehaviorOutput::default();
+        if !me.active {
+            return out;
+        }
+        *cooldown = (*cooldown - world.dt).max(0.0);
+        if *cooldown > 0.0 {
+            return out;
+        }
+        let range = me.influence_radius.max(6.0);
+        let mut best: Option<(u32, f32)> = None;
+        for &(uid, ux, uy, hostile) in world.units {
+            if !hostile {
+                continue;
+            }
+            let d2 = (ux - me.center_x).powi(2) + (uy - me.center_y).powi(2);
+            if d2 <= range * range && best.map_or(true, |(_, bd2)| d2 < bd2) {
+                best = Some((uid, d2));
+            }
+        }
+        if let Some((uid, _)) = best {
+            out.tower_shots.push((uid, 34));
+            *cooldown = 2.6;
+        }
+        out
+    }
+}
+
 /// Registry where custom Rust behaviors can be plugged in alongside TOML definitions.
 #[derive(Clone, Default)]
 pub struct BehaviorRegistry {
@@ -219,6 +267,7 @@ impl BehaviorRegistry {
         reg.register(Arc::new(ForgeAuraBehavior));
         reg.register(Arc::new(AcademyResearchBehavior));
         reg.register(Arc::new(WatchtowerDefenseBehavior));
+        reg.register(Arc::new(BatteryDefenseBehavior));
         reg
     }
 

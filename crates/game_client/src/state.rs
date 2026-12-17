@@ -184,6 +184,9 @@ pub struct UiState {
     pub fever_cycle: usize,
     /// Which fire the fire alert flies to next.
     pub fire_cycle: usize,
+    /// Recent cannon shots (serial, from and to), for the smoke at the gun.
+    pub gun_smoke: Vec<(u32, f32, f32, f32, f32)>,
+    pub next_gun_smoke: u32,
 }
 
 impl Default for UiState {
@@ -249,6 +252,8 @@ impl Default for UiState {
             delete_confirm_path: None,
             day_phase: crate::sky::AFTERNOON,
             fire_cycle: 0,
+            gun_smoke: Vec::new(),
+            next_gun_smoke: 0,
             fever_cycle: 0,
         }
     }

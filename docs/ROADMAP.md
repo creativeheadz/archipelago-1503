@@ -36,6 +36,7 @@ ship as two halves, each still testable on its own.
 | R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
 | R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
 | R19b | Fire (v0.2.20, shipped; pulled forward) | Stakes, story | M | R19a | Fires that break out and spread; the Fire Watch and the Well; a fire alert that flies to each fire; four fire letters |
+| R19d | Pirates off the point (v0.2.23, shipped; pulled forward) | Threat from the sea | S | R17a | A pirate sloop that takes a toll until a harbour battery, watchtower or ships drive her off |
 | R17a | Gardens (v0.2.22, shipped; pulled forward) | Beauty, cosiness | S | R19c | Shade trees, hedges, flower beds, a fountain and a statue; beauty raises a street's taxes |
 | R19c | Fever (v0.2.21, shipped; pulled forward) | Stakes, story | M | R19b | Households fall ill and pay no taxes; the Physician's House and the Bathhouse; yellow flags; four fever letters |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
@@ -65,7 +66,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -510,13 +511,25 @@ Until then every random event was a windfall, and the letters only ever offered 
   and sea follow the weather (`sky.rs`), with rain streaks, lightning, thunder and a rain
   hiss. Fourteen bad-news letters, triggered by weather or drawn from the deck, can take
   goods (`loss`), mend the fleet (`repair_ships`) or end a drought (`end_weather`).*
-- [ ] **ECO-18a** More bad news without weather: a fire in the ropewalk, a fever on the
+- [x] **ECO-18a** More bad news without weather: a fire in the ropewalk, a fever on the
   waterfront, pirates off the point. These wait for fire and illness (ECO-16, ECO-17).
   *v0.2.20 adds four fire letters (`StoryTrigger::Fire`, choice field `end_fires`): a
   weavers' row, the fire office, a burst gas main and a picture house's projection box.
   v0.2.21 adds four fever letters (`StoryTrigger::Fever`, choice field `end_fever`): a
   midwife's lane, ships under the yellow flag, the Broad Lane pump and a vaccine at the corner
-  clinic. Pirates are still to come.*
+  clinic. v0.2.23 brings the pirates (`pirates.rs`): once the realm has a harbour and 120
+  people, a `pirate_sloop` (faction Raider, never fires) lies off the point, takes a toll from
+  the treasury every 20 s and halves trade-pact income. The `harbour_battery` (Townsfolk,
+  coast, `battery_defense` behaviour) fires on her; watchtowers and armed ships fight her
+  too. Below 45% strength she runs and the harbour pays a 150-gold bounty; left alone she
+  sails off after 150 s. `StoryTrigger::Pirates`, choice field `end_pirates`, four letters,
+  the milestone Guns on the Point, a turning gun deck, muzzle flash and smoke, a horn and a
+  clickable alert.*
+
+**Test it (v0.2.23).** Load a save with a harbour and 120 or more people and set 4x: within
+a few minutes the horn sounds. Click the alert under the top bar to go to the sloop, then
+build a Harbour Battery on the shore close to her and watch it fire until she runs and the
+bounty is paid.
 
 **Test it (v0.2.21).** Load any save with 60 or more people and set 4x: within about a minute
 a soft chime sounds and a yellow alert appears under the top bar. Click it to go to the sick
@@ -596,6 +609,8 @@ houses, because growth is a timer (`sim.rs:5194`). Raiders are always two men on
 - [ ] **MIL-08** Corsairs arrive by ship from their stronghold, scale with your wealth, and
   plunder Contors and trade routes.
 - [ ] **MIL-09** Warships, coastal batteries, naval combat, escorts.
+  *v0.2.23 adds the first coastal battery (`harbour_battery`) against the pirate sloop.
+  Warships, escorts and naval combat between fleets are still to come.*
 - [ ] **MIL-10** Rival cultures run a light economy: buildings match population, they settle
   free islands, trade by ship and react to what you do.
 - [ ] **MIL-11** Territory: a culture owns its island; settling there needs a treaty or a war.

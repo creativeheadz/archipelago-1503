@@ -201,6 +201,9 @@ pub struct Simulation {
     /// Fevers in the town (older saves see their first one a little after loading).
     #[serde(default)]
     pub fever: crate::fever::FeverState,
+    /// Pirates off the point (older saves may see them a few minutes after loading).
+    #[serde(default)]
+    pub pirates: crate::pirates::PirateState,
     #[serde(default)]
     pub cultures: Vec<AiCulture>,
     #[serde(default)]
@@ -280,6 +283,7 @@ impl Simulation {
             weather: Weather::new_realm(),
             fire: crate::fire::FireState::new_realm(),
             fever: crate::fever::FeverState::new_realm(),
+            pirates: crate::pirates::PirateState::new_realm(),
             cultures: Vec::new(),
             unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
@@ -1812,6 +1816,9 @@ impl Simulation {
         // 5h. Fevers break out, pass along the street and are cured
         self.step_fever(dt);
 
+        // 5i. Pirates come to lie off the point, and are driven off or sail away
+        self.step_pirates(dt);
+
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
         if self.wind_shift_timer <= 0.0 {
@@ -2013,7 +2020,8 @@ impl Simulation {
 
         let mut research_bonus = 0.0_f32;
         let mut speed_bonuses: HashMap<u32, f32> = HashMap::new();
-        let mut tower_shots: Vec<(f32, f32, u32, i32)> = Vec::new();
+        // (from, target, damage, a cannon rather than a bow)
+        let mut tower_shots: Vec<(f32, f32, u32, i32, bool)> = Vec::new();
 
         for (view_idx, (b_idx, _, _, cx, cy, _, _, _, beh_id, owner)) in b_views.iter().enumerate() {
             let Some(bid_str) = beh_id else {
@@ -2050,7 +2058,7 @@ impl Simulation {
                 *speed_bonuses.entry(target_b).or_insert(0.0) += bonus;
             }
             for (target_u, dmg) in out.tower_shots {
-                tower_shots.push((*cx, *cy, target_u, dmg));
+                tower_shots.push((*cx, *cy, target_u, dmg, bid_str == "battery_defense"));
             }
         }
 
@@ -2064,7 +2072,7 @@ impl Simulation {
             }
         }
 
-        for (fx, fy, target_uid, dmg) in tower_shots {
+        for (fx, fy, target_uid, dmg, cannon) in tower_shots {
             let mut player_involved = false;
             if let Some(target) = self.units.iter_mut().find(|u| u.id == target_uid && u.hp > 0) {
                 target.hp -= dmg;
@@ -2074,7 +2082,8 @@ impl Simulation {
                     from_y: fy,
                     to_x: target.x,
                     to_y: target.y,
-                    color: [0.95, 0.85, 0.35],
+                    // A cannon ball is dark iron; the client puffs smoke at the gun
+                    color: if cannon { [0.16, 0.16, 0.17] } else { [0.95, 0.85, 0.35] },
                 });
                 if target.hp <= 0 {
                     let (text, color) = match target.faction {
@@ -3416,6 +3425,8 @@ impl Simulation {
             .collect();
 
         let war = self.hostile_culture_ids();
+        // Soldiers on foot cannot reach a ship at sea, so they never pick one as a target.
+        let ship_ids: HashSet<u32> = self.units.iter().filter(|u| u.is_ship).map(|u| u.id).collect();
         // Culture id -> (island, Contor tile) for garrison decisions
         let culture_seats: HashMap<u32, (u16, (u16, u16))> = self
             .cultures
@@ -3453,10 +3464,11 @@ impl Simulation {
                         let aggro_r2 = 7.0_f32.powi(2);
                         if let Some((tid, _, _, _, _)) = snapshot
                             .iter()
-                            .filter(|(_, fac, tx, ty, hp)| {
+                            .filter(|(id, fac, tx, ty, hp)| {
                                 *hp > 0
                                     && Self::factions_hostile(my_fac, *fac, &war)
                                     && (*tx - ux).powi(2) + (*ty - uy).powi(2) <= aggro_r2
+                                    && !(on_foot && ship_ids.contains(id))
                             })
                             .min_by(|a, b| {
                                 let da = (a.2 - ux).powi(2) + (a.3 - uy).powi(2);
@@ -4705,7 +4717,7 @@ impl Simulation {
             && self
                 .units
                 .iter()
-                .any(|u| u.faction == UnitFaction::Raider && u.hp > 0);
+                .any(|u| u.faction == UnitFaction::Raider && u.hp > 0 && !u.is_ship);
         let sim_t = self.sim_time;
 
         // Snapshot friendly positions for lightweight proximity / loneliness relief
@@ -5780,7 +5792,12 @@ impl Simulation {
             .filter_map(|u| self.registry.professions.get(&u.profession_id))
             .map(|p| p.trade_dividend_bonus)
             .sum();
-        1.0 + bonus.clamp(0.0, 1.5)
+        let pirates = if self.pirates_lurking() {
+            crate::pirates::PIRATE_TRADE_SHARE
+        } else {
+            1.0
+        };
+        (1.0 + bonus.clamp(0.0, 1.5)) * pirates
     }
 
     fn find_nearest_walkable_land(&self, sx: u16, sy: u16) -> Option<(u16, u16)> {

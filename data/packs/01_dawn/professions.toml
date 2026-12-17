@@ -281,3 +281,16 @@ attack_range = 1.3
 attack_cooldown = 1.3
 color = [0.42, 0.14, 0.18]
 description = "Hostile pirate/bandit prowling outlying ruins and shores."
+
+[[professions]]
+id = "pirate_sloop"
+name = "Pirate Sloop"
+role = "ship"
+move_speed = 3.8
+carry_capacity = 0
+max_hp = 320
+attack_damage = 0
+attack_range = 1.0
+attack_cooldown = 2.0
+color = [0.17, 0.15, 0.14]
+description = "A fast black-hulled sloop under a black flag. She lies off the point and takes a toll of the coasting trade, but never fires on the town. A harbour battery, a watchtower or armed ships can drive her off."

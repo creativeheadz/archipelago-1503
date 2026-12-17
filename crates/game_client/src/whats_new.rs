@@ -14,6 +14,22 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.23",
+        title: "Pirates off the point, and the Harbour Battery",
+        highlights: &[
+            "Once the realm has a harbour and 120 people, a pirate sloop under a black flag now and then comes to lie off the point. A horn sounds, and an alert under the top bar takes you to her.",
+            "She never fires on the town. While she is there she takes a toll of the coasting trade from the treasury every 20 seconds, and trade pacts pay half.",
+            "The Harbour Battery, for the Townsfolk: two cannon on a gun deck that turns to follow her, behind a stone breastwork on the shore. Each shot flashes at the muzzle and leaves a cloud of smoke.",
+            "Watchtowers and armed ships fight her too. Once she has lost enough strength she runs for the open sea and the harbour pays a bounty of 150 gold. Left alone, she sails off with her plunder after a few minutes.",
+            "A new milestone, Guns on the Point, and four letters across the ages: a harbour master, a privateer, the revenue cutter and a mayday on the wireless.",
+        ],
+        test_it: &[
+            "Load a save with a harbour and 120 or more people, and set 4x speed.",
+            "Within a few minutes the horn sounds: click the alert under the top bar to go to the sloop.",
+            "Build a Harbour Battery on the shore close to her (Military tab) and watch it fire until she runs, and the bounty is paid.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.22",
         title: "Gardens: trees, flowers, a fountain and a statue",
         highlights: &[

@@ -206,6 +206,11 @@ that lights the street at dusk. It never blackens or collapses a building; the c
 damaged, not destroyed. The notice names the place plainly ("Fire in a Founders' house") and
 the bell is a hand bell, not a siren.
 
+**Pirates** are a nuisance, not a horror: one sloop with a black flag and patched sails, who
+takes a toll and never fires on the town. The black flag carries a small white skull and
+crossed bones, read at a glance, never gory. Cannon fire is a flash and a white cloud, not
+explosions; nothing in the town burns because of it.
+
 **Gardens** are made from the same few shapes as the rest of the town: rounded crowns of two
 greens on a straight trunk, clipped box as soft blocks, flower beds as rows of small round
 blooms in the Bible's accent colours, and stone and green bronze for fountains and statues. No

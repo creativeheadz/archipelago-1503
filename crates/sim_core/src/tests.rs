@@ -2384,7 +2384,8 @@ fn test_every_milestone_and_letter_names_loaded_content() {
                 }
             }
             crate::registry::StoryTrigger::Fire { min_tier, max_tier }
-            | crate::registry::StoryTrigger::Fever { min_tier, max_tier } => {
+            | crate::registry::StoryTrigger::Fever { min_tier, max_tier }
+            | crate::registry::StoryTrigger::Pirates { min_tier, max_tier } => {
                 for t in min_tier.iter().chain(max_tier.iter()) {
                     assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
                 }
@@ -3166,4 +3167,90 @@ fn test_ornaments_make_a_street_pleasant_and_raise_its_taxes() {
         .filter(|b| b.connectivity_warning.is_some())
         .count();
     assert_eq!(ornament_warnings, 0, "ornaments never warn about roads");
+}
+
+#[test]
+fn test_pirates_take_a_toll_off_the_point_until_a_battery_drives_them_off() {
+    use crate::pirates::{PIRATE_BOUNTY, PIRATE_SHIP, PIRATE_TRADE_SHARE, TOLL_SECS};
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    let battery = sim.registry.buildings.get("harbour_battery").expect("the Harbour Battery").clone();
+    assert_eq!(battery.behavior_id.as_deref(), Some("battery_defense"));
+    assert_eq!(battery.unlock_tier.as_deref(), Some("citizens"));
+    assert!(battery.influence_radius >= 8.0);
+    let sloop = sim.registry.professions.get(PIRATE_SHIP).expect("the pirate sloop").clone();
+    assert_eq!(sloop.attack_damage, 0, "she never fires on the town");
+
+    // A small realm is not worth a pirate's while.
+    assert!(sim.economy.total_population < crate::pirates::PIRATES_MIN_POPULATION);
+    sim.pirates.next_in = 0.0;
+    sim.step_pirates(0.1);
+    assert!(sim.pirates.ship_id.is_none());
+
+    sim.economy.gold = 50_000.0;
+    for (id, amt) in [("wood", 80), ("tools", 30), ("stone", 80), ("bricks", 40)] {
+        sim.stockpile.insert(id.into(), amt);
+    }
+    let (hx, hy) = sim.map.starter_hub_tile;
+    sim.pending_events.clear();
+    assert!(sim.start_pirates(), "a pirate sloop comes to lie off the harbour");
+    assert!(sim.pirates_lurking());
+    let ship = sim.pirate_ship().unwrap().clone();
+    assert!(ship.is_ship && ship.faction == crate::UnitFaction::Raider);
+    assert!(sim
+        .pending_events
+        .iter()
+        .any(|e| matches!(e, crate::plugin::SimEvent::PirateNotice { .. })));
+    assert!(sim.chronicle.entries.iter().any(|e| e.title == "Pirates Off the Point"));
+    // Trade pacts pay half while she lies there.
+    assert!((sim.fleet_trade_multiplier() - PIRATE_TRADE_SHARE).abs() < 1e-5);
+
+    // She takes a toll of the coasting trade from the treasury.
+    let before = sim.economy.gold;
+    for _ in 0..((TOLL_SECS / 0.5) as i32 + 2) {
+        sim.step_pirates(0.5);
+    }
+    assert!(sim.economy.gold < before, "she takes a toll");
+    assert!(sim.pirates.taken > 0);
+
+    // A harbour battery with her under its guns drives her off, and the harbour pays a bounty.
+    sim.economy.highest_tier_order = sim.registry.tier_rank("citizens");
+    let bid = place_closest(&mut sim, "harbour_battery", hx, hy, 24).expect("room for a battery on the coast");
+    let b = sim.buildings.iter().find(|b| b.id == bid).unwrap().clone();
+    let (wx, wy) = sim.map.find_water_near(b.tile_x, b.tile_y);
+    let (bx, by) = b.center();
+    assert!(((wx as f32 + 0.5 - bx).powi(2) + (wy as f32 + 0.5 - by).powi(2)).sqrt() < battery.influence_radius);
+    let sid = ship.id;
+    if let Some(u) = sim.units.iter_mut().find(|u| u.id == sid) {
+        u.x = wx as f32 + 0.5;
+        u.y = wy as f32 + 0.5;
+        u.path.clear();
+        u.order = crate::UnitOrder::Patrol { ax: u.x, ay: u.y, bx: u.x, by: u.y, to_b: false };
+    }
+    assert!(sim.battery_covers(wx as f32 + 0.5, wy as f32 + 0.5));
+    let mut steps = 0;
+    while sim.pirates_lurking() && steps < 1200 {
+        sim.step(0.1);
+        steps += 1;
+    }
+    assert!(!sim.pirates_lurking(), "the battery drives her off");
+    assert_eq!(sim.pirates.driven_off, 1);
+    assert!(sim.chronicle.entries.iter().any(|e| e.title == "The Pirates Driven Off"));
+    assert!(PIRATE_BOUNTY > 0);
+    assert!((sim.fleet_trade_multiplier() - 1.0).abs() < 1e-5, "trade pays in full again");
+    // She runs for the open sea and is gone.
+    for _ in 0..400 {
+        sim.step(0.1);
+    }
+    assert!(sim.pirates.ship_id.is_none());
+    assert!(!sim.units.iter().any(|u| u.id == sid));
+    assert!(sim.pirates.next_in > 300.0, "pirates do not come straight back");
+
+    // A letter can pay the next one to go.
+    sim.pirates.next_in = 0.0;
+    sim.economy.total_population = 500;
+    sim.step_pirates(0.1);
+    assert!(sim.pirates_lurking(), "the next sloop comes");
+    sim.end_pirates_now();
+    assert!(!sim.pirates_lurking());
+    assert_eq!(sim.pirates.driven_off, 1, "no bounty for one paid to go");
 }
