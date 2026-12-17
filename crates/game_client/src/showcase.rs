@@ -79,6 +79,10 @@ pub fn tick_showcase_screenshots(
     mut rig: ResMut<CameraRig>,
     mut ui: ResMut<UiState>,
     mut sky: ResMut<crate::sky::SkyState>,
+    beam_q: Query<&ChildOf, With<crate::sky::LighthouseBeam>>,
+    parent_q: Query<&ChildOf>,
+    global_q: Query<&GlobalTransform>,
+    mut tf_q: Query<&mut Transform, Without<crate::sky::LighthouseBeam>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(mut r) = runner else {
@@ -93,6 +97,7 @@ pub fn tick_showcase_screenshots(
         ui.suppress_letters = true;
         ui.show_title = false;
         game.sim.paused = false;
+        sky.fixed_time = Some(crate::sky::AFTERNOON);
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -465,7 +470,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 395,
+            78 => 410,
             _ => 0,
         }
     } else if r.era_only {
@@ -482,7 +487,11 @@ pub fn tick_showcase_screenshots(
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 30 => 152,
             f if f == checks_end + 8 => 358,
             f if f == checks_end + 30 => 372,
-            f if f == checks_end + 36 => 395,
+            f if f == checks_end + 34 => 374,
+            f if f == checks_end + 40 => 378,
+            f if f == checks_end + 54 => 384,
+            f if f == checks_end + 56 => 386,
+            f if f == checks_end + 62 => 410,
             _ => 0,
         }
     } else {
@@ -876,14 +885,52 @@ pub fn tick_showcase_screenshots(
             ));
         }
         372 if !r.verify_ui && !r.siege_only => {
+            ui.popups.clear();
             let path = r.out_dir.join("storm_at_sea.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        // The title screen, on its page for founding a new realm under a charter
-        375 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        // Night over the harbour: lit windows and the lighthouse's beams over the sea
+        374 if !r.verify_ui && !r.siege_only => {
             ui.status_banner = None;
             game.sim.set_weather(sim_core::WeatherKind::Fair, 0.0);
             sky.settle_on(sim_core::WeatherKind::Fair);
+            sky.fixed_time = Some(0.95);
+            rig.yaw += 0.9;
+            rig.target_yaw = rig.yaw;
+            rig.distance = 17.0;
+            rig.target_distance = 17.0;
+            rig.pitch = 0.40;
+            rig.target_pitch = 0.40;
+        }
+        378 if !r.verify_ui && !r.siege_only => {
+            ui.status_banner = None;
+        }
+        384 | 386 if !r.verify_ui && !r.siege_only => {
+            // Turn the lighthouse's lens so its beams cross the view, one of them out to sea.
+            let mut pivots: Vec<Entity> = beam_q.iter().map(|c| c.parent()).collect();
+            pivots.dedup();
+            for pivot in pivots {
+                let parent_rot = parent_q
+                    .get(pivot)
+                    .ok()
+                    .and_then(|c| global_q.get(c.parent()).ok())
+                    .map(|g| g.compute_transform().rotation)
+                    .unwrap_or(Quat::IDENTITY);
+                if let Ok(mut tf) = tf_q.get_mut(pivot) {
+                    tf.rotation = parent_rot.inverse() * Quat::from_rotation_y(rig.yaw + 0.25);
+                }
+            }
+            ui.popups.clear();
+            ui.status_banner = None;
+            if step == 386 {
+                let path = r.out_dir.join("night_harbour.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
+        // The title screen, on its page for founding a new realm under a charter
+        390 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            ui.status_banner = None;
+            sky.fixed_time = Some(crate::sky::AFTERNOON);
             ui.show_title = true;
             ui.title_from_game = false;
             ui.title_page = crate::title::PAGE_FOUND;
@@ -898,11 +945,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        390 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        405 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        395 if !r.verify_ui => {
+        410 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

@@ -19,6 +19,9 @@ pub struct UiSettings {
     /// The last version whose What's New panel the player has seen.
     #[serde(default)]
     pub last_seen_version: Option<String>,
+    /// Keep the golden afternoon instead of running through day and night.
+    #[serde(default)]
+    pub hold_afternoon: bool,
 }
 
 impl UiSettings {
@@ -175,6 +178,8 @@ pub struct UiState {
     pub rename_target_path: Option<PathBuf>,
     pub rename_draft: String,
     pub delete_confirm_path: Option<PathBuf>,
+    /// The time of day the sky is showing, 0 to 1 from midnight (set by the sky each frame).
+    pub day_phase: f32,
 }
 
 impl Default for UiState {
@@ -238,6 +243,7 @@ impl Default for UiState {
             rename_target_path: None,
             rename_draft: String::new(),
             delete_confirm_path: None,
+            day_phase: crate::sky::AFTERNOON,
         }
     }
 }

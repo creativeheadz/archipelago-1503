@@ -199,7 +199,7 @@ impl UiIconBank {
             self.buildings.insert(id.to_string(), tex);
         }
 
-        for id in ["fair", "rain", "storm", "drought"] {
+        for id in ["fair", "rain", "storm", "drought", "night"] {
             let img = paint_weather_icon(id);
             let tex = ctx.load_texture(format!("wx_{}", id), img, TextureOptions::LINEAR);
             self.weather.insert(id.to_string(), tex);
@@ -311,6 +311,18 @@ fn paint_weather_icon(id: &str) -> ColorImage {
         c.circle(20, y - 6, 4, top);
     };
     match id {
+        "night" => {
+            // A crescent moon among a few stars
+            c.circle(17, 18, 11, outline);
+            c.circle(17, 18, 10, Color32::from_rgb(236, 230, 196));
+            c.circle(23, 14, 10, Color32::TRANSPARENT);
+            let star = Color32::from_rgb(246, 238, 200);
+            for (x, y) in [(29, 25), (27, 6), (8, 5), (31, 15)] {
+                c.put(x, y, star);
+                c.put(x + 1, y, star);
+                c.put(x, y + 1, star);
+            }
+        }
         "rain" => {
             cloud(&mut c, 13, Color32::from_rgb(176, 186, 198), Color32::from_rgb(214, 222, 230));
             let drop = Color32::from_rgb(120, 176, 232);

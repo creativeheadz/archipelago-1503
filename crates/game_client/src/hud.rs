@@ -474,7 +474,11 @@ pub fn draw_hud(
                         );
                         {
                             let w = &game.sim.weather;
-                            let mut tip = w.kind.effects().to_string();
+                            let phase = crate::sky::phase_name(ui_state.day_phase);
+                            let mut tip = format!("{}. {}", phase, w.kind.effects());
+                            if ui_state.ui_settings.hold_afternoon {
+                                tip.push_str("\nThe afternoon light is held (Game Menu).");
+                            }
                             if w.kind != sim_core::WeatherKind::Fair {
                                 tip.push_str(if w.spell_progress() > 0.75 {
                                     "\nIt is easing."
@@ -495,10 +499,13 @@ pub fn draw_hud(
                                 sim_core::WeatherKind::Storm => egui::Color32::from_rgb(236, 214, 120),
                                 sim_core::WeatherKind::Drought => egui::Color32::from_rgb(240, 160, 90),
                             };
-                            if let Some(tex) = icons.weather.get(w.kind.id()) {
+                            let night = phase == "Night";
+                            let icon_id = if night && w.kind == sim_core::WeatherKind::Fair { "night" } else { w.kind.id() };
+                            if let Some(tex) = icons.weather.get(icon_id) {
                                 ui.image((tex.id(), egui::vec2(20.0, 20.0))).on_hover_text(&tip);
                             }
-                            ui.label(egui::RichText::new(w.kind.label()).size(12.5).color(col))
+                            let label = if w.kind == sim_core::WeatherKind::Fair { phase } else { w.kind.label() };
+                            ui.label(egui::RichText::new(label).size(12.5).color(col))
                                 .on_hover_text(&tip);
                         }
                         if ui
@@ -1949,6 +1956,16 @@ pub fn draw_hud(
                             }
                         }
                     });
+
+                    if ui
+                        .checkbox(
+                            &mut ui_state.ui_settings.hold_afternoon,
+                            "Hold the afternoon light (no day and night)",
+                        )
+                        .changed()
+                    {
+                        ui_state.ui_settings.save();
+                    }
 
                     ui.separator();
                     let mut audio_changed = false;

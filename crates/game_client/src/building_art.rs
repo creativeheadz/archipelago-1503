@@ -22,6 +22,8 @@ pub enum MatKind {
     CyanGlow,
     Cloth,
     Plain,
+    /// A cone of lamplight, drawn only after dark (the sky sets its strength).
+    Beam,
 }
 
 pub fn get_or_make_pbr_mat(
@@ -144,6 +146,14 @@ pub fn get_or_make_pbr_mat(
                     perceptual_roughness: 0.65,
                     ..default()
                 }),
+                MatKind::Beam => materials.add(StandardMaterial {
+                    base_color: Color::srgba(rgb[0], rgb[1], rgb[2], 0.0),
+                    unlit: true,
+                    alpha_mode: AlphaMode::Add,
+                    double_sided: true,
+                    cull_mode: None,
+                    ..default()
+                }),
             }
         })
         .clone()
@@ -193,6 +203,7 @@ struct Palette {
     tile_red: Handle<StandardMaterial>,
     tram_green: Handle<StandardMaterial>,
     bulb_glow: Handle<StandardMaterial>,
+    beam: Handle<StandardMaterial>,
 }
 
 impl Palette {
@@ -256,6 +267,7 @@ impl Palette {
             tile_red: get_or_make_pbr_mat(cache, materials, tex, MatKind::Shingle, [0.64, 0.30, 0.22]),
             tram_green: get_or_make_pbr_mat(cache, materials, tex, MatKind::Plain, [0.20, 0.40, 0.30]),
             bulb_glow: get_or_make_pbr_mat(cache, materials, tex, MatKind::WarmWindow, [1.0, 0.94, 0.66]),
+            beam: get_or_make_pbr_mat(cache, materials, tex, MatKind::Beam, [1.0, 0.90, 0.62]),
         }
     }
 }
@@ -3244,8 +3256,38 @@ fn spawn_great_lighthouse(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &
                     MeshMaterial3d(pal.gold_brass.clone()),
                     Transform::from_xyz(side * 0.255, 0.0, 0.0).with_scale(Vec3::new(0.03, 0.30, 0.17)),
                 ));
+                // After dark each lens throws a long cone of light out over the sea. The cone's
+                // tip sits at the lens and it widens as it goes; it is hidden by day.
+                // A faint wide cone with a brighter narrow core inside it: the light adds up
+                // where they overlap, so the beam is soft at its edges.
+                let len = 7.5;
+                for (thick, wide, reach) in [(0.80_f32, 1.30_f32, 1.0_f32), (0.30, 0.50, 0.92)] {
+                    let l = len * reach;
+                    lens.spawn((
+                        Mesh3d(bank.cone.clone()),
+                        MeshMaterial3d(pal.beam.clone()),
+                        Transform::from_xyz(side * (0.27 + l * 0.5), -0.06, 0.0)
+                            .with_rotation(Quat::from_rotation_z(side * FRAC_PI_2))
+                            .with_scale(Vec3::new(thick, l, wide)),
+                        Visibility::Hidden,
+                        bevy::light::NotShadowCaster,
+                        crate::sky::LighthouseBeam,
+                    ));
+                }
             }
         });
+    // The lamp lights the tower top and the water round it at night
+    p.spawn((
+        PointLight {
+            color: Color::srgb(1.0, 0.84, 0.56),
+            intensity: 0.0,
+            range: 16.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(tx, ly, tz),
+        crate::sky::NightLamp { lumens: 260_000.0 },
+    ));
     // Copper-green cap with a ventilator ball and a weathervane
     p.spawn((
         Mesh3d(bank.dome.clone()),

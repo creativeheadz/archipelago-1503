@@ -90,7 +90,7 @@ pub struct EntityVisualMap {
     smoke_dark_mats: Vec<Handle<StandardMaterial>>,
     warning_road_mat: Option<Handle<StandardMaterial>>,
     warning_territory_mat: Option<Handle<StandardMaterial>>,
-    mat_cache: HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
+    pub(crate) mat_cache: HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
 }
 
 impl EntityVisualMap {

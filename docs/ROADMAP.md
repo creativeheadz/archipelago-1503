@@ -34,6 +34,7 @@ ship as two halves, each still testable on its own.
 | R18a | The Chronicle, first half (v0.2.14, shipped; pulled forward) | Goals, story | M | R23a | A calendar that moves with the ages; letters with choices; a 23-step milestone chain with rewards; the Chronicle window |
 | R18b | The Charter, second half (v0.2.16, shipped) | Goals | M | R18a | A title screen; charters (ways to win) with progress and the Crown's verdict; the Great Lighthouse wonder |
 | R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
+| R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
@@ -60,7 +61,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -388,16 +389,27 @@ negative treasury has no consequence and houses never decline.
 - [ ] **ECO-15** Upgrades gate on the island's population; today the whole realm counts
   (`sim.rs:2609`).
 
-## R16 — Dusk
+## R16 — Dusk (first half v0.2.18, shipped 2026-12-17)
 
-- [ ] **ART-28** Day cycle through the four light keys, lit windows, lanterns, and a "hold
-  afternoon" option (decision D5).
+**Why (R16a).** Andrei asked on 2026-12-17 for day and night, so the lighthouse shines in the
+dark. That settles D5 early: the cycle runs from the start, with a "hold afternoon" option.
+
+- [x] **ART-28** Day cycle through the four light keys, lit windows, lanterns, and a "hold
+  afternoon" option (decision D5). *Shipped in v0.2.18 (`sky.rs`): a ten-minute day through
+  morning, afternoon, dusk and night keys, with the sun's bearing and height moving and a moon
+  by night; weather is laid over the hour as a change from the fair afternoon. Windows, lamps
+  and lantern rooms glow brighter after dark; the Great Lighthouse throws two soft beams and
+  lights the water with a point light. The top bar names the hour; the Game Menu holds the
+  afternoon. Lanterns as separate street props are still to come.*
 - [ ] **ART-29** Soft billboard particles for smoke, dust and fire with a per-view budget; the
   shaded spheres and their cap of 160 go (`entity_render.rs:914`).
 - [ ] **ART-30** Flags, washing lines, mill sails and signs move with the wind.
 - [ ] **AUD-02** Ambience layered by place and time; quiet pieces at night.
 
-**Test it.** Speed the clock to dusk over your Guildfolk quarter.
+**Test it (v0.2.18).** Load a save and set 4x: within a minute the light turns to evening, then
+dusk, and the windows light up. The top bar reads Dusk, then Night with a moon. Find the Great
+Lighthouse at night and watch its beams sweep the sea. Esc, tick "Hold the afternoon light",
+and the golden afternoon is back.
 
 ## R17 — Guild Age Complete
 

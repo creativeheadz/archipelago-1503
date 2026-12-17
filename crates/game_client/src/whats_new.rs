@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.18",
+        title: "Day and Night",
+        highlights: &[
+            "The isles have a day now. Over ten minutes of play the light moves from a pale morning through the golden afternoon to a peach dusk and a deep blue night, then back to dawn.",
+            "The sun crosses the sky, so shadows swing round the town and grow long at evening. At night a pale moon lights the roofs; the town stays readable, never black.",
+            "After dark the windows glow warm, and so do lamps, marquees and the lantern rooms.",
+            "The Great Lighthouse turns two beams of light out over the sea at night, and its lamp lights the tower top and the water round it.",
+            "The top bar names the hour beside the weather, with a moon at night. The weather lays over the hour: a storm at night is darker still, lit by its lightning.",
+            "Prefer the old light? The Game Menu's 'Hold the afternoon light' keeps the golden afternoon all the time.",
+        ],
+        test_it: &[
+            "Load a save and set the speed to 4x. Within a minute the light turns to evening, and dusk follows.",
+            "Watch the windows light up as it gets dark. The top bar reads Dusk, then Night, with a moon.",
+            "In a save with the Great Lighthouse, find it at night: two beams sweep the sea.",
+            "Press Esc and tick 'Hold the afternoon light': the golden afternoon comes straight back.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.17",
         title: "Storms and Drought",
         highlights: &[

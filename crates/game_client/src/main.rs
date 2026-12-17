@@ -201,6 +201,7 @@ fn main() {
                 sync_world_visuals,
                 sky::update_sky,
                 sky::update_rain,
+                sky::update_night_lights,
                 sync_entities_and_fx,
                 spin_rotors,
                 building_art::animate_grazers,

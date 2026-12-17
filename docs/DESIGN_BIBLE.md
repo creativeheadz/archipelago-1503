@@ -181,6 +181,13 @@ Rules:
 - A real sky with a horizon. The clear colour is never visible.
 - Engine values that achieve these keys are recorded in an appendix when R02 lands.
 
+**The day cycle** (v0.2.18, `sky.rs`) runs through the four keys in ten minutes of play: night
+until about a fifth of the day, morning, the afternoon at 0.42 (where every game starts and
+what "Hold the afternoon light" keeps), dusk at 0.74 and night again from 0.84. The sun's
+bearing and height move with it; by night the same light is the moon. Window glow rises to
+about three and a half times its daytime strength after dark, and the Great Lighthouse throws
+two soft beams (a faint wide cone with a brighter core) only at night.
+
 **Weather** lays over the keys (v0.2.17, `sky.rs`). It shifts the same three lights, the fog and
 the sea's tint, and always eases in over a few seconds rather than snapping:
 
@@ -449,5 +456,5 @@ Before any new or changed asset ships:
 | D2 | Direction name and pillars in section 1 | Accept "Lantern Diorama" as the working direction, revisit after R02–R04 screenshots |
 | D3 | Narrow field of view (model-village look) | Try 28 degrees in R02 with a menu toggle back to the current view |
 | D4 | Fonts | Pick from two OFL pairings shown in R13 |
-| D5 | Golden afternoon as the fixed default versus a running day cycle from the start | Fixed default until R11, then a cycle with a "hold afternoon" option |
+| D5 | Golden afternoon as the fixed default versus a running day cycle from the start | *Decided 2026-12-17 (v0.2.18):* the cycle runs from the start, every game begins in the afternoon, and the Game Menu can hold it there |
 | D6 | How far the eras go | **Decided**: Founding, Guilds, Manufactories, Steam, Electric, Digital. Andrei asked for the gap before the Digital Age to be filled, so the Electric Age became its own age in v0.2.15 |
