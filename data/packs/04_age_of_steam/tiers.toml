@@ -1,0 +1,117 @@
+# Age of Steam: Machinists slot in above Notables.
+# The ladder runs in `order`, so Machinists (6) sit between Notables (5) and Digital Citizens (7).
+
+# What Notables need before their homes grow into Machinists' terraces
+[[tier_patches]]
+target_tier_before = "machinists"
+# Read only by engines older than v0.2.12, which link the ladder by hand. Newer engines use
+# target_tier_before above and follow each tier's `order`.
+target_tier_id = "notables"
+set_next_tier_id = "machinists"
+add_required_buildings = ["engine_works", "gasworks"]
+add_service_needs = [{ service_tag = "gaslight", required_for_upgrade = true }]
+add_needs = [
+    { resource_or_tag = "canned_food", rate_per_10_pop_per_min = 0.9, required_for_upgrade = true, stall_price_gold = 24 },
+]
+
+[[tiers]]
+id = "machinists"
+name = "Machinists"
+order = 6
+max_residents_per_house = 64
+base_tax_per_pop_per_min = 12.5
+min_island_pop_for_upgrade = 560
+upgrade_cost = { bricks = 8, steel = 4, steam_engines = 1 }
+roof_color = [0.26, 0.27, 0.30]
+wall_color = [0.52, 0.32, 0.26]
+
+[[tiers.needs]]
+resource_or_tag = "food"
+rate_per_10_pop_per_min = 3.4
+required_for_upgrade = true
+stall_price_gold = 6
+
+[[tiers.needs]]
+resource_or_tag = "cloth"
+rate_per_10_pop_per_min = 2.4
+required_for_upgrade = true
+stall_price_gold = 14
+
+[[tiers.needs]]
+resource_or_tag = "alcohol"
+rate_per_10_pop_per_min = 1.8
+required_for_upgrade = true
+stall_price_gold = 15
+
+[[tiers.needs]]
+resource_or_tag = "salt"
+rate_per_10_pop_per_min = 1.5
+required_for_upgrade = true
+stall_price_gold = 20
+
+[[tiers.needs]]
+resource_or_tag = "canned_food"
+rate_per_10_pop_per_min = 1.4
+required_for_upgrade = true
+stall_price_gold = 24
+
+[[tiers.needs]]
+resource_or_tag = "coal"
+rate_per_10_pop_per_min = 1.2
+required_for_upgrade = true
+stall_price_gold = 10
+
+[[tiers.needs]]
+resource_or_tag = "books"
+rate_per_10_pop_per_min = 1.1
+required_for_upgrade = true
+stall_price_gold = 30
+
+[[tiers.needs]]
+resource_or_tag = "coffee"
+rate_per_10_pop_per_min = 1.6
+required_for_upgrade = true
+stall_price_gold = 26
+
+[[tiers.needs]]
+resource_or_tag = "glass"
+rate_per_10_pop_per_min = 0.6
+required_for_upgrade = true
+stall_price_gold = 26
+
+[[tiers.needs]]
+resource_or_tag = "clocks"
+rate_per_10_pop_per_min = 0.6
+required_for_upgrade = true
+stall_price_gold = 46
+
+[[tiers.service_needs]]
+service_tag = "market"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "chapel"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "tavern"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "coffeehouse"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "university"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "gaslight"
+required_for_upgrade = true
+
+# Digital Citizens keep a taste for tinned food and a coal fire on cold nights
+[[tier_patches]]
+target_tier_id = "innovators"
+add_needs = [
+    { resource_or_tag = "canned_food", rate_per_10_pop_per_min = 1.0, required_for_upgrade = false, stall_price_gold = 24 },
+]

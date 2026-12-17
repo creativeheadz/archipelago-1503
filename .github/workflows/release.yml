@@ -85,6 +85,8 @@ jobs:
     needs: [linux-appimage, windows-zip]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -93,10 +95,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The release's own notes and "Test it" steps, then how to run the downloads.
+          NOTES_FILE="docs/release-notes/${GITHUB_REF_NAME}.md"
+          : > release-notes.md
+          if [ -f "$NOTES_FILE" ]; then
+            cat "$NOTES_FILE" >> release-notes.md
+            printf '\n---\n\n' >> release-notes.md
+          fi
+          echo "Prebuilt Linux AppImage (no compilation required), portable Linux tarball, and Windows zip. Make the AppImage executable (\`chmod +x Archipelago-1503-x86_64.AppImage\`) and run it directly." >> release-notes.md
           gh release create "${GITHUB_REF_NAME}" \
             artifacts/linux-packages/* \
             artifacts/windows-packages/* \
             --repo "${{ github.repository }}" \
             --latest \
             --title "Archipelago ${GITHUB_REF_NAME}" \
-            --notes "Prebuilt Linux AppImage (no compilation required), portable Linux tarball, and Windows zip. Make the AppImage executable (\`chmod +x Archipelago-1503-x86_64.AppImage\`) and run it directly."
+            --notes-file release-notes.md

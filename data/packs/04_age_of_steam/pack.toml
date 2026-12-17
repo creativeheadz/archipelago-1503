@@ -1,0 +1,8 @@
+id = "steam"
+name = "Age of Steam"
+version = "0.1.0"
+author = "Andrei"
+description = "Coal from the hills, engines from the works, power looms, gas light in the streets, tinned food from the cannery and paddle steamers in the harbour: Notables' towns grow into the soot-brick terraces of the Machinists."
+load_order = 27
+enabled_by_default = true
+requires = ["manufactories"]

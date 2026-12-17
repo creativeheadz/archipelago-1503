@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.13",
+        title: "The Age of Steam",
+        highlights: &[
+            "Notables' towns grow into the soot-brick streets of the Machinists, lit by gas, fed from tins and warmed by coal.",
+            "Six new buildings: Coal Mine with a turning winding wheel, Engine Works with roof lights and a flywheel, a four-storey Textile Mill, Gasworks with its gasholder, Cannery and an iron-and-glass Market Hall.",
+            "Three Machinists' houses: terraced pairs with shared chimney stacks, tenements with iron balconies, and a foreman's villa with a conservatory.",
+            "The Paddle Steamer: built at the Harbor Shipyard once the realm has Machinists; faster than sail, carries more and hits harder.",
+            "The Digital Age now follows the Machinists. Saves from earlier versions pick up the Age of Steam automatically.",
+        ],
+        test_it: &[
+            "Load a save with Notables (or reach Notables).",
+            "Put a Coal Mine at the foot of a mountain and watch its winding wheel turn.",
+            "Build an Engine Works and a Gasworks, then a Cannery by the water and a Market Hall near your Notables' houses.",
+            "Click a Notables house: it lists what it needs 'to become Machinists'.",
+            "With Machinists in town, select the Harbor Shipyard and build a Paddle Steamer.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.12",
         title: "The Age of Manufactories",
         highlights: &[
@@ -112,5 +130,14 @@ mod tests {
         let note = note_for(env!("CARGO_PKG_VERSION")).expect("a release note for this version");
         assert!(!note.test_it.is_empty());
         assert_eq!(RELEASE_NOTES[0].version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn this_version_has_release_notes_for_github() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/release-notes")
+            .join(format!("v{}.md", env!("CARGO_PKG_VERSION")));
+        let text = std::fs::read_to_string(&path).expect("docs/release-notes/vX.Y.Z.md for this version");
+        assert!(text.contains("### Test it"), "{} needs a Test it section", path.display());
     }
 }

@@ -1,0 +1,29 @@
+[[techs]]
+id = "compound_engines"
+name = "Compound Engines"
+required_building = "engine_works"
+gold_cost = 320
+resource_cost = { steel = 6, books = 4 }
+research_seconds = 20.0
+effect = { kind = "production_speed", target_building = "engine_works", multiplier = 1.35 }
+description = "Steam is used twice over in a second cylinder: Engine Works build 35% faster."
+
+[[techs]]
+id = "power_looms"
+name = "Power Looms"
+required_building = "textile_mill"
+gold_cost = 280
+resource_cost = { steam_engines = 1, tools = 4 }
+research_seconds = 18.0
+effect = { kind = "production_speed", target_building = "textile_mill", multiplier = 1.40 }
+description = "Faster shuttles and a stronger line shaft: Textile Mills work 40% faster."
+
+[[techs]]
+id = "rail_tramways"
+name = "Horse Tramways"
+required_building = "engine_works"
+gold_cost = 300
+resource_cost = { steel = 8, bricks = 6 }
+research_seconds = 18.0
+effect = { kind = "carrier_speed", multiplier = 1.20 }
+description = "Iron rails along the main streets: market carts move 20% faster."

@@ -27,8 +27,8 @@
 
 ## Naming
 - The game is called **Archipelago**. Player-facing text, pack names, code comments and documentation never name other games.
-- Population tiers are displayed as **Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Digital Citizens**; their ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables`, `innovators` so saves and custom packs keep working. The dwelling is the **House**.
-- Each release adds its entry at the top of `RELEASE_NOTES` in `crates/game_client/src/whats_new.rs` (a test fails if the current version has none).
+- Population tiers are displayed as **Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists, Digital Citizens**; their ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables`, `machinists`, `innovators` so saves and custom packs keep working. The dwelling is the **House**.
+- Each release adds its entry at the top of `RELEASE_NOTES` in `crates/game_client/src/whats_new.rs` (a test fails if the current version has none) and writes `docs/release-notes/vX.Y.Z.md` (highlights and "Test it" steps), which CI publishes as the GitHub release text.
 - The repository, AppImage file name and data folder keep the technical slug `archipelago-1503` until a dedicated migration release (roadmap ID-03); do not rename them piecemeal.
 
 ## Git

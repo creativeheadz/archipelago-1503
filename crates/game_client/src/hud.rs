@@ -437,10 +437,15 @@ pub fn draw_hud(
                             ("books", "Books", "merchants"),
                             ("coffee", "Coffee", "merchants"),
                             ("clocks", "Clocks", "notables"),
-                            ("silicon", "Silicon", "notables"),
-                            ("electronics", "Tech", "notables"),
+                            ("coal", "Coal", "notables"),
+                            ("canned_food", "Tinned Food", "notables"),
+                            ("silicon", "Silicon", "machinists"),
+                            ("electronics", "Tech", "machinists"),
                         ];
                         let realm_rank = game.sim.economy.highest_tier_order;
+                        // Chips are framed groups that egui cannot measure up front, so the row
+                        // is broken by hand once the next chip would run off the edge.
+                        let mut chip_w = 0.0_f32;
                         for (id, label, from_tier) in quick_res {
                             let in_stock = *game.sim.stockpile.get(id).unwrap_or(&0) > 0;
                             let tier_reached = game
@@ -453,6 +458,11 @@ pub fn draw_hud(
                                 let amt = *game.sim.stockpile.get(id).unwrap_or(&0);
                                 let selected = ui_state.resource_guide_id.as_deref() == Some(id);
                                 let amt_text = format!("{}", amt);
+                                if chip_w > 0.0
+                                    && ui.available_size_before_wrap().x < chip_w + ui.spacing().item_spacing.x
+                                {
+                                    ui.end_row();
+                                }
                                 let resp = draw_resource_chip(
                                     ui,
                                     egui::Id::new(("top_res_badge", id)),
@@ -465,6 +475,7 @@ pub fn draw_hud(
                                         PARCHMENT
                                     },
                                 );
+                                chip_w = chip_w.max(resp.rect.width());
                                 let tip = format_resource_hover_tip(&game.sim, id, label);
                                 if resp.on_hover_text(tip).clicked() {
                                     sound.play(SoundEffect::UiClick);

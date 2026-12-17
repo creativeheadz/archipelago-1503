@@ -1,0 +1,119 @@
+# Age of Steam: coal, engines, power looms, gas light and tinned food
+
+[[buildings]]
+id = "coal_mine"
+name = "Coal Mine"
+max_hp = 700
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "mountain"
+nearby_radius = 3.5
+gold_cost = 170
+resource_cost = { wood = 8, bricks = 4, tools = 3 }
+upkeep_per_min = 11.0
+profession = "collier"
+cycle_seconds = 6.0
+outputs = { coal = 1 }
+unlock_tier = "notables"
+archetype = "mine"
+color = [0.24, 0.24, 0.27]
+description = "A winding wheel over the shaft lifts Coal from the seams. Place it at the foot of a mountain."
+
+[[buildings]]
+id = "engine_works"
+name = "Engine Works"
+max_hp = 1000
+category = "processing"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 320
+resource_cost = { bricks = 12, steel = 4, tools = 4 }
+upkeep_per_min = 18.0
+profession = "engine_fitter"
+cycle_seconds = 9.0
+inputs = { steel = 2, coal = 1, tools = 1 }
+outputs = { steam_engines = 1 }
+unlock_tier = "notables"
+archetype = "forge"
+color = [0.36, 0.40, 0.36]
+description = "A long shed with roof lights and a tall chimney where Steel, Coal and Tools become Steam Engines. Notables need one on the island before they become Machinists."
+
+[[buildings]]
+id = "textile_mill"
+name = "Textile Mill"
+max_hp = 900
+category = "processing"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 280
+resource_cost = { bricks = 14, tools = 3, glass = 2 }
+upkeep_per_min = 14.0
+profession = "mill_hand"
+cycle_seconds = 6.0
+inputs = { wool = 1, coal = 1 }
+outputs = { cloth = 3 }
+unlock_tier = "notables"
+archetype = "workshop"
+color = [0.58, 0.32, 0.26]
+description = "Four storeys of power looms driven by a steam engine: Wool and Coal become three bolts of Cloth at a time."
+
+[[buildings]]
+id = "gasworks"
+name = "Gasworks"
+max_hp = 800
+category = "infrastructure"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 240
+resource_cost = { bricks = 8, steel = 4, tools = 2 }
+upkeep_per_min = 14.0
+influence_radius = 16.0
+service_tags = ["gaslight"]
+unlock_tier = "notables"
+archetype = "kiln"
+color = [0.30, 0.40, 0.34]
+description = "Retorts and a great gasholder supply the gas lamps along the streets. Machinists need gas light in reach."
+
+[[buildings]]
+id = "cannery"
+name = "Cannery"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "water"
+nearby_radius = 4.0
+gold_cost = 210
+resource_cost = { bricks = 8, steel = 2, tools = 2 }
+upkeep_per_min = 10.0
+profession = "canner"
+cycle_seconds = 6.5
+inputs = { fish = 2, steel = 1, coal = 1 }
+outputs = { canned_food = 2 }
+unlock_tier = "notables"
+archetype = "workshop"
+color = [0.56, 0.60, 0.64]
+description = "Fish sealed in steel tins over a steam kettle keeps for a year. Build it by the water."
+
+[[buildings]]
+id = "market_hall"
+name = "Market Hall"
+max_hp = 900
+category = "civic"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 260
+resource_cost = { bricks = 8, steel = 4, glass = 4 }
+upkeep_per_min = 10.0
+influence_radius = 16.0
+service_tags = ["market"]
+sells_resources = ["canned_food", "coal", "cloth"]
+unlock_tier = "notables"
+archetype = "stall"
+color = [0.36, 0.44, 0.40]
+description = "An iron and glass hall over the stalls, selling Tinned Food, Coal for the hearth and Cloth. Counts as a market."
+
+# Paddle steamers are built at the Harbor Shipyard once the realm has Machinists.
+[[building_patches]]
+target_building_id = "harbor"
+add_trainable_units = ["steamship"]

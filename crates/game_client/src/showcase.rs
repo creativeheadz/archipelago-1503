@@ -24,8 +24,11 @@ pub struct ShowcaseRunner {
     pub era_z: f32,
     /// Capture only the era quarter (quick visual check of new-age buildings).
     pub era_only: bool,
-    /// Close-up focus for the era-only check shot (the Paper Mill's water wheel)
-    pub era_check: (f32, f32),
+    /// Close-up focus points for the era-only check shots (file stem, x, z)
+    pub era_checks: Vec<(String, f32, f32)>,
+    /// Centre of the staged Age of Steam quarter
+    pub steam_x: f32,
+    pub steam_z: f32,
 }
 
 impl ShowcaseRunner {
@@ -49,7 +52,9 @@ impl ShowcaseRunner {
             era_only,
             era_x: 20.0,
             era_z: 20.0,
-            era_check: (20.0, 20.0),
+            era_checks: Vec::new(),
+            steam_x: 20.0,
+            steam_z: 20.0,
             frame: 0,
             initialized: false,
             center_x: 24.0,
@@ -127,12 +132,13 @@ pub fn tick_showcase_screenshots(
         for b in &mut game.sim.buildings {
             if b.def_id == "pioneer_house" {
                 if let Some(h) = &mut b.house {
-                    h.tier_id = match h_idx % 6 {
+                    h.tier_id = match h_idx % 7 {
                         0 => "pioneers",
                         1 => "settlers",
                         2 => "citizens",
                         3 => "merchants",
                         4 => "notables",
+                        5 => "machinists",
                         _ => "innovators",
                     }
                     .to_string();
@@ -182,15 +188,12 @@ pub fn tick_showcase_screenshots(
         for (k, (dx, dy)) in [(-3, 3), (0, 4), (3, 3), (-4, 0)].iter().enumerate() {
             let _ = try_place_fn(&mut game.sim, "pioneer_house", era_tile.0 + dx, era_tile.1 + dy, 3 + k as i32);
         }
-        let mut variant_pick = 0usize;
         for b in game.sim.buildings.iter_mut().skip(houses_before) {
             if let Some(h) = &mut b.house {
                 h.tier_id = "notables".to_string();
                 h.residents = 40.0;
-                variant_pick += 1;
             }
         }
-        let _ = variant_pick;
         for (def, dx, dy) in [
             ("coffeehouse", 4, 0),
             ("emporium", -1, 6),
@@ -202,11 +205,36 @@ pub fn tick_showcase_screenshots(
             ("coffee_plantation", 6, 5),
             ("sand_pit", -8, 3),
         ] {
-            let placed = try_place_fn(&mut game.sim, def, era_tile.0 + dx, era_tile.1 + dy, 9);
-            if def == "paper_mill" {
-                if let Some(pm) = placed {
-                    r.era_check = pm;
-                }
+            let _ = try_place_fn(&mut game.sim, def, era_tile.0 + dx, era_tile.1 + dy, 9);
+        }
+
+        // An Age of Steam quarter: Machinists' terraces round a Market Hall, with the works,
+        // the gasworks and a coal mine at the foot of the hills.
+        let steam = [(9, 7), (10, -8), (-12, 7), (4, 12)]
+            .iter()
+            .find_map(|(ox, oy)| try_place_fn(&mut game.sim, "market_hall", *ox, *oy, 5))
+            .unwrap_or((hx as f32 + 8.0, hy as f32 + 6.0));
+        let steam_tile = (steam.0 as i32 - hx as i32, steam.1 as i32 - hy as i32);
+        let houses_before = game.sim.buildings.len();
+        for (k, (dx, dy)) in [(-3, 3), (0, 3), (3, 3), (4, -1), (-4, -1)].iter().enumerate() {
+            let _ = try_place_fn(&mut game.sim, "pioneer_house", steam_tile.0 + dx, steam_tile.1 + dy, 2 + k as i32);
+        }
+        for b in game.sim.buildings.iter_mut().skip(houses_before) {
+            if let Some(h) = &mut b.house {
+                h.tier_id = "machinists".to_string();
+                h.residents = 50.0;
+            }
+        }
+        for (def, dx, dy) in [
+            ("gasworks", -3, -4),
+            ("engine_works", 2, -5),
+            ("textile_mill", 6, -3),
+            ("cannery", 0, 7),
+            ("coal_mine", 0, -9),
+        ] {
+            let placed = try_place_fn(&mut game.sim, def, steam_tile.0 + dx, steam_tile.1 + dy, if def == "coal_mine" { 26 } else { 8 });
+            if let Some(pos) = placed {
+                r.era_checks.push((format!("check_{}", def), pos.0, pos.1));
             }
         }
         game.sim.refresh_economy_summary();
@@ -215,6 +243,30 @@ pub fn tick_showcase_screenshots(
         let (sx, sy) = game.sim.map.starter_ship_tile;
         let _ = game.sim.spawn_unit("fishing_boat", UnitFaction::Player, sx as f32 + 1.5, sy as f32 - 1.2);
         let _ = game.sim.spawn_unit("troop_transport", UnitFaction::Player, sx as f32 - 1.5, sy as f32 + 1.2);
+        // The paddle steamer lies off the harbour in open water.
+        let open_water = |sim: &sim_core::Simulation, x: i32, y: i32| {
+            (-1..=1).all(|oy| {
+                (-1..=1).all(|ox| {
+                    sim.map.in_bounds(x + ox, y + oy)
+                        && matches!(
+                            sim.map.get((x + ox) as u16, (y + oy) as u16).terrain,
+                            TerrainKind::Water | TerrainKind::DeepWater
+                        )
+                })
+            })
+        };
+        let steamer_at = (3..9)
+            .flat_map(|rad: i32| {
+                (0..16).map(move |k| {
+                    let a = k as f32 * std::f32::consts::TAU / 16.0;
+                    (sx as i32 + (a.cos() * rad as f32) as i32, sy as i32 + (a.sin() * rad as f32) as i32)
+                })
+            })
+            .find(|&(x, y)| open_water(&game.sim, x, y))
+            .map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
+            .unwrap_or((sx as f32 + 3.0, sy as f32 + 2.2));
+        let _ = game.sim.spawn_unit("steamship", UnitFaction::Player, steamer_at.0, steamer_at.1);
+        r.era_checks.push(("check_steamship".into(), steamer_at.0, steamer_at.1));
         let _ = game.sim.spawn_unit("scout_gyro", UnitFaction::Player, mod_pt.0 + 1.0, mod_pt.1 + 1.0);
         let _ = game.sim.spawn_unit("cargo_airship", UnitFaction::Player, hx as f32 + 5.5, hy as f32 - 4.0);
 
@@ -248,6 +300,8 @@ pub fn tick_showcase_screenshots(
         r.mod_z = mod_pt.1 - 0.5;
         r.era_x = era.0;
         r.era_z = era.1 + 1.0;
+        r.steam_x = steam.0;
+        r.steam_z = steam.1 + 1.0;
 
         // Keep the staged town close to its opening state while the README shots are taken,
         // however slowly the frames render (software rendering runs at a few frames a second).
@@ -298,12 +352,16 @@ pub fn tick_showcase_screenshots(
             _ => 0,
         }
     } else if r.era_only {
+        // Era shots, then one close-up per check point (camera at +0, capture at +30).
+        let checks_end = 120 + 40 * r.era_checks.len() as u32;
         match r.frame {
             5 => 137,
             40 => 150,
-            44 => 151,
-            80 => 152,
-            88 => 332,
+            44 => 153,
+            80 => 158,
+            f if (120..checks_end).contains(&f) && (f - 120) % 40 == 0 => 151,
+            f if (120..checks_end).contains(&f) && (f - 120) % 40 == 30 => 152,
+            f if f == checks_end + 8 => 332,
             _ => 0,
         }
     } else {
@@ -366,9 +424,25 @@ pub fn tick_showcase_screenshots(
             let path = r.out_dir.join("age_of_manufactories.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        // Era-only check: the workshop side of the quarter from close in
+        153 if !r.verify_ui => {
+            rig.focus = Vec3::new(r.steam_x, 0.0, r.steam_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 15.0;
+            rig.target_distance = 15.0;
+            rig.yaw = 2.35;
+            rig.target_yaw = 2.35;
+            rig.pitch = 0.62;
+            rig.target_pitch = 0.62;
+        }
+        158 if !r.verify_ui => {
+            let path = r.out_dir.join("age_of_steam.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        // Era-only check: the works side of the steam quarter from close in
         151 if r.era_only => {
-            rig.focus = Vec3::new(r.era_check.0 + 1.5, 0.0, r.era_check.1 - 1.0);
+            let i = ((r.frame - 120) / 40) as usize;
+            let (_, cx, cz) = r.era_checks[i].clone();
+            rig.focus = Vec3::new(cx, 0.0, cz);
             rig.target_focus = rig.focus;
             rig.distance = 9.0;
             rig.target_distance = 9.0;
@@ -376,7 +450,8 @@ pub fn tick_showcase_screenshots(
             rig.target_yaw = 0.2;
         }
         152 if r.era_only => {
-            let path = r.out_dir.join("era_workshops_check.png");
+            let i = ((r.frame - 120) / 40) as usize;
+            let path = r.out_dir.join(format!("{}.png", r.era_checks[i].0));
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
         142 if r.verify_ui => {

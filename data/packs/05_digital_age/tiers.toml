@@ -5,7 +5,7 @@
 target_tier_before = "innovators"
 # Read only by engines older than v0.2.12, which link the ladder by hand. Newer engines use
 # target_tier_before above and follow each tier's `order`.
-target_tier_id = "notables"
+target_tier_id = "machinists"
 set_next_tier_id = "innovators"
 add_required_buildings = ["solar_plant", "data_tower"]
 add_service_needs = [

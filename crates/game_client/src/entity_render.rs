@@ -55,6 +55,15 @@ pub struct WarningSignBadge {
     pub phase: f32,
 }
 
+/// The steamer funnel's red, kept in the shared material cache.
+fn boot_red_funnel(
+    cache: &mut std::collections::HashMap<(MatKind, [u8; 3]), Handle<StandardMaterial>>,
+    materials: &mut Assets<StandardMaterial>,
+    tex: &ProceduralTextures,
+) -> Handle<StandardMaterial> {
+    get_or_make_pbr_mat(cache, materials, tex, MatKind::Plain, [0.70, 0.22, 0.16])
+}
+
 #[derive(Component)]
 pub struct RotorSpin {
     pub speed: f32,
@@ -1762,6 +1771,132 @@ pub fn sync_entities_and_fx(
                                     MeshMaterial3d(net_mat.clone()),
                                     Transform::from_xyz(0.0, 0.24, -0.24).with_scale(Vec3::new(0.28, 0.14, 0.26)),
                                 ));
+                            }
+                            "steamship" => {
+                                // Paddle steamer: iron hull with a red waterline, white deckhouse,
+                                // red funnel with a black top, and paddle wheels that turn
+                                let iron_hull = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Iron,
+                                    [0.22, 0.24, 0.27],
+                                );
+                                let boot_red = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.62, 0.20, 0.17],
+                                );
+                                let white = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.92, 0.91, 0.86],
+                                );
+                                let black = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.12, 0.12, 0.13],
+                                );
+                                let window = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::WarmWindow,
+                                    [1.0, 0.80, 0.45],
+                                );
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(boot_red),
+                                    Transform::from_xyz(0.0, 0.06, 0.0).with_scale(Vec3::new(0.66, 0.08, 1.58)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(iron_hull.clone()),
+                                    Transform::from_xyz(0.0, 0.19, 0.0).with_scale(Vec3::new(0.64, 0.22, 1.56)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cone.clone()),
+                                    MeshMaterial3d(iron_hull.clone()),
+                                    Transform::from_xyz(0.0, 0.17, 0.92)
+                                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                        .with_scale(Vec3::new(0.62, 0.34, 0.30)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(deck_mat.clone()),
+                                    Transform::from_xyz(0.0, 0.31, 0.0).with_scale(Vec3::new(0.60, 0.03, 1.50)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(white.clone()),
+                                    Transform::from_xyz(0.0, 0.42, -0.30).with_scale(Vec3::new(0.44, 0.20, 0.62)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(white.clone()),
+                                    Transform::from_xyz(0.0, 0.59, -0.08).with_scale(Vec3::new(0.30, 0.14, 0.22)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cube.clone()),
+                                    MeshMaterial3d(window),
+                                    Transform::from_xyz(0.0, 0.60, 0.035).with_scale(Vec3::new(0.26, 0.05, 0.01)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(boot_red_funnel(&mut vis_map.mat_cache, &mut materials, &tex)),
+                                    Transform::from_xyz(0.0, 0.80, -0.34).with_scale(Vec3::new(0.16, 0.60, 0.16)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(black.clone()),
+                                    Transform::from_xyz(0.0, 1.08, -0.34).with_scale(Vec3::new(0.17, 0.12, 0.17)),
+                                ));
+                                p.spawn((
+                                    Mesh3d(bank.cylinder.clone()),
+                                    MeshMaterial3d(dark_trim.clone()),
+                                    Transform::from_xyz(0.0, 0.76, 0.46).with_scale(Vec3::new(0.05, 0.90, 0.05)),
+                                ));
+                                // Paddle wheels on both beams, axle across the hull
+                                for side in [-0.38_f32, 0.38] {
+                                    p.spawn((
+                                        Transform::from_xyz(side, 0.28, 0.04)
+                                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                                        Visibility::default(),
+                                    ))
+                                    .with_children(|pivot| {
+                                        pivot
+                                            .spawn((Transform::default(), Visibility::default(), RotorSpin { speed: -2.6 }))
+                                            .with_children(|wheel| {
+                                                for k in 0..8 {
+                                                    let th = k as f32 * std::f32::consts::TAU / 8.0;
+                                                    wheel.spawn((
+                                                        Mesh3d(bank.cube.clone()),
+                                                        MeshMaterial3d(dark_trim.clone()),
+                                                        Transform::from_xyz(th.cos() * 0.17, 0.0, th.sin() * 0.17)
+                                                            .with_rotation(Quat::from_rotation_y(-th))
+                                                            .with_scale(Vec3::new(0.14, 0.10, 0.025)),
+                                                    ));
+                                                }
+                                                wheel.spawn((
+                                                    Mesh3d(bank.cylinder.clone()),
+                                                    MeshMaterial3d(white.clone()),
+                                                    Transform::from_scale(Vec3::new(0.12, 0.12, 0.12)),
+                                                ));
+                                            });
+                                    });
+                                    // Curved paddle box cover over the top of each wheel
+                                    p.spawn((
+                                        Mesh3d(bank.cube.clone()),
+                                        MeshMaterial3d(white.clone()),
+                                        Transform::from_xyz(side * 1.03, 0.50, 0.04).with_scale(Vec3::new(0.10, 0.04, 0.44)),
+                                    ));
+                                }
                             }
                             "troop_transport" => {
                                 // Twin-masted Caravel War/Troop Transport with gunwale shields & raised castles

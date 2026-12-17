@@ -106,7 +106,7 @@ impl UiIconBank {
             "gold", "wood", "stone", "tools", "bricks", "fish", "meat", "wool", "cloth", "hops",
             "alcohol", "charcoal", "iron_ore", "iron", "brine", "salt", "steel", "manuscripts",
             "silicon", "microchips", "electronics", "composite", "quartz_sand", "glass", "paper",
-            "books", "clocks", "coffee_beans", "coffee",
+            "books", "clocks", "coffee_beans", "coffee", "coal", "steam_engines", "canned_food",
         ];
         for id in res_ids {
             let img = paint_resource_icon(id);
@@ -162,6 +162,12 @@ impl UiIconBank {
             "coffeehouse",
             "emporium",
             "university",
+            "coal_mine",
+            "engine_works",
+            "textile_mill",
+            "gasworks",
+            "cannery",
+            "market_hall",
             // Archetype fallbacks for custom user packs
             "house",
             "cabin",
@@ -356,6 +362,30 @@ fn paint_resource_icon(id: &str) -> ColorImage {
         "composite" => {
             c.tri(8, 25, 18, 9, 28, 25, Color32::from_rgb(82, 96, 114));
             c.tri(13, 25, 21, 12, 29, 25, Color32::from_rgb(142, 164, 188));
+        }
+        "coal" => {
+            c.circle(12, 22, 6, Color32::from_rgb(44, 44, 50));
+            c.circle(23, 24, 6, Color32::from_rgb(36, 36, 42));
+            c.circle(18, 15, 6, Color32::from_rgb(52, 52, 58));
+            c.put(16, 13, Color32::from_rgb(150, 150, 164));
+            c.put(10, 20, Color32::from_rgb(130, 130, 144));
+            c.put(22, 22, Color32::from_rgb(120, 120, 136));
+        }
+        "steam_engines" => {
+            c.rect(5, 18, 21, 28, Color32::from_rgb(86, 104, 88));
+            c.rect(7, 13, 11, 18, Color32::from_rgb(70, 84, 72));
+            c.rect(4, 28, 22, 30, Color32::from_rgb(60, 60, 64));
+            c.circle(26, 20, 8, Color32::from_rgb(168, 52, 40));
+            c.circle(26, 20, 5, Color32::from_rgb(40, 34, 30));
+            c.circle(26, 20, 2, Color32::from_rgb(214, 172, 80));
+            c.rect(14, 19, 26, 20, Color32::from_rgb(190, 190, 196));
+        }
+        "canned_food" => {
+            c.rect(9, 9, 27, 29, Color32::from_rgb(188, 192, 198));
+            c.rect(9, 14, 27, 24, Color32::from_rgb(176, 50, 44));
+            c.rect(9, 8, 27, 10, Color32::from_rgb(140, 144, 150));
+            c.rect(14, 17, 22, 21, Color32::from_rgb(232, 222, 196));
+            c.rect(16, 18, 20, 20, Color32::from_rgb(80, 150, 186));
         }
         "quartz_sand" => {
             c.tri(18, 9, 5, 28, 31, 28, Color32::from_rgb(220, 204, 156));
@@ -665,6 +695,81 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(27, 27, 35, 31, Color32::from_rgb(242, 198, 54));
             c.rect(7, 16, 21, 35, panel);
             c.circle(14, 16, 7, iron);
+        }
+        "coal_mine" => {
+            c.rect(4, 22, 18, 37, Color32::from_rgb(120, 64, 50));
+            c.tri(3, 22, 11, 16, 19, 22, roof_slate);
+            c.rect(6, 8, 9, 22, Color32::from_rgb(120, 64, 50));
+            c.rect(24, 14, 26, 37, Color32::from_rgb(52, 56, 60));
+            c.rect(36, 14, 38, 37, Color32::from_rgb(52, 56, 60));
+            c.rect(24, 24, 38, 25, Color32::from_rgb(52, 56, 60));
+            c.circle(31, 12, 7, Color32::from_rgb(150, 70, 50));
+            c.circle(31, 12, 4, Color32::from_rgb(30, 28, 26));
+            c.rect(30, 11, 32, 13, Color32::from_rgb(150, 70, 50));
+            c.tri(30, 40, 38, 32, 46, 40, Color32::from_rgb(40, 40, 46));
+        }
+        "engine_works" => {
+            c.rect(4, 22, 36, 38, Color32::from_rgb(120, 64, 50));
+            for i in 0..4 {
+                let x = 4 + i * 8;
+                c.tri(x, 22, x + 8, 15, x + 8, 22, roof_slate);
+                c.rect(x + 7, 15, x + 8, 22, aqua);
+            }
+            c.rect(16, 29, 24, 38, dark_wood);
+            c.rect(38, 4, 42, 38, Color32::from_rgb(120, 64, 50));
+            c.rect(37, 3, 43, 5, Color32::from_rgb(70, 70, 76));
+            c.circle(40, 32, 5, Color32::from_rgb(168, 52, 40));
+            c.circle(40, 32, 2, Color32::from_rgb(40, 36, 34));
+        }
+        "textile_mill" => {
+            c.rect(4, 12, 32, 38, Color32::from_rgb(120, 64, 50));
+            c.tri(3, 12, 18, 8, 33, 12, roof_slate);
+            for y in [15, 21, 27, 33] {
+                for x in [6, 11, 16, 21, 26] {
+                    c.rect(x, y, x + 2, y + 3, Color32::from_rgb(250, 206, 96));
+                }
+            }
+            c.rect(37, 2, 41, 38, Color32::from_rgb(120, 64, 50));
+            c.rect(36, 1, 42, 3, Color32::from_rgb(70, 70, 76));
+            c.rect(33, 26, 44, 38, Color32::from_rgb(120, 64, 50));
+        }
+        "gasworks" => {
+            c.circle(28, 26, 13, Color32::from_rgb(70, 104, 86));
+            c.rect(15, 26, 41, 38, Color32::from_rgb(70, 104, 86));
+            for x in [14, 21, 28, 35, 42] {
+                c.rect(x, 10, x + 1, 38, Color32::from_rgb(40, 44, 46));
+            }
+            c.rect(14, 12, 43, 13, Color32::from_rgb(40, 44, 46));
+            c.rect(14, 24, 43, 25, Color32::from_rgb(40, 44, 46));
+            c.rect(2, 28, 12, 38, Color32::from_rgb(120, 64, 50));
+            c.rect(4, 14, 6, 28, Color32::from_rgb(120, 64, 50));
+            c.rect(6, 33, 8, 36, Color32::from_rgb(255, 150, 44));
+        }
+        "cannery" => {
+            c.rect(4, 18, 30, 36, Color32::from_rgb(120, 64, 50));
+            c.tri(2, 18, 17, 9, 32, 18, roof_slate);
+            c.rect(13, 7, 21, 11, plaster);
+            c.rect(8, 26, 14, 36, dark_wood);
+            c.rect(19, 24, 24, 29, Color32::from_rgb(250, 206, 96));
+            for (x, y) in [(33, 32), (39, 32), (36, 26)] {
+                c.rect(x, y, x + 5, y + 6, Color32::from_rgb(188, 192, 198));
+                c.rect(x, y + 2, x + 5, y + 3, Color32::from_rgb(176, 50, 44));
+            }
+            c.rect(2, 38, 46, 40, sea);
+        }
+        "market_hall" => {
+            c.rect(3, 18, 8, 38, Color32::from_rgb(120, 64, 50));
+            c.rect(40, 18, 45, 38, Color32::from_rgb(120, 64, 50));
+            c.tri(8, 18, 24, 6, 40, 18, Color32::from_rgb(150, 206, 214));
+            for x in [12, 18, 24, 30, 36] {
+                c.rect(x, 12, x, 38, Color32::from_rgb(44, 48, 52));
+            }
+            c.rect(8, 18, 40, 19, Color32::from_rgb(44, 48, 52));
+            c.rect(11, 30, 17, 33, Color32::from_rgb(188, 192, 198));
+            c.rect(21, 30, 27, 33, Color32::from_rgb(40, 40, 46));
+            c.rect(31, 30, 37, 33, Color32::from_rgb(176, 50, 44));
+            c.circle(5, 25, 2, Color32::from_rgb(250, 206, 96));
+            c.circle(42, 25, 2, Color32::from_rgb(250, 206, 96));
         }
         "sand_pit" => {
             c.rect(4, 30, 44, 36, Color32::from_rgb(214, 196, 146));

@@ -1,0 +1,25 @@
+# Age of Steam: coal, engines and tinned food
+
+[[resources]]
+id = "coal"
+name = "Coal"
+category = "raw"
+market_price = 8
+starting_amount = 0
+color = [0.20, 0.20, 0.23]
+
+[[resources]]
+id = "steam_engines"
+name = "Steam Engines"
+category = "processed"
+market_price = 64
+starting_amount = 0
+color = [0.36, 0.40, 0.36]
+
+[[resources]]
+id = "canned_food"
+name = "Tinned Food"
+category = "consumer"
+market_price = 24
+starting_amount = 0
+color = [0.70, 0.66, 0.58]

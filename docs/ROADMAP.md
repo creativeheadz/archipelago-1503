@@ -30,6 +30,7 @@ ship as two halves, each still testable on its own.
 | R00 | A Name of Its Own (v0.2.9 and v0.2.10, shipped) | Identity | S | — | The game is Archipelago; own tier and pack names; three new radio tracks |
 | R01 | War Means War, with Paving and Polish (v0.2.11, shipped) | Conflict, feel | L | — | Soldiers destroy enemy buildings; enemies fight back; surrender terms; Cobbled Roads; snapped road drawing; paused badge; double-click select |
 | R20a | Age of Manufactories, first half (v0.2.12, shipped; pulled forward by D8) | Era | L | — | Notables between Guildfolk and Digital Citizens; glass, print, clocks, coffee; University; Musketeers; What's New |
+| R23a | Age of Steam, first half (v0.2.13, shipped; pulled forward by D8) | Era | L | R20a | Machinists; coal, engines, power looms, gas light, tins; Market Hall; Paddle Steamer |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
 | R04 | Timber and Tile | Look | L | R02 | New surfaces; rebuilt houses for four tiers; yards instead of slabs |
@@ -55,7 +56,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -473,12 +474,25 @@ houses, because growth is a timer (`sim.rs:5194`). Raiders are always two men on
 - [ ] **MIL-11** Territory: a culture owns its island; settling there needs a treaty or a war.
 - [ ] **MIL-12** Walls, gates and siege engines.
 
-## R23 — Age of Steam
+## R23 — Age of Steam (first half v0.2.13, shipped 2026-12-17)
 
-- [ ] **ERA-07** A sixth tier: coal, coke, engine works, textile mill, gasworks with gas lamps,
-  preserved food, steamship.
+- [x] **ERA-07** A sixth tier: coal, coke, engine works, textile mill, gasworks with gas lamps,
+  preserved food, steamship. *Shipped in v0.2.13: **Machinists** (id `machinists`, order 6)
+  need gas light, Tinned Food and Coal; Coal Mine, Engine Works, Textile Mill, Gasworks,
+  Cannery, Market Hall and the Paddle Steamer. Coke left out: Coal goes straight to the works.
+  Three houses: terraced pair, balconied tenement, foreman's villa with a conservatory.*
 - [ ] **ERA-08** Airships move here from the Digital Age.
-- [ ] **ERA-09** Tram or light rail between districts (optional).
+- [ ] **ERA-09** Tram or light rail between districts (optional). *v0.2.13 adds the Horse
+  Tramways tech (carts 20% faster) as a first step.*
+- [x] **UI-14** Top-bar goods wrap onto a second row instead of running off the screen.
+- [x] **QA-06** Release notes with "Test it" steps live in `docs/release-notes/vX.Y.Z.md`, and
+  CI publishes them as the GitHub release text.
+
+**Test it.** Load a save with Notables (or reach Notables). Put a Coal Mine at the foot of a
+mountain and watch its winding wheel turn. Build an Engine Works and a Gasworks, then a
+Cannery by the water and a Market Hall near your Notables' houses. Click a Notables house: it
+lists what it needs "to become Machinists". With Machinists in town, build a Paddle Steamer
+at the Harbor Shipyard.
 
 ## R24 — Electric and Digital
 

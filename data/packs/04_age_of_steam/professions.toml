@@ -1,0 +1,70 @@
+# Age of Steam workers and the paddle steamer
+
+[[professions]]
+id = "collier"
+name = "Collier"
+role = "harvester"
+move_speed = 1.6
+carry_capacity = 1
+work_duration = 4.4
+target_terrain = "mountain"
+color = [0.26, 0.26, 0.28]
+description = "Cuts coal from the seams in the hills and sends it up the shaft."
+
+[[professions]]
+id = "engine_fitter"
+name = "Engine Fitter"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 5.0
+color = [0.34, 0.38, 0.44]
+description = "Bores cylinders and fits pistons until the engine runs true."
+
+[[professions]]
+id = "mill_hand"
+name = "Mill Hand"
+role = "crafter"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 4.0
+color = [0.62, 0.56, 0.50]
+description = "Minds the power looms and mends broken threads."
+
+[[professions]]
+id = "canner"
+name = "Canner"
+role = "crafter"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 4.2
+color = [0.56, 0.60, 0.64]
+description = "Packs fish into tinned steel and seals it over the steam kettle."
+
+[[professions]]
+id = "gas_stoker"
+name = "Gas Stoker"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.6
+color = [0.30, 0.32, 0.30]
+description = "Charges the retorts with coal and keeps the gasholder full."
+
+[[professions]]
+id = "steamship"
+name = "Paddle Steamer"
+role = "ship"
+move_speed = 6.4
+carry_capacity = 24
+work_duration = 1.0
+max_hp = 320
+attack_damage = 16
+attack_range = 5.0
+attack_cooldown = 1.8
+building_damage_mult = 0.8
+train_time = 14.0
+train_cost = { gold = 260, wood = 6, steel = 6, steam_engines = 1 }
+unlock_tier = "machinists"
+color = [0.22, 0.24, 0.28]
+description = "An iron-hulled steamer with paddle wheels and a tall funnel: faster than any sail, carries more, and hits harder."

@@ -242,6 +242,9 @@ impl NpcProfile {
             "sand_digger" => (HatStyle::StrawBrim, NpcAccessory::Pickaxe),
             "glassblower" | "clocksmith" | "printer" => (HatStyle::WorkCap, NpcAccessory::Apron),
             "papermaker" | "planter" | "roaster" => (HatStyle::WoolCap, NpcAccessory::Apron),
+            "collier" => (HatStyle::FlatCap, NpcAccessory::Pickaxe),
+            "engine_fitter" | "gas_stoker" => (HatStyle::FlatCap, NpcAccessory::Hammer),
+            "mill_hand" | "canner" => (HatStyle::FlatCap, NpcAccessory::Apron),
             "raider" => (HatStyle::CorsairBandana, NpcAccessory::Cutlass),
             _ if is_shopper => (
                 match h % 4 {
@@ -268,6 +271,9 @@ impl NpcProfile {
             "musketeer" => "Powder dry, match lit, eyes on the shore.",
             "printer" => "The ink is drying on tomorrow's news sheet.",
             "glassblower" => "The furnace is hot enough to sing today.",
+            "collier" => "Six hundred feet down, and the seam runs on.",
+            "mill_hand" => "The looms never stop, so neither do we.",
+            "engine_fitter" => "She runs true now. Listen to her.",
             "raider" => "Waiting for a poorly guarded shore...",
             _ => "Checking the market stalls for fresh wares.",
         };
