@@ -1,0 +1,91 @@
+# The milestone chain: the corner panel shows the first open step; any step met is rewarded.
+
+[[milestones]]
+id = "fish_for_the_stall"
+title = "Fish for the Stall"
+hint = "The Food Market Stall sells fish. Build a Fisher's Hut on the shore to keep it stocked."
+order = 10
+goal = { kind = "buildings", building = "fisher", count = 1 }
+reward = { gold = 120, wood = 8 }
+chronicle = "The first catch came up the beach in baskets and was sold from the stall."
+
+[[milestones]]
+id = "roofs_before_winter"
+title = "Roofs Before Winter"
+hint = "Build Houses round the Marketplace until there are six."
+order = 20
+goal = { kind = "buildings", building = "pioneer_house", count = 6 }
+reward = { gold = 150, wood = 10 }
+chronicle = "Six houses stood round the square before the first frost."
+
+[[milestones]]
+id = "stone_for_the_walls"
+title = "Stone for the Walls"
+hint = "Open a Stonemason near rocky ground. Homes and chapels need stone."
+order = 30
+goal = { kind = "buildings", building = "stonemason", count = 1 }
+reward = { gold = 120, stone = 8 }
+chronicle = "The stonemason's hammer rang out from the quarry above the town."
+
+[[milestones]]
+id = "forty_souls"
+title = "Forty Souls"
+hint = "Grow the hamlet to 40 residents."
+order = 40
+goal = { kind = "population", count = 40 }
+reward = { gold = 200, tools = 6 }
+chronicle = "The harbour clerk counted forty souls on the isle."
+
+[[milestones]]
+id = "homesteaders"
+title = "Homesteaders"
+hint = "Full Houses want a Chapel and Cloth (Sheep Farm, Weaver's Hut, Cloth Market Stall). Raise two houses."
+order = 50
+goal = { kind = "houses_at_tier", tier = "settlers", count = 2 }
+reward = { gold = 250, tools = 8 }
+chronicle = "Two families glazed their windows and called themselves Homesteaders."
+
+[[milestones]]
+id = "shipyard_on_the_strand"
+title = "A Shipyard on the Strand"
+hint = "Build a Harbor Shipyard on the coast."
+order = 60
+goal = { kind = "buildings", building = "harbor", count = 1 }
+reward = { gold = 200, wood = 15 }
+chronicle = "Slipways were laid on the strand and the first keel went down."
+
+[[milestones]]
+id = "distant_shores"
+title = "Distant Shores"
+hint = "Send the Trade Cog or a Scout out until you meet another people."
+order = 70
+goal = { kind = "cultures_met", count = 1 }
+reward = { gold = 300 }
+chronicle = "Our sailors came home with word of another people across the water."
+
+[[milestones]]
+id = "a_market_town"
+title = "A Market Town"
+hint = "Townsfolk want Ale from a Tavern and Salt. Raise four houses to Townsfolk."
+order = 80
+goal = { kind = "houses_at_tier", tier = "citizens", count = 4 }
+reward = { gold = 400, bricks = 10 }
+chronicle = "With four Townsfolk households the hamlet became a market town."
+
+[[milestones]]
+id = "tools_of_the_trade"
+title = "Tools of the Trade"
+hint = "Build the iron chain: Iron Ore Mine, Ore Smelter and a Toolmaker."
+order = 90
+goal = { kind = "buildings", building = "toolmaker", count = 1 }
+reward = { gold = 350, wood = 10 }
+chronicle = "The isle began to make its own tools."
+
+[[milestones]]
+id = "two_hundred"
+title = "Two Hundred"
+hint = "Grow the realm to 200 residents."
+order = 100
+goal = { kind = "population", count = 200 }
+reward = { gold = 500 }
+chronicle = "The realm passed two hundred residents."

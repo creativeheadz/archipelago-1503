@@ -1,0 +1,26 @@
+[[milestones]]
+id = "power_from_the_sun"
+title = "Power from the Sun"
+hint = "Build a Solar Power Station."
+order = 210
+goal = { kind = "buildings", building = "solar_plant", count = 1 }
+reward = { gold = 800 }
+chronicle = "Solar slates went onto the old roofs and the lamps burned without smoke."
+
+[[milestones]]
+id = "digital_citizens"
+title = "Digital Citizens"
+hint = "Machinists with power, telecom and Electronics become Digital Citizens. Raise three houses."
+order = 220
+goal = { kind = "houses_at_tier", tier = "innovators", count = 3 }
+reward = { gold = 2000 }
+chronicle = "The realm's first Digital Citizens moved into the old streets."
+
+[[milestones]]
+id = "above_the_clouds"
+title = "Above the Clouds"
+hint = "Build a Sky-Courier Airship at the Skyport Aerodrome."
+order = 230
+goal = { kind = "units", profession = "cargo_airship", count = 1 }
+reward = { gold = 1500 }
+chronicle = "An airship rose over the harbour and turned for the outer isles."

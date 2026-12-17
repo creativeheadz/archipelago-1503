@@ -1,0 +1,35 @@
+[[milestones]]
+id = "the_printed_word"
+title = "The Printed Word"
+hint = "Set a Paper Mill by the water and build a Printing House beside it."
+order = 130
+goal = { kind = "buildings", building = "printing_house", count = 1 }
+reward = { gold = 500, books = 6 }
+chronicle = "The first book printed on the isle came off the press."
+
+[[milestones]]
+id = "a_coffee_house"
+title = "A Coffee House"
+hint = "Plant Coffee, roast it, and open a Coffee House near your Guildfolk."
+order = 140
+goal = { kind = "buildings", building = "coffeehouse", count = 1 }
+reward = { gold = 400, coffee = 8 }
+chronicle = "A coffee house opened on the square and the talk went on past midnight."
+
+[[milestones]]
+id = "notables"
+title = "Notables"
+hint = "Guildfolk with Books, Coffee and a Coffee House in reach become Notables. Raise three houses."
+order = 150
+goal = { kind = "houses_at_tier", tier = "notables", count = 3 }
+reward = { gold = 900, glass = 6 }
+chronicle = "Three households rebuilt in brick and slate. The town has its Notables."
+
+[[milestones]]
+id = "a_university"
+title = "Halls of Learning"
+hint = "Notables want a University in reach. Build one."
+order = 160
+goal = { kind = "buildings", building = "university", count = 1 }
+reward = { gold = 600, books = 8 }
+chronicle = "The University opened its gates round a quiet quadrangle."

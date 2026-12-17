@@ -2151,3 +2151,232 @@ fn test_notables_grow_into_machinists_with_gas_light_and_tinned_food() {
     assert_eq!(sim.economy.highest_tier_id, "machinists");
     assert!(sim.is_unit_unlocked(&steamer).is_ok());
 }
+
+#[test]
+fn test_new_game_opens_the_charter_and_a_choice_pays_out() {
+    let mut sim = Simulation::new(packs_path(), None, 7, true).unwrap();
+    sim.step(0.1);
+    assert_eq!(sim.chronicle.year, 1480, "founding year comes from the Founders tier");
+    assert_eq!(sim.chronicle.open_letter.as_deref(), Some("charter_of_the_isles"));
+    assert!(sim.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Founding));
+    // The starting settlement's Marketplace and stall earn nothing: no milestone is met at once.
+    assert!(!sim.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Milestone));
+
+    let gold = sim.economy.gold;
+    let wood = *sim.stockpile.get("wood").unwrap_or(&0);
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: "charter_of_the_isles".into(),
+        choice: 1,
+    })
+    .unwrap();
+    assert!((sim.economy.gold - (gold - 150.0)).abs() < 0.01);
+    assert_eq!(*sim.stockpile.get("wood").unwrap(), wood + 25);
+    assert!(sim.chronicle.open_letter.is_none());
+    assert!(sim.chronicle.seen_stories.contains("charter_of_the_isles"));
+    let last = sim.chronicle.entries.last().unwrap();
+    assert_eq!(last.kind, crate::chronicle::ChronicleKind::Letter);
+    assert!(last.text.contains("Carpenters"));
+    // A letter is answered once.
+    assert!(
+        sim.issue_command(SimCommand::ChooseStoryOption {
+            story_id: "charter_of_the_isles".into(),
+            choice: 0,
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn test_letter_choice_is_refused_when_the_realm_cannot_pay() {
+    let mut sim = Simulation::new(packs_path(), None, 8, true).unwrap();
+    sim.step(0.1);
+    sim.economy.gold = 10.0;
+    let err = sim
+        .issue_command(SimCommand::ChooseStoryOption {
+            story_id: "charter_of_the_isles".into(),
+            choice: 1,
+        })
+        .unwrap_err();
+    assert!(err.contains("Gold"), "{err}");
+    assert_eq!(sim.chronicle.open_letter.as_deref(), Some("charter_of_the_isles"));
+    // The free choice always works.
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: "charter_of_the_isles".into(),
+        choice: 0,
+    })
+    .unwrap();
+    assert!(sim.chronicle.open_letter.is_none());
+}
+
+#[test]
+fn test_calendar_waits_for_the_next_age_then_jumps_to_it() {
+    let mut sim = Simulation::new(packs_path(), None, 9, true).unwrap();
+    sim.step(0.1);
+    for _ in 0..60 {
+        sim.step_chronicle(crate::chronicle::SECONDS_PER_YEAR);
+    }
+    assert_eq!(sim.chronicle.year, 1493, "the Founders' age ends the year before the Homesteaders'");
+
+    let house = sim
+        .buildings
+        .iter_mut()
+        .find(|b| b.house.is_some() && b.owner_culture_id.is_none())
+        .unwrap();
+    let h = house.house.as_mut().unwrap();
+    h.tier_id = "settlers".into();
+    h.residents = h.residents.max(2.0);
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert_eq!(sim.chronicle.year, 1494);
+    assert!(
+        sim.chronicle
+            .entries
+            .iter()
+            .any(|e| e.kind == crate::chronicle::ChronicleKind::NewAge && e.title == "The Homesteads")
+    );
+    // The charter is still on the desk, so the age's letter waits behind it.
+    assert_eq!(sim.chronicle.letter_queue, vec!["the_chapel_bell".to_string()]);
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: "charter_of_the_isles".into(),
+        choice: 0,
+    })
+    .unwrap();
+    assert_eq!(sim.chronicle.open_letter.as_deref(), Some("the_chapel_bell"));
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: "the_chapel_bell".into(),
+        choice: 0,
+    })
+    .unwrap();
+    assert!(sim.chronicle.active_tax_bonus() > 0.0, "the bell lifts taxes for a while");
+}
+
+#[test]
+fn test_milestone_pays_its_reward_once() {
+    let mut sim = Simulation::new(packs_path(), None, 7, true).unwrap();
+    sim.step(0.1);
+    let (hx, hy) = sim.map.starter_hub_tile;
+    place_closest(&mut sim, "fisher", hx, hy, 30).expect("a Fisher's Hut on the shore");
+    let gold = sim.economy.gold;
+    let wood = *sim.stockpile.get("wood").unwrap_or(&0);
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!(sim.chronicle.completed_milestones.contains("fish_for_the_stall"));
+    assert!((sim.economy.gold - (gold + 120.0)).abs() < 0.01);
+    assert_eq!(*sim.stockpile.get("wood").unwrap(), wood + 8);
+    let gold = sim.economy.gold;
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!((sim.economy.gold - gold).abs() < 0.01, "a milestone pays once");
+    assert_eq!(sim.open_milestones()[0].id, "roofs_before_winter");
+}
+
+#[test]
+fn test_save_from_before_the_chronicle_begins_one_quietly() {
+    let mut sim = Simulation::new(packs_path(), None, 23, true).unwrap();
+    let house = sim
+        .buildings
+        .iter_mut()
+        .find(|b| b.house.is_some() && b.owner_culture_id.is_none())
+        .unwrap();
+    house.house.as_mut().unwrap().tier_id = "merchants".into();
+    sim.sim_time = 4000.0;
+    let mut value: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("chronicle");
+    let mut old = Simulation::load_json(&value.to_string()).unwrap();
+    old.rebind_registry(&packs_path()).unwrap();
+    let gold = old.economy.gold;
+    old.step_chronicle(0.05);
+    assert_eq!(old.chronicle.year, 1545, "an old save joins the calendar in its current age");
+    assert!(old.chronicle.open_letter.is_none(), "no charter for a realm already founded");
+    assert!(old.chronicle.tiers_reached.contains("merchants"));
+    assert!(old.chronicle.completed_milestones.contains("fish_for_the_stall") == false);
+    assert!(
+        !old.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Milestone),
+        "milestones already met are closed without rewards"
+    );
+    assert!((old.economy.gold - gold).abs() < 0.01);
+}
+
+#[test]
+fn test_every_milestone_and_letter_names_loaded_content() {
+    let reg = ContentRegistry::load_from_dir(&packs_path(), None).unwrap();
+    assert!(reg.milestones.len() >= 20, "milestones: {}", reg.milestones.len());
+    assert!(reg.stories.len() >= 15, "stories: {}", reg.stories.len());
+    let good = |id: &str| id == "gold" || reg.resources.contains_key(id);
+    for m in &reg.milestones {
+        for id in m.reward.keys() {
+            assert!(good(id), "milestone {} rewards unknown '{}'", m.id, id);
+        }
+        match &m.goal {
+            crate::registry::MilestoneGoal::Buildings { building, .. } => {
+                assert!(reg.buildings.contains_key(building), "milestone {} wants '{}'", m.id, building)
+            }
+            crate::registry::MilestoneGoal::HousesAtTier { tier, .. } => {
+                assert!(reg.tiers.contains_key(tier), "milestone {} wants '{}'", m.id, tier)
+            }
+            crate::registry::MilestoneGoal::Stock { resource, .. } => {
+                assert!(reg.resources.contains_key(resource), "milestone {} wants '{}'", m.id, resource)
+            }
+            crate::registry::MilestoneGoal::Units { profession, .. } => {
+                assert!(reg.professions.contains_key(profession), "milestone {} wants '{}'", m.id, profession)
+            }
+            _ => {}
+        }
+    }
+    let mut orders: Vec<i32> = reg.milestones.iter().map(|m| m.order).collect();
+    orders.dedup();
+    assert_eq!(orders.len(), reg.milestones.len(), "milestone orders are unique");
+    for s in &reg.stories {
+        assert!(
+            s.choices.iter().any(|c| c.cost.is_empty()),
+            "letter {} needs a choice that costs nothing",
+            s.id
+        );
+        for c in &s.choices {
+            for id in c.cost.keys().chain(c.gain.keys()) {
+                assert!(good(id), "letter {} trades unknown '{}'", s.id, id);
+            }
+            assert!(!c.outcome.is_empty(), "letter {} choice '{}' has no outcome", s.id, c.label);
+        }
+        match &s.trigger {
+            crate::registry::StoryTrigger::TierReached { tier } => {
+                assert!(reg.tiers.contains_key(tier), "letter {} waits for '{}'", s.id, tier)
+            }
+            crate::registry::StoryTrigger::Random {
+                min_tier,
+                max_tier,
+                requires_building,
+            } => {
+                for t in min_tier.iter().chain(max_tier.iter()) {
+                    assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
+                }
+                if let Some(b) = requires_building {
+                    assert!(reg.buildings.contains_key(b), "letter {} needs '{}'", s.id, b);
+                }
+            }
+            _ => {}
+        }
+        assert!(s.text.matches('!').count() <= 1, "letter {} shouts", s.id);
+    }
+    for id in &reg.tier_order {
+        assert!(reg.tiers[id].era_year.is_some(), "tier {} has no era year", id);
+    }
+    let years: Vec<i32> = reg.tier_order.iter().map(|id| reg.tiers[id].era_year.unwrap()).collect();
+    assert!(years.windows(2).all(|w| w[0] < w[1]), "era years rise with the ladder: {years:?}");
+}
+
+#[test]
+fn test_letter_from_a_missing_pack_does_not_block_the_deck() {
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    sim.step(0.1);
+    sim.chronicle.open_letter = Some("a_letter_from_a_pack_since_removed".into());
+    sim.chronicle.letter_queue = vec!["also_gone".into(), "the_chapel_bell".into()];
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!(sim.chronicle.open_letter.is_none());
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert_eq!(sim.chronicle.open_letter.as_deref(), Some("the_chapel_bell"));
+}

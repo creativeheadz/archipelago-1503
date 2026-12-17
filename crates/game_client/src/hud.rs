@@ -417,6 +417,30 @@ pub fn draw_hud(
                         .on_hover_text(
                             "Live Ocean Wind — ships sail up to 40% faster downwind and slower into headwinds; chimney smoke drifts with the breeze.",
                         );
+                        if ui
+                            .button(
+                                egui::RichText::new(crate::chronicle_ui::date_label(&game.sim.chronicle))
+                                    .size(13.5)
+                                    .color(BRASS_BRIGHT),
+                            )
+                            .on_hover_text(format!(
+                                "{}. Open the Chronicle: the realm's story and its milestones (C)",
+                                crate::chronicle_ui::current_age_name(&game.sim)
+                            ))
+                            .clicked()
+                        {
+                            ui_state.show_chronicle = !ui_state.show_chronicle;
+                        }
+                        let letter_waiting = game.sim.chronicle.open_letter.is_some()
+                            && ui_state.letter_set_aside == game.sim.chronicle.open_letter;
+                        if letter_waiting
+                            && ui
+                                .button(egui::RichText::new("Letter").strong().color(egui::Color32::from_rgb(236, 150, 120)))
+                                .on_hover_text("A letter is waiting for your answer")
+                                .clicked()
+                        {
+                            ui_state.letter_set_aside = None;
+                        }
                         ui.separator();
 
                         // Illustrated Stockpile Badges (Click any resource icon to see required buildings!)
@@ -1413,20 +1437,9 @@ pub fn draw_hud(
                                 }
                             }
                         }
-                    } else {
-                        ui.label(
-                            egui::RichText::new("Archipelago")
-                                .size(16.5)
-                                .strong()
-                                .color(BRASS_BRIGHT),
-                        );
-                        ui.label(
-                            egui::RichText::new(
-                                "WASD / Space+Drag: Pan | Q/E: Rotate | Wheel: Zoom\nLeft-drag: Box-select units | Esc: Menu | Ctrl+/−: UI Scale\nStart with Marketplace, Houses & Woodcutter!",
-                            )
-                            .size(13.5)
-                            .color(PARCHMENT_DIM),
-                        );
+                    } else if crate::chronicle_ui::draw_milestone_tracker(ui, &game.sim) {
+                        ui_state.show_chronicle = true;
+                        ui_state.chronicle_tab = 1;
                     }
                 });
             });
@@ -2385,6 +2398,42 @@ pub fn draw_hud(
         &mut autosave,
         &sound,
     );
+
+    // 14b. THE CHRONICLE: the letter on the desk and the Chronicle window
+    if ctx.input(|i| i.key_pressed(egui::Key::C)) && !ctx.egui_wants_keyboard_input() {
+        ui_state.show_chronicle = !ui_state.show_chronicle;
+    }
+    let letter_id = game.sim.chronicle.open_letter.clone();
+    if letter_id.is_some()
+        && !ui_state.suppress_letters
+        && !ui_state.show_whats_new
+        && ui_state.letter_set_aside != letter_id
+    {
+        match crate::chronicle_ui::draw_letter(ctx, &game.sim) {
+            Some(crate::chronicle_ui::LetterAction::Choose(story_id, choice)) => {
+                sound.play(SoundEffect::UiClick);
+                match game.sim.issue_command(SimCommand::ChooseStoryOption { story_id, choice }) {
+                    Ok(()) => {
+                        if let Some(e) = game.sim.chronicle.entries.last() {
+                            ui_state.status_banner = Some((e.text.clone(), 6.0));
+                        }
+                    }
+                    Err(e) => ui_state.status_banner = Some((e, 4.0)),
+                }
+            }
+            Some(crate::chronicle_ui::LetterAction::SetAside(id)) => {
+                ui_state.letter_set_aside = Some(id);
+            }
+            None => {}
+        }
+    }
+    {
+        let mut open = ui_state.show_chronicle;
+        let mut tab = ui_state.chronicle_tab;
+        crate::chronicle_ui::draw_chronicle_window(ctx, &game.sim, &mut open, &mut tab);
+        ui_state.show_chronicle = open;
+        ui_state.chronicle_tab = tab;
+    }
 
     // 15. WHAT'S NEW (first launch of a new version, or from the Game Menu)
     if ui_state.show_whats_new && !crate::whats_new::draw_whats_new(ctx, env!("CARGO_PKG_VERSION")) {

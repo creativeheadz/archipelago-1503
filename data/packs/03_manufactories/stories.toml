@@ -1,0 +1,92 @@
+[[stories]]
+id = "a_free_press"
+title = "The Printed Word"
+from = "Josiah Penhallow, Printer"
+trigger = { kind = "tier_reached", tier = "notables" }
+text = """
+Governor,
+
+My press has printed the realm's first news sheet: shipping, prices, a sermon and a poem. The Notables read it over coffee and argue about it until dark.
+
+Some on the council would have every sheet licensed and taxed. I ask that the press be left free. Ideas, like cargo, travel best without a toll.
+"""
+
+[[stories.choices]]
+label = "Leave the press free"
+tax_bonus = 0.10
+tax_bonus_seconds = 300.0
+attitude = 5
+outcome = "The press was left free. News sheets travelled to every shore, and trade followed them."
+
+[[stories.choices]]
+label = "License the press"
+gain = { gold = 350 }
+outcome = "Every news sheet was licensed and stamped. The treasury was pleased; the printers less so."
+
+[[stories]]
+id = "a_war_of_pamphlets"
+title = "A War of Pamphlets"
+from = "Josiah Penhallow, Printer"
+trigger = { kind = "random", min_tier = "notables", max_tier = "machinists", requires_building = "printing_house" }
+text = """
+Governor,
+
+Two factions on the council are at war, with ink. One wants a new quay, the other a new road, and both have paid me to print their side. The town reads nothing else.
+"""
+
+[[stories.choices]]
+label = "Print both sides, and a reply to each"
+cost = { paper = 6 }
+tax_bonus = 0.10
+tax_bonus_seconds = 300.0
+outcome = "Both sides were printed in full. The town read them all, and in the end built both."
+
+[[stories.choices]]
+label = "Close the press for a week"
+gain = { gold = 300 }
+outcome = "The press was closed for a week and the pamphlet war died down for lack of paper."
+
+[[stories]]
+id = "philosophers_at_the_coffee_house"
+title = "Philosophers at the Coffee House"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "random", min_tier = "notables", requires_building = "coffeehouse" }
+text = """
+Governor,
+
+The philosophers who sit all day in the Coffee House have a plan: a lending library, open to anyone who can read. They ask the realm for the first shelves of books. They have not paid for their coffee in a month.
+"""
+
+[[stories.choices]]
+label = "Fund the lending library"
+cost = { books = 12 }
+tax_bonus = 0.12
+tax_bonus_seconds = 300.0
+outcome = "The lending library opened above the Coffee House, and was never empty."
+
+[[stories.choices]]
+label = "Ask them to settle their account"
+gain = { gold = 350 }
+outcome = "The philosophers settled their account, with a speech about the price of truth."
+
+[[stories]]
+id = "whose_time_is_it"
+title = "Whose Time Is It?"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", min_tier = "notables", requires_building = "clockmaker" }
+text = """
+Governor,
+
+The harbour keeps sun time, the University keeps its own, and every clockmaker sets his clocks a little fast so they will be thought reliable. Ships miss their tides and the market opens three times each morning.
+"""
+
+[[stories.choices]]
+label = "Set every clock by the University"
+tax_bonus = 0.06
+tax_bonus_seconds = 360.0
+outcome = "Every clock in the realm was set by the University's, and the market opened once."
+
+[[stories.choices]]
+label = "Let each street keep its own time"
+gain = { clocks = 4 }
+outcome = "Each street kept its own time, and the clockmakers sold a great many clocks."

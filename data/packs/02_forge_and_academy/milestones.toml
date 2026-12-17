@@ -1,0 +1,17 @@
+[[milestones]]
+id = "guildfolk"
+title = "The Guild Age"
+hint = "Guildfolk need Steel from the Metal Forge and a Royal Academy in reach. Raise four houses."
+order = 110
+goal = { kind = "houses_at_tier", tier = "merchants", count = 4 }
+reward = { gold = 600, steel = 4 }
+chronicle = "Four households joined the guilds and hung their signs over the street."
+
+[[milestones]]
+id = "first_research"
+title = "Learning"
+hint = "Research a technique at the Royal Academy (Techs in the top bar)."
+order = 120
+goal = { kind = "techs", count = 1 }
+reward = { gold = 300, manuscripts = 6 }
+chronicle = "The scholars of the Academy put their first discovery to use."

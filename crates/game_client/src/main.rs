@@ -1,5 +1,6 @@
 mod autosave;
 mod building_art;
+mod chronicle_ui;
 mod entity_render;
 mod hud;
 mod input;

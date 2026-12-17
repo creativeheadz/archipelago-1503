@@ -319,6 +319,13 @@ pub struct CitizenTierDef {
     pub roof_color: [f32; 3],
     #[serde(default = "default_wall")]
     pub wall_color: [f32; 3],
+    /// The chronicle's calendar year when the realm first reaches this tier. The year never
+    /// runs past the next tier's year until the realm gets there.
+    #[serde(default)]
+    pub era_year: Option<i32>,
+    /// The age this tier opens, as the chronicle names it ("The Age of Steam").
+    #[serde(default)]
+    pub age_name: Option<String>,
 }
 
 fn default_roof() -> [f32; 3] {
@@ -426,6 +433,120 @@ struct TechsFile {
     techs: Vec<TechDef>,
 }
 
+/// One step of the milestone chain shown in the corner panel, with a reward when it is met.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MilestoneDef {
+    pub id: String,
+    pub title: String,
+    /// What to do, in the harbour clerk's words ("Build four Houses round the Marketplace").
+    pub hint: String,
+    /// Position in the chain; lower comes first across all packs.
+    #[serde(default)]
+    pub order: i32,
+    pub goal: MilestoneGoal,
+    /// Goods (and "gold") paid out when the milestone is met.
+    #[serde(default)]
+    pub reward: BTreeMap<String, i32>,
+    /// The line written into the chronicle when it is met.
+    #[serde(default)]
+    pub chronicle: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MilestoneGoal {
+    /// Own at least `count` buildings of this kind.
+    Buildings { building: String, count: u32 },
+    /// Reach this many residents in total.
+    Population { count: i32 },
+    /// Have `count` houses at this tier or above.
+    HousesAtTier { tier: String, count: u32 },
+    /// Hold this much of a good at once.
+    Stock { resource: String, amount: i32 },
+    /// Command this many units of a profession.
+    Units { profession: String, count: u32 },
+    /// Have met this many other cultures.
+    CulturesMet { count: u32 },
+    /// Have researched this many techs.
+    Techs { count: u32 },
+}
+
+/// A letter that arrives during play and asks the player to choose.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoryDef {
+    pub id: String,
+    pub title: String,
+    /// Who wrote it ("Tobias Wren, Harbour Clerk").
+    #[serde(default)]
+    pub from: String,
+    pub text: String,
+    #[serde(default)]
+    pub trigger: StoryTrigger,
+    pub choices: Vec<StoryChoiceDef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StoryTrigger {
+    /// Opens at the very start of a new game.
+    GameStart,
+    /// Opens when the realm's first house reaches this tier.
+    TierReached { tier: String },
+    /// Drawn from the deck now and then while the realm is between these tiers.
+    Random {
+        #[serde(default)]
+        min_tier: Option<String>,
+        #[serde(default)]
+        max_tier: Option<String>,
+        #[serde(default)]
+        requires_building: Option<String>,
+    },
+}
+
+impl Default for StoryTrigger {
+    fn default() -> Self {
+        StoryTrigger::Random {
+            min_tier: None,
+            max_tier: None,
+            requires_building: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoryChoiceDef {
+    pub label: String,
+    /// Paid when chosen (goods and "gold"); the choice is refused if the realm cannot pay.
+    #[serde(default)]
+    pub cost: BTreeMap<String, i32>,
+    /// Received when chosen (goods and "gold").
+    #[serde(default)]
+    pub gain: BTreeMap<String, i32>,
+    /// Added to the attitude of every culture already met.
+    #[serde(default)]
+    pub attitude: i32,
+    /// Extra tax for a while, as a fraction (0.15 is 15% more).
+    #[serde(default)]
+    pub tax_bonus: f32,
+    #[serde(default)]
+    pub tax_bonus_seconds: f32,
+    /// What the chronicle records once this choice is made.
+    #[serde(default)]
+    pub outcome: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct MilestonesFile {
+    #[serde(default)]
+    milestones: Vec<MilestoneDef>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct StoriesFile {
+    #[serde(default)]
+    stories: Vec<StoryDef>,
+}
+
 /// Central plug-and-play registry built by layering enabled TOML packs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContentRegistry {
@@ -446,6 +567,12 @@ pub struct ContentRegistry {
     /// Enabled packs that were left out because a pack they require is not enabled: (pack, missing).
     #[serde(default)]
     pub skipped_packs: Vec<(String, String)>,
+    /// The milestone chain across all loaded packs, in `order`.
+    #[serde(default)]
+    pub milestones: Vec<MilestoneDef>,
+    /// Letters the chronicle can open, from all loaded packs.
+    #[serde(default)]
+    pub stories: Vec<StoryDef>,
 }
 
 /// Pack ids written into saves before v0.2.9, mapped to the ids those packs carry today.
@@ -534,6 +661,8 @@ impl ContentRegistry {
         let mut tiers = BTreeMap::new();
         let mut tier_patches = Vec::new();
         let mut techs = BTreeMap::new();
+        let mut milestones: Vec<MilestoneDef> = Vec::new();
+        let mut stories: Vec<StoryDef> = Vec::new();
         let mut tech_order = Vec::new();
         let mut source_pack_of_building = HashMap::new();
         let mut source_pack_of_profession = HashMap::new();
@@ -605,7 +734,21 @@ impl ContentRegistry {
                     techs.insert(tech.id.clone(), tech);
                 }
             }
+
+            if let Some(mf) = read_optional_toml::<MilestonesFile>(&dir.join("milestones.toml"))? {
+                for m in mf.milestones {
+                    milestones.retain(|x: &MilestoneDef| x.id != m.id);
+                    milestones.push(m);
+                }
+            }
+            if let Some(sf) = read_optional_toml::<StoriesFile>(&dir.join("stories.toml"))? {
+                for st in sf.stories {
+                    stories.retain(|x: &StoryDef| x.id != st.id);
+                    stories.push(st);
+                }
+            }
         }
+        milestones.sort_by_key(|m| m.order);
 
         // The ladder runs in `order`: every tier advances into the next one up, so a pack can
         // slot a new age between two existing tiers just by choosing an order between theirs.
@@ -682,6 +825,8 @@ impl ContentRegistry {
             source_pack_of_profession,
             source_pack_of_resource,
             skipped_packs,
+            milestones,
+            stories,
         };
         reg.validate()?;
         Ok(reg)

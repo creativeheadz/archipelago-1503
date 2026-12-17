@@ -31,6 +31,7 @@ ship as two halves, each still testable on its own.
 | R01 | War Means War, with Paving and Polish (v0.2.11, shipped) | Conflict, feel | L | — | Soldiers destroy enemy buildings; enemies fight back; surrender terms; Cobbled Roads; snapped road drawing; paused badge; double-click select |
 | R20a | Age of Manufactories, first half (v0.2.12, shipped; pulled forward by D8) | Era | L | — | Notables between Guildfolk and Digital Citizens; glass, print, clocks, coffee; University; Musketeers; What's New |
 | R23a | Age of Steam, first half (v0.2.13, shipped; pulled forward by D8) | Era | L | R20a | Machinists; coal, engines, power looms, gas light, tins; Market Hall; Paddle Steamer |
+| R18a | The Chronicle, first half (v0.2.14, shipped; pulled forward) | Goals, story | M | R23a | A calendar that moves with the ages; letters with choices; a 23-step milestone chain with rewards; the Chronicle window |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
 | R04 | Timber and Tile | Look | L | R02 | New surfaces; rebuilt houses for four tiers; yards instead of slabs |
@@ -56,7 +57,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -404,21 +405,43 @@ negative treasury has no consequence and houses never decline.
   techs that unlock buildings and units, a tree view. Today there are seven techs.
 - [ ] **FW-06** Building behaviours by tag; the forge aura hard-codes ids (`plugin.rs:94`).
 
-## R18 — The Charter
+## R18 — The Charter (first half v0.2.14, shipped 2026-12-17)
+
+**Why.** Andrei asked on 2026-12-17 for storylines as well as the missing ages. Once the ages
+were in place, the realm needed a story to carry the player from one to the next, so the
+milestones and the chronicle moved ahead of the title screen and the ways to win.
 
 - [ ] **GOAL-02** Title screen: continue, new game, load.
-- [ ] **GOAL-03** Milestone chain with rewards, replacing the static help text in the corner.
-- [ ] **GOAL-04** Chronicle: a calendar year that advances with the ages, and a log of events.
+- [x] **GOAL-03** Milestone chain with rewards, replacing the static help text in the corner.
+  *Shipped in v0.2.14: 23 steps across the five packs (`milestones.toml`), from "Fish for the
+  Stall" to "Above the Clouds". The corner panel shows the next step, its progress and its
+  reward. Steps already met when a chronicle begins close without a reward.*
+- [x] **GOAL-04** Chronicle: a calendar year that advances with the ages, and a log of events.
+  *Shipped in v0.2.14: one year per 45 seconds of play from 1480. The year waits at the end of
+  an age and jumps to the next age's `era_year` when its first house moves in. The Chronicle
+  window (C) logs milestones, new ages, letters, first contacts, wars and surrenders.*
+- [x] **GOAL-03a** Letters with choices (`stories.toml`): the Charter of the Isles at the start,
+  one letter for each new age, and a deck of everyday dilemmas for each era. Choices cost or
+  bring goods and gold, lift taxes for a while, or change how known cultures see the realm.
+  Every letter keeps a free choice, and the player can set a letter aside.
 - [ ] **GOAL-05** Ways to win: population and tier, monument, wealth, conquest; plus sandbox.
 - [ ] **PERF-03** Compact, compressed saves. A Continental save is 25 MB of JSON, written
   every 90 seconds by autosave (`autosave.rs:11`).
+
+**Test it.** Start a new game. The Charter of the Isles is on the desk: choose "Hire extra
+carpenters" and watch the Wood count rise. The corner panel names the next milestone, "Fish
+for the Stall": build a Fisher's Hut and collect the reward. Press C (or click the date) to
+open the Chronicle, then switch to Milestones. Load a save with Townsfolk or higher: the date
+jumps to that age and letters arrive every few minutes. Set a letter aside and find it under
+Letter in the top bar.
 
 ## R19 — Fire and Fever (v0.5.0)
 
 - [ ] **ECO-16** Fire that spreads between timber houses; fire watch and wells.
 - [ ] **ECO-17** Illness; physician and bathhouse coverage.
 - [ ] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
-  Today all five random events are windfalls (`sim.rs:4881`).
+  Today all five random events are windfalls (`sim.rs:4881`). *v0.2.14 adds the letter deck
+  with choices (GOAL-03a); storms, drought and bad news are still open.*
 
 ## R20 — Age of Manufactories (first half v0.2.12, shipped 2026-12-17)
 

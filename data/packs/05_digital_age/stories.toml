@@ -1,0 +1,24 @@
+[[stories]]
+id = "a_voice_on_the_air"
+title = "A Voice on the Air"
+from = "Mira Okonkwo, Broadcast & Data Tower"
+trigger = { kind = "tier_reached", tier = "innovators" }
+text = """
+Governor,
+
+At eight this evening the tower made its first broadcast. Every house with a receiver heard it, and some of the outer isles too.
+
+We have an hour on the air each evening still unspoken for. The merchants would pay well for it. I would rather read the old charter aloud, so the realm remembers where it began.
+"""
+
+[[stories.choices]]
+label = "Read the charter on the air"
+attitude = 10
+tax_bonus = 0.10
+tax_bonus_seconds = 360.0
+outcome = "The charter of the isles was read aloud on the air, five centuries after it was signed."
+
+[[stories.choices]]
+label = "Sell the evening hour"
+gain = { gold = 800 }
+outcome = "The evening hour was sold to the merchants, who filled it with prices and songs."

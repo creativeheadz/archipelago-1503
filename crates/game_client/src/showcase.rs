@@ -84,6 +84,7 @@ pub fn tick_showcase_screenshots(
         r.initialized = true;
         ui.status_banner = None;
         ui.show_whats_new = false;
+        ui.suppress_letters = true;
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -342,13 +343,19 @@ pub fn tick_showcase_screenshots(
     for b in &mut game.sim.buildings {
         b.connectivity_warning = None;
     }
+    // The chronicle's own notices (letters, milestones, new ages) stay out of the staged shots.
+    if ui.status_banner.as_ref().is_some_and(|(t, _)| {
+        t.starts_with("A letter has arrived") || t.starts_with("Milestone met") || t.contains("have moved in")
+    }) {
+        ui.status_banner = None;
+    }
 
     // In siege-only and era-only mode the staging, capture and exit steps run straight away.
     let step = if r.siege_only {
         match r.frame {
             12 => 160,
             70 => 320,
-            78 => 332,
+            78 => 357,
             _ => 0,
         }
     } else if r.era_only {
@@ -361,7 +368,7 @@ pub fn tick_showcase_screenshots(
             80 => 158,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 0 => 151,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 30 => 152,
-            f if f == checks_end + 8 => 332,
+            f if f == checks_end + 8 => 357,
             _ => 0,
         }
     } else {
@@ -646,7 +653,34 @@ pub fn tick_showcase_screenshots(
             let path = r.out_dir.join("siege_at_war.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        332 if !r.verify_ui => {
+        322 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            // A letter on the desk over the home town, with the milestone tracker in the corner.
+            ui.status_banner = None;
+            ui.selected_building_id = None;
+            ui.selected_unit_ids.clear();
+            ui.selected_actor_id = None;
+            ui.show_chronicle = false;
+            ui.letter_set_aside = None;
+            ui.suppress_letters = false;
+            game.sim.chronicle.letter_queue.clear();
+            let id = ["a_voice_on_the_air", "smoke_over_the_harbour", "charter_of_the_isles"]
+                .into_iter()
+                .find(|id| game.sim.registry.stories.iter().any(|s| s.id == *id));
+            game.sim.chronicle.open_letter = id.map(str::to_string);
+            rig.focus = Vec3::new(r.steam_x, 0.0, r.steam_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 17.0;
+            rig.target_distance = 17.0;
+            rig.yaw = 2.1;
+            rig.target_yaw = 2.1;
+            rig.pitch = 0.60;
+            rig.target_pitch = 0.60;
+        }
+        345 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            let path = r.out_dir.join("chronicle_letter.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        357 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

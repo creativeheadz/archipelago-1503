@@ -1,0 +1,197 @@
+# Letters for the Chronicle. Every letter keeps at least one choice that costs nothing.
+
+[[stories]]
+id = "charter_of_the_isles"
+title = "The Charter of the Isles"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "game_start" }
+text = """
+Governor,
+
+The charter is signed and sealed. These isles are ours to settle, from the strand to the hills.
+
+I have unpacked the ledgers at the Contor and counted the stores: timber, a little fish, and tools enough for a start. Lay out a market square first, then houses round it. People come where there is bread and a roof.
+
+As the charter asks, I will keep a chronicle of the realm and write when there is news.
+"""
+
+[[stories.choices]]
+label = "Begin the work"
+outcome = "The governor took up the charter, and the work began."
+
+[[stories.choices]]
+label = "Hire extra carpenters"
+cost = { gold = 150 }
+gain = { wood = 25 }
+outcome = "Carpenters were hired from the ship's crew, and timber piled up by the Contor."
+
+[[stories]]
+id = "the_chapel_bell"
+title = "The Chapel Bell"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "tier_reached", tier = "settlers" }
+text = """
+Governor,
+
+The first families have glass in their windows and call themselves Homesteaders. They are proud of it, and they want a bell. A chapel without one, they say, is a barn with a cross on it.
+
+A founder on the mainland would cast one for us, at a price.
+"""
+
+[[stories.choices]]
+label = "Cast a bell"
+cost = { gold = 120 }
+tax_bonus = 0.10
+tax_bonus_seconds = 180.0
+outcome = "A bronze bell came over on the supply ship. The town paid its dues gladly that season."
+
+[[stories.choices]]
+label = "Not this year"
+outcome = "The bell was put off for another year. The Homesteaders grumbled, but not for long."
+
+[[stories]]
+id = "a_market_town"
+title = "Market Day"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "tier_reached", tier = "citizens" }
+text = """
+Governor,
+
+We have Townsfolk now, and a market worth the name. Farmers row over from the near islets on market days, and pedlars ask when the fair will be.
+
+A summer fair would bring buyers from every shore. It would cost the realm to set up, but the stalls would pay it back in dues.
+"""
+
+[[stories.choices]]
+label = "Hold a summer fair"
+cost = { gold = 200 }
+tax_bonus = 0.15
+tax_bonus_seconds = 240.0
+outcome = "The first summer fair filled the square for a week. The stall dues came in heavy."
+
+[[stories.choices]]
+label = "Keep the coin"
+outcome = "There was no fair that year. Market days went on as before."
+
+[[stories]]
+id = "the_shipwrights_widow"
+title = "The Shipwright's Widow"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", max_tier = "citizens" }
+text = """
+Governor,
+
+Mistress Alder's husband drowned bringing timber round the point. She has his tools, a good set, and no way to use them. She asks whether the realm will buy them, or help her another way.
+"""
+
+[[stories.choices]]
+label = "Buy the tools at a fair price"
+cost = { gold = 80 }
+gain = { tools = 10 }
+outcome = "The realm bought the shipwright's tools, and his widow kept her house."
+
+[[stories.choices]]
+label = "Grant her a small pension"
+cost = { gold = 60 }
+tax_bonus = 0.08
+tax_bonus_seconds = 180.0
+outcome = "The widow was granted a pension. The town noticed, and thought well of it."
+
+[[stories.choices]]
+label = "Send her to the Contor's clerk"
+outcome = "The widow sold the tools to a passing trader for less than they were worth."
+
+[[stories]]
+id = "a_hard_winter"
+title = "A Hard Winter"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", max_tier = "merchants" }
+text = """
+Governor,
+
+Ice in the harbour mouth and snow on the hills. The woodpiles in the lanes are low, and the old ones feel it first.
+
+The Contor holds timber. We could open it to the town, or sell it at winter prices to those who can pay.
+"""
+
+[[stories.choices]]
+label = "Open the Contor's timber to the town"
+cost = { wood = 20 }
+tax_bonus = 0.10
+tax_bonus_seconds = 240.0
+outcome = "The Contor's timber warmed the town through a hard winter. No one forgot it."
+
+[[stories.choices]]
+label = "Sell timber at winter prices"
+gain = { gold = 250 }
+outcome = "Timber was sold dear that winter. The treasury did well; the lanes did less well."
+
+[[stories]]
+id = "lights_on_the_reef"
+title = "Lights on the Reef"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", requires_building = "harbor" }
+text = """
+Governor,
+
+A foreign merchantman went onto the reef in the night. Her crew are clinging to the rigging, and her cargo is spilling into the surf.
+
+Our boats can reach the crew, or the cargo. Not both before the tide turns.
+"""
+
+[[stories.choices]]
+label = "Send the boats to the crew"
+cost = { wood = 6 }
+attitude = 8
+outcome = "Every sailor was brought ashore alive. Word of it travelled to every people we know."
+
+[[stories.choices]]
+label = "Salvage the cargo"
+gain = { gold = 220, cloth = 8 }
+attitude = -6
+outcome = "The cargo was salvaged and sold. The crew were found later, further down the coast."
+
+[[stories]]
+id = "friars_at_the_gate"
+title = "Friars at the Gate"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "random", min_tier = "settlers", max_tier = "merchants", requires_building = "chapel" }
+text = """
+Governor,
+
+Two grey friars have walked up from the harbour. They preach in the square, mend what is broken and ask only for bread. Some of the stallholders say they keep people from buying.
+"""
+
+[[stories.choices]]
+label = "Give them bread and a bed"
+cost = { fish = 10 }
+tax_bonus = 0.06
+tax_bonus_seconds = 240.0
+outcome = "The friars stayed a month, mended the chapel roof and left the town in good heart."
+
+[[stories.choices]]
+label = "Ask them to move on"
+outcome = "The friars took the next boat, without complaint."
+
+[[stories]]
+id = "an_envoys_gift"
+title = "An Envoy's Gift"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", min_tier = "citizens" }
+text = """
+Governor,
+
+An envoy came in on the morning tide with a chest of carved wood and silver thread, a gift from a people across the water. He waits at the Contor for an answer. Custom says a gift is returned in kind.
+"""
+
+[[stories.choices]]
+label = "Return the gift in kind"
+cost = { gold = 150 }
+attitude = 10
+outcome = "A gift went back across the water, and the realm's name stood high with its neighbours."
+
+[[stories.choices]]
+label = "Accept it with thanks"
+gain = { gold = 100 }
+attitude = -4
+outcome = "The gift was kept and thanks were sent. Some thought the thanks a little thin."

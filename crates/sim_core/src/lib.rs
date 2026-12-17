@@ -1,3 +1,4 @@
+pub mod chronicle;
 pub mod diplomacy;
 pub mod economy;
 pub mod logistics;
@@ -19,8 +20,10 @@ pub use plugin::{BehaviorRegistry, BuildingBehavior, SimEvent};
 pub use registry::{
     BuildingCategory, BuildingDef, CitizenTierDef, ContentRegistry, PackManifest, PlacementRule,
     ProductionChainStep, ProfessionDef, ProfessionRole, RegistryError, ResourceCategory,
-    ResourceDef, TechDef, TechEffect,
+    MilestoneDef, MilestoneGoal, ResourceDef, StoryChoiceDef, StoryDef, StoryTrigger, TechDef,
+    TechEffect,
 };
+pub use chronicle::{Chronicle, ChronicleEntry, ChronicleKind};
 pub use sim::{MAX_TRAIN_QUEUE, PlacementResult, SimCommand, Simulation};
 pub use units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
 pub use world::{MapSecret, MapSizePreset, SecretKind, TerrainKind, Tile, WorldMap};

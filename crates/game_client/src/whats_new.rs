@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.14",
+        title: "The Chronicle",
+        highlights: &[
+            "The realm keeps a calendar. It starts in the spring of 1480 and moves with the ages: it waits at the end of an age, then jumps ahead when your first houses reach the next one.",
+            "Letters arrive with choices: the harbour clerk, the market mistress, the guilds, a printer, the mill hands. Hold a fair or keep the coin, save the crew or the cargo. Every letter has a choice that costs nothing.",
+            "A milestone chain from the first Fisher's Hut to the first airship, with a reward for each step. The next one sits in the corner panel with its progress.",
+            "The Chronicle (C, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.",
+            "Older saves start their chronicle in their current age, without the opening letter and without paying for milestones already met.",
+        ],
+        test_it: &[
+            "Start a new game. The Charter of the Isles is on the desk: choose 'Hire extra carpenters' and watch the Wood count rise.",
+            "Look at the corner panel: the next milestone is 'Fish for the Stall'. Build a Fisher's Hut on the shore and collect the reward.",
+            "Press C (or click the date in the top bar) to open the Chronicle. Switch to Milestones to see the whole chain.",
+            "Load a save with Townsfolk or higher: the date jumps to that age, and new letters arrive every few minutes.",
+            "On a letter, click 'Set it aside for now'. It waits under Letter in the top bar.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.13",
         title: "The Age of Steam",
         highlights: &[

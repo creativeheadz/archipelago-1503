@@ -1,3 +1,4 @@
+use crate::chronicle::{Chronicle, ChronicleKind};
 use crate::diplomacy::{AiCulture, CULTURE_TEMPLATES, DiplomaticRelation};
 use crate::economy::{
     ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState,
@@ -100,6 +101,11 @@ pub enum SimCommand {
         culture_id: u32,
         relation: DiplomaticRelation,
     },
+    /// Answer the letter on the desk with one of its choices.
+    ChooseStoryOption {
+        story_id: String,
+        choice: usize,
+    },
     DiplomacyTrade {
         culture_id: u32,
         buy_export: bool,
@@ -182,6 +188,9 @@ pub struct Simulation {
     pub raider_wave_timer: f32,
     #[serde(default = "default_random_event_timer")]
     pub random_event_timer: f32,
+    /// Calendar, milestones and letters (older saves begin a chronicle on load).
+    #[serde(default)]
+    pub chronicle: Chronicle,
     #[serde(default)]
     pub cultures: Vec<AiCulture>,
     #[serde(default)]
@@ -257,6 +266,7 @@ impl Simulation {
             next_entity_id: 1,
             raider_wave_timer: 140.0,
             random_event_timer: 110.0,
+            chronicle: Chronicle::default(),
             cultures: Vec::new(),
             unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
@@ -1386,6 +1396,9 @@ impl Simulation {
                 });
                 Ok(())
             }
+            SimCommand::ChooseStoryOption { story_id, choice } => {
+                self.choose_story_option(&story_id, choice)
+            }
             SimCommand::DiplomacySetRelation {
                 culture_id,
                 relation,
@@ -1453,6 +1466,11 @@ impl Simulation {
                                 cname
                             ),
                         });
+                        self.chronicle_note(
+                            ChronicleKind::War,
+                            format!("War with {}", cname),
+                            format!("The realm declared war on {}.", cname),
+                        );
                         return Ok(());
                     }
                     DiplomaticRelation::Neutral => {
@@ -1764,6 +1782,9 @@ impl Simulation {
 
         // 5d. Step autonomous AI island cultures & diplomatic trade dividends
         self.step_ai_cultures(dt);
+
+        // 5e. The chronicle: calendar, milestones and letters
+        self.step_chronicle(dt);
 
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
@@ -2730,7 +2751,7 @@ impl Simulation {
     }
 
     fn step_houses_and_economy(&mut self, dt: f32) {
-        let mut tax_bonus = 1.0_f32;
+        let mut tax_bonus = 1.0_f32 + self.chronicle.active_tax_bonus();
         for tech_id in &self.economy.researched_techs {
             if let Some(TechEffect::TaxBonus { multiplier }) =
                 self.registry.techs.get(tech_id).map(|t| &t.effect)
@@ -4096,6 +4117,11 @@ impl Simulation {
                         cname
                     ),
                 });
+                self.chronicle_note(
+                    ChronicleKind::War,
+                    format!("{} Surrenders", cname),
+                    format!("Our soldiers took the Contor of {}, and its people asked for terms.", cname),
+                );
                 self.pending_events.push(SimEvent::WarOutcome {
                     culture_id: cid,
                     victory: true,
@@ -6029,6 +6055,11 @@ impl Simulation {
         }
 
         for label in newly_discovered {
+            self.chronicle_note(
+                ChronicleKind::Discovery,
+                "A New People",
+                format!("Our sailors met {} across the water.", label),
+            );
             self.pending_events.push(SimEvent::BannerNotice {
                 text: format!(
                     "New Culture Encountered: {}! Open Diplomacy in the top bar.",

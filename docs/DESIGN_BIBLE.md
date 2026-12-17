@@ -288,6 +288,10 @@ What changes with each age:
 | Steam | Cast iron, soot-dark brick | Gas lamps | Tram or rail, steamship, airship | Tall brick chimneys, sheds with roof lights |
 | Electric and digital | Steel, big glass, solar slate | Warm electric light | Quiet vehicles, drones | Glasshouses, cable masts, roof gardens |
 
+The chronicle's calendar marks each age with a year (`era_year` in the pack's tiers):
+Founding 1480, Homesteads 1494, Market Town 1512, Guilds 1545, Manufactories 1688, Steam 1834,
+Digital 1996. The year never runs past the next age until the realm reaches it.
+
 The existing Digital Age is restyled as the same half-timbered town with solar slates on the
 same steep roofs, not white panel boxes with cyan glow.
 
@@ -354,6 +358,11 @@ same steep roofs, not white panel boxes with cyan glow.
 - Panels dock to screen edges and never cover the centre; one inspector, not many windows.
 - **Voice**: a calm harbour clerk. Short sentences, period flavour, at most one exclamation mark
   per screen, no references to other games.
+- **Letters** are the one thing drawn on paper rather than oak: a parchment sheet, dark ink, a
+  wax seal in the corner. A letter is signed by someone in the realm (the harbour clerk, the
+  market mistress, a guild, a printer), sets out one choice in plain words, shows what each
+  answer costs or brings, and always keeps an answer that costs nothing. Outcomes are written
+  as the chronicle would record them, in the past tense.
 
 ## 16. Sound
 

@@ -1,0 +1,74 @@
+[[stories]]
+id = "smoke_over_the_harbour"
+title = "Smoke over the Harbour"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "tier_reached", tier = "machinists" }
+text = """
+Governor,
+
+The new terraces are full. From my window at the Contor I count eleven chimneys where there were two, and the harbour smells of coal.
+
+The mill hands have sent a deputation. They ask for a half-day on Saturdays, to see daylight once a week.
+"""
+
+[[stories.choices]]
+label = "Grant the half-day"
+cost = { gold = 400 }
+tax_bonus = 0.15
+tax_bonus_seconds = 360.0
+outcome = "The mills closed at noon on Saturdays. The harbour was full of families in the afternoon sun."
+
+[[stories.choices]]
+label = "Hold the hours"
+gain = { cloth = 12 }
+outcome = "The hours were held. The looms ran on, and the deputation went home."
+
+[[stories]]
+id = "a_boiler_bursts"
+title = "A Boiler Bursts"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", min_tier = "machinists", requires_building = "engine_works" }
+text = """
+Governor,
+
+A boiler burst at the Engine Works this morning. Three men are hurt; no one was killed. The fitters say every boiler on the isle should have a safety valve. The owners say valves cost money.
+"""
+
+[[stories.choices]]
+label = "Fit safety valves to every boiler"
+cost = { steel = 6 }
+tax_bonus = 0.08
+tax_bonus_seconds = 300.0
+outcome = "Safety valves were fitted to every boiler in the realm. No boiler burst again."
+
+[[stories.choices]]
+label = "Pay the injured, and carry on"
+cost = { gold = 150 }
+outcome = "The injured were paid. The works carried on as before."
+
+[[stories.choices]]
+label = "Leave it to the owners"
+outcome = "The matter was left to the owners. The fitters muttered, and kept a closer eye on the gauges."
+
+[[stories]]
+id = "the_lamps_are_lit"
+title = "The Lamps Are Lit"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "random", min_tier = "machinists", requires_building = "gasworks" }
+text = """
+Governor,
+
+Tonight the gas lamps were lit along the harbour street for the first time. People came out in their nightclothes to stand under them. The stallholders ask if they may keep the market open after dark.
+"""
+
+[[stories.choices]]
+label = "Hold a lamp-lighting festival"
+cost = { gold = 250 }
+tax_bonus = 0.15
+tax_bonus_seconds = 300.0
+outcome = "A lamp-lighting festival ran until midnight, and the night market became a habit."
+
+[[stories.choices]]
+label = "Charge the stalls for the light"
+gain = { gold = 400 }
+outcome = "The night stalls paid for their light. The gasworks paid for itself that year."

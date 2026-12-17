@@ -132,6 +132,13 @@ pub struct UiState {
     pub show_audio_panel: bool,
     pub show_diplomacy_panel: bool,
     pub show_whats_new: bool,
+    /// The Chronicle window and its tab (0 entries, 1 milestones)
+    pub show_chronicle: bool,
+    pub chronicle_tab: u8,
+    /// The letter the player set aside; it waits under "Letter" in the top bar.
+    pub letter_set_aside: Option<String>,
+    /// Keeps letters off screen (the screenshot showcase stages its own).
+    pub suppress_letters: bool,
     pub resource_guide_id: Option<String>,
     pub space_pan_active: bool,
     pub new_map_size: MapSizePreset,
@@ -185,6 +192,10 @@ impl Default for UiState {
             show_audio_panel: false,
             show_diplomacy_panel: false,
             show_whats_new,
+            show_chronicle: false,
+            chronicle_tab: 0,
+            letter_set_aside: None,
+            suppress_letters: false,
             resource_guide_id: None,
             space_pan_active: false,
             new_map_size: MapSizePreset::Large,

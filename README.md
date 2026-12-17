@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.13`)
+# Archipelago (`v0.2.14`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.13)
+## Screenshots (In-Game v0.2.14)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -25,6 +25,9 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ### War: A Rival Town Under Siege, with Health Bars, Smoke and Rubble
 ![Siege at War](assets/screenshots/siege_at_war.png)
+
+### The Chronicle: a Letter on the Desk, the Calendar and the Next Milestone
+![Chronicle Letter](assets/screenshots/chronicle_letter.png)
 
 ---
 
@@ -59,6 +62,11 @@ You can also build the AppImage locally from source anytime:
   - **Authentic Multi-Variant Housing:** Houses across all 7 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—slate-roofed brick, bay-windowed and shop-front **Notables' town houses**, soot-brick terraces, balconied tenements and conservatory villas for the **Machinists**, and solar-roofed **Digital Citizen** eco-homes).
   - **Moving Parts:** The Paper Mill's water wheel, the Coffee Roastery's drum, the Coal Mine's winding wheel, the Engine Works' flywheel and the Paddle Steamer's wheels turn, and clock faces on the Clockmaker, the University and the Notables' shop-front houses keep moving hands.
   - **256×256 Procedural PBR Surfaces:** Tileable normal-mapped *Fachwerk*, timber planks, clay/slate shingles, kiln brick, straw thatch, ashlar stone, photovoltaic solar cells, cleanroom panels, and cobblestone roads (all user-overridable via `assets/templates/`).
+- **The Chronicle (story, calendar & milestones):**
+  - The realm keeps a **calendar** from the spring of 1480. It waits at the end of an age and jumps ahead when your first houses reach the next: 1494 Homesteaders, 1512 Townsfolk, 1545 Guildfolk, 1688 Notables, 1834 Machinists, 1996 Digital Citizens.
+  - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a bursting boiler, the first broadcast. Choices trade goods and gold, lift taxes for a while or sway your neighbours; each letter has a choice that costs nothing.
+  - A **milestone chain** of 23 steps, from the first Fisher's Hut to the first airship, pays a reward at each step; the next one sits in the corner panel with its progress.
+  - The **Chronicle** window (`C`, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.
 - **Island Economy & Naval Shipyard:**
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
@@ -176,9 +184,12 @@ cargo test --workspace
 | Right-Click (Training Building Selected) | Set the **Meeting Point (Rally Point)** flag where newly trained units march & form up (`Shift+Click` train buttons to queue 5) |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | Adjust **UI Scale** (100%–200% / Auto for 1440p & 4K displays; persisted) |
 | `X` | Toggle Demolish mode (50% Gold & goods refund) |
+| `C` | Open the **Chronicle**: the realm's story, season by season, and every milestone |
 | `Esc` | Open Game Menu (Named Saves, UI Scale, New Archipelago Size, Peaceful/Skirmish) |
 
 ### Suggested Progression Path
+The corner panel always shows the next milestone, and each one pays a reward; the steps below follow the same road.
+
 1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
 2. **Homesteaders & Townsfolk:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
 3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
@@ -209,7 +220,7 @@ All content is loaded from `data/packs/` in ascending `load_order`:
    load_order = 40
    enabled_by_default = true
    ```
-2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, and `techs.toml`. Buildings accept `max_hp` (default 500) and units `building_damage_mult` (default 1.0; how much of their attack reaches a building).
+2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, `techs.toml`, `milestones.toml` (milestone steps with a `goal` and `reward`) and `stories.toml` (letters with `choices`, opened at the start, when a tier is reached, or drawn at random). A tier's `era_year` and `age_name` set the chronicle's calendar. Buildings accept `max_hp` (default 500) and units `building_damage_mult` (default 1.0; how much of their attack reaches a building).
 3. **Automatic 3D Rendering & Custom `.glb` Drop-Ins:** Any building defining an `archetype` renders immediately with cohesive procedural PBR materials, or place a custom `.glb` under `assets/models/` and set `model`, `model_scale`, `model_yaw_deg`, and `model_offset` in `buildings.toml` or `professions.toml` (see [assets/models/README.md](assets/models/README.md)).
 4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers (`target_tier_id`, or `target_tier_before = "..."` for whichever tier sits directly below another). `[[building_patches]]` in `buildings.toml` add trainable units or stall goods to buildings from other packs, a profession's `unlock_tier` gates training, and `requires = ["pack_id"]` in `pack.toml` skips a pack whose foundation is switched off.
 5. **Custom Rust Logic:** Implement `sim_core::BuildingBehavior` in `crates/sim_core/src/plugin.rs`, register it in `BehaviorRegistry`, and reference its ID via `behavior_id = "..."` in `buildings.toml`.
@@ -247,6 +258,7 @@ archipelago-1503/
     ├── sim_core/                      # Headless deterministic simulation & pack registry
     │   └── src/
     │       ├── registry.rs            # TOML PackLoader, ContentRegistry & tier patches
+    │       ├── chronicle.rs           # Calendar, milestone chain & letters with choices
     │       ├── diplomacy.rs           # Autonomous AI island cultures & diplomacy
     │       ├── plugin.rs              # Trait-based BuildingBehavior plugin registry
     │       ├── world.rs               # Standard..Continental archipelago & secret generator
@@ -265,6 +277,7 @@ archipelago-1503/
             ├── entity_render.rs       # Ships, aircraft, articulated NPCs & smoke FX
             ├── input.rs               # Camera, placement, box-select & contextual orders
             ├── hud.rs                 # Resource bar, minimap, inspector, diplomacy & menus
+            ├── chronicle_ui.rs        # The letter on the desk, Chronicle window & milestone tracker
             ├── showcase.rs            # Optional env-triggered showcase screenshot capture
             ├── whats_new.rs           # What's New panel & per-release "Test it" notes
             ├── sound.rs               # Soundscape & Old Forge Radio mixer

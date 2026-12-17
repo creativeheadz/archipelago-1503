@@ -1,0 +1,49 @@
+[[stories]]
+id = "the_guilds_petition"
+title = "The Guilds Petition"
+from = "The Worshipful Guild of Smiths and Masons"
+trigger = { kind = "tier_reached", tier = "merchants" }
+text = """
+To the Governor of the Isles,
+
+The guilds of this town have grown. Our masters train apprentices, keep their own weights and measures, and answer for each other's work.
+
+We ask for a charter of our own, to set our own fees and keep our own hall. In return we will pay our dues to the realm in full and on time.
+"""
+
+[[stories.choices]]
+label = "Grant the guilds their charter"
+tax_bonus = 0.12
+tax_bonus_seconds = 360.0
+outcome = "The guilds were granted their charter and hung their banners in the new hall."
+
+[[stories.choices]]
+label = "Refuse, and keep the fees"
+gain = { gold = 300 }
+outcome = "The petition was refused and the realm kept the guild fees for itself."
+
+[[stories]]
+id = "sparks_at_the_forge"
+title = "Sparks at the Forge"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "random", min_tier = "merchants", max_tier = "notables", requires_building = "metal_forge" }
+text = """
+Governor,
+
+The smiths and the brickmakers have come to blows over charcoal. There is not enough for both, and each says their trade matters more. The town would like you to settle it.
+"""
+
+[[stories.choices]]
+label = "Side with the smiths"
+gain = { steel = 4 }
+cost = { bricks = 6 }
+outcome = "The smiths got the charcoal and the forge rang day and night."
+
+[[stories.choices]]
+label = "Side with the brickmakers"
+gain = { bricks = 10 }
+outcome = "The brickmakers got the charcoal, and new walls went up all summer."
+
+[[stories.choices]]
+label = "Let them settle it themselves"
+outcome = "The two guilds settled it themselves, after a fashion."

@@ -1,0 +1,35 @@
+[[milestones]]
+id = "coal_from_the_hills"
+title = "Coal from the Hills"
+hint = "Sink a Coal Mine at the foot of a mountain."
+order = 170
+goal = { kind = "buildings", building = "coal_mine", count = 1 }
+reward = { gold = 400, coal = 10 }
+chronicle = "The winding wheel turned for the first time over the new shaft."
+
+[[milestones]]
+id = "engines_of_change"
+title = "Engines of Change"
+hint = "Build an Engine Works and hold two Steam Engines."
+order = 180
+goal = { kind = "stock", resource = "steam_engines", amount = 2 }
+reward = { gold = 600 }
+chronicle = "The Engine Works sent out its first engines on a horse-drawn dray."
+
+[[milestones]]
+id = "machinists"
+title = "Machinists"
+hint = "Notables with gas light, Tinned Food and Coal become Machinists. Raise three houses."
+order = 190
+goal = { kind = "houses_at_tier", tier = "machinists", count = 3 }
+reward = { gold = 1200, steam_engines = 1 }
+chronicle = "New terraces went up in soot-dark brick, and the Machinists moved in."
+
+[[milestones]]
+id = "steam_on_the_water"
+title = "Steam on the Water"
+hint = "Build a Paddle Steamer at the Harbor Shipyard."
+order = 200
+goal = { kind = "units", profession = "steamship", count = 1 }
+reward = { gold = 800, coal = 20 }
+chronicle = "The first paddle steamer left the harbour against the wind."
