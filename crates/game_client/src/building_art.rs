@@ -467,6 +467,7 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "data_tower" => 4.20,
         "glassworks" => 2.75,
         "university" => 3.40,
+        "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
         "engine_works" => 2.70,
         "textile_mill" => 3.05,
@@ -624,6 +625,7 @@ pub fn spawn_building_visual(
                 "coffeehouse" => spawn_coffeehouse(p, bank, &pal, w, d),
                 "emporium" => spawn_emporium(p, bank, &pal, w, d),
                 "university" => spawn_university(p, bank, &pal, w, d),
+                "great_lighthouse" => spawn_great_lighthouse(p, bank, &pal, w, d),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
                 "engine_works" => spawn_engine_works(p, bank, &pal, w, d),
@@ -3185,4 +3187,79 @@ fn spawn_generic_archetype(
     };
     box_part(p, &bank.cube, wall, [0.0, 0.46, 0.0], [w * 0.78, 0.68, d * 0.74]);
     gable_part(p, bank, &pal.roof, [0.0, 0.80, 0.0], [w * 0.84, 0.48, d * 0.80], 0.0);
+}
+
+fn spawn_great_lighthouse(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    // A rock plinth on the shore with a stone apron
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [0.0, 0.10, 0.0], [w * 0.86, 0.20, d * 0.86]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [w * 0.08, 0.25, -d * 0.06], [w * 0.52, 0.10, d * 0.52]);
+    // The keeper's cottage at the tower's foot, with its own chimney
+    let (kx, kz) = (-w * 0.25, d * 0.25);
+    box_part(p, &bank.cube, &pal.plaster, [kx, 0.48, kz], [0.58, 0.36, 0.42]);
+    gable_part(p, bank, &pal.tile_red, [kx, 0.66, kz], [0.48, 0.28, 0.64], FRAC_PI_2);
+    box_part(p, &bank.cube, &pal.dark_oak, [kx + 0.12, 0.42, kz + 0.215], [0.12, 0.22, 0.02]);
+    box_part(p, &bank.cube, &pal.window, [kx - 0.14, 0.50, kz + 0.215], [0.11, 0.10, 0.02]);
+    spawn_chimney(p, bank, &pal.brick, &pal.dark_stone, kx - 0.20, 0.70, kz - 0.06, 0.30, 0.08);
+    // The tower: banded white and red, narrowing as it climbs
+    let (tx, tz) = (w * 0.08, -d * 0.06);
+    let bands = 7;
+    let base_y = 0.30;
+    let band_h = 0.44;
+    for i in 0..bands {
+        let t = i as f32 / (bands - 1) as f32;
+        let r = 0.50 - 0.15 * t;
+        let mat = if i % 2 == 0 { &pal.plaster } else { &pal.tile_red };
+        cyl_part(p, &bank.cylinder, mat, [tx, base_y + band_h * (i as f32 + 0.5), tz], [r * 2.0, band_h + 0.005, r * 2.0]);
+    }
+    let top = base_y + band_h * bands as f32;
+    // A door and small windows climbing the seaward side
+    box_part(p, &bank.cube, &pal.dark_oak, [tx, 0.48, tz + 0.49], [0.18, 0.30, 0.03]);
+    for (k, a) in [0.25_f32, -0.35, 0.45, -0.20].iter().enumerate() {
+        let y = 0.98 + k as f32 * 0.66;
+        let r = 0.50 - 0.15 * ((y - base_y) / (band_h * bands as f32)) + 0.005;
+        box_part(p, &bank.cube, &pal.window, [tx + a.sin() * r, y, tz + a.cos() * r], [0.09, 0.14, 0.04]);
+    }
+    // Gallery with an iron railing
+    cyl_part(p, &bank.cylinder, &pal.cast_iron, [tx, top + 0.03, tz], [0.86, 0.06, 0.86]);
+    for k in 0..12 {
+        let a = k as f32 * TAU / 12.0;
+        box_part(p, &bank.cube, &pal.cast_iron, [tx + a.cos() * 0.40, top + 0.14, tz + a.sin() * 0.40], [0.025, 0.18, 0.025]);
+    }
+    // Glass lantern room with the lamp inside, and a lens that turns
+    let ly = top + 0.30;
+    // The lit lamp fills the lantern room; iron glazing bars stand round it
+    cyl_part(p, &bank.cylinder, &pal.bulb_glow, [tx, ly, tz], [0.44, 0.40, 0.44]);
+    cyl_part(p, &bank.cylinder, &pal.cast_iron, [tx, ly + 0.205, tz], [0.52, 0.02, 0.52]);
+    for k in 0..8 {
+        let a = k as f32 * TAU / 8.0;
+        box_part(p, &bank.cube, &pal.cast_iron, [tx + a.cos() * 0.235, ly, tz + a.sin() * 0.235], [0.022, 0.40, 0.022]);
+    }
+    // Two brass lens panels sweep round the lamp
+    p.spawn((Transform::from_xyz(tx, ly, tz), Visibility::default(), RotorSpin { speed: 0.8 }))
+        .with_children(|lens| {
+            for side in [-1.0_f32, 1.0] {
+                lens.spawn((
+                    Mesh3d(bank.cube.clone()),
+                    MeshMaterial3d(pal.gold_brass.clone()),
+                    Transform::from_xyz(side * 0.255, 0.0, 0.0).with_scale(Vec3::new(0.03, 0.30, 0.17)),
+                ));
+            }
+        });
+    // Copper-green cap with a ventilator ball and a weathervane
+    p.spawn((
+        Mesh3d(bank.dome.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(tx, ly + 0.20, tz).with_scale(Vec3::new(0.60, 0.36, 0.60)),
+    ));
+    p.spawn((
+        Mesh3d(bank.sphere.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(tx, ly + 0.42, tz).with_scale(Vec3::splat(0.10)),
+    ));
+    box_part(p, &bank.cube, &pal.cast_iron, [tx, ly + 0.55, tz], [0.02, 0.20, 0.02]);
+    box_part(p, &bank.cube, &pal.gold_brass, [tx + 0.05, ly + 0.60, tz], [0.12, 0.04, 0.01]);
+    // Oil store and a coil of rope on the apron
+    box_part(p, &bank.cube, &pal.stone, [w * 0.34, 0.38, d * 0.26], [0.26, 0.26, 0.22]);
+    cyl_part(p, &bank.cylinder, &pal.burlap, [w * 0.36, 0.32, -d * 0.36], [0.16, 0.06, 0.16]);
 }

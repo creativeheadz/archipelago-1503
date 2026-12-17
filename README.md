@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.15`)
+# Archipelago (`v0.2.16`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,10 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.15)
+## Screenshots (In-Game v0.2.16)
+
+### The Title Screen: Found a New Realm under the Crown's Charter
+![Title Screen](assets/screenshots/title_screen.png)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -17,7 +20,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 ### Guildfolk Townhouses, Royal Academy & Digital Age Epoch with Flying Craft
 ![Guildfolk and Digital Age](assets/screenshots/guildfolk_and_digital_age.png)
 
-### The Age of Manufactories: Notables' Town Houses, a University, Clock Tower and Glass Cone
+### The Age of Manufactories: Notables' Town Houses, a University, a Glass Cone and the Great Lighthouse
 ![Age of Manufactories](assets/screenshots/age_of_manufactories.png)
 
 ### The Age of Steam: Machinists' Terraces, an Iron-and-Glass Market Hall and the Gasworks
@@ -70,6 +73,8 @@ You can also build the AppImage locally from source anytime:
   - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a bursting boiler, the first broadcast, a tram strike, the first picture show, the network. Choices trade goods and gold, lift taxes for a while or sway your neighbours; each letter has a choice that costs nothing.
   - A **milestone chain** of 27 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
   - The **Chronicle** window (`C`, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.
+  - **A title screen** over the slowly turning isles: **Continue** the latest realm, **Found a New Realm** (map size, mode, seed and charter), **Load a Saved Realm**, or leave. The Game Menu's **Title Screen** button brings it back while your realm waits.
+  - **Charters, the ways to win:** *The Long Road* (house 10 families of the last age), *A Merchant Realm* (100,000 Gold in the treasury), *The Great Lighthouse* (raise the wonder on the shore), *Lord of the Isles* (every rival yields), or *A Free Charter* with no terms. Progress sits in the corner panel; when the terms are met the **Crown's Verdict** arrives with a ledger of the realm, and you can build on. Older saves can take up a charter from the Chronicle's Milestones tab.
 - **Island Economy & Naval Shipyard:**
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
@@ -81,6 +86,7 @@ You can also build the AppImage locally from source anytime:
   - **War That Matters:** Declare war and your soldiers can besiege a rival's buildings: health bars, smoke, flames and finally rubble. The rival's Watchtowers fire back and its Contor musters defenders while its treasury lasts. Take the Contor to force a **surrender**, then **demand tribute** (the culture becomes your vassal) or **annex the island** with its buildings and treasury. In Skirmish mode Corsair Raiders now damage your buildings too; undisturbed buildings are repaired over time. Battle, victory and defeat music accompany the fighting.
 - **The Age of Manufactories (`03_manufactories`):**
   - A new age between Guildfolk and Digital Citizens: the **Notables**, who read printed **Books**, drink **Coffee**, keep time by **Clocks**, glaze their windows and study at the **University**.
+  - The **Great Lighthouse**, a wonder on the shore once the realm has Notables: a banded white-and-red tower with a keeper's cottage, a gallery and a glass lantern room whose lens turns.
   - New chains: **Quartz Sand Pit** → **Glassworks** (a tall brick glass cone); **Paper Mill** (water wheel) → **Printing House**; Steel + Glass → **Clockmaker**; **Coffee Plantation** → **Coffee Roastery** → **Coffee House**; and the **Emporium** stall for books, glass and clocks.
   - **Musketeers** drill at the Town Barracks once the realm has Notables; techs *Movable Type*, *Double-Entry Bookkeeping* and *Pendulum Regulators* speed the new trades.
   - The house inspector says what a home still needs in plain words ("To become Notables: Coffee House in reach, Books").
@@ -192,10 +198,10 @@ cargo test --workspace
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | Adjust **UI Scale** (100%–200% / Auto for 1440p & 4K displays; persisted) |
 | `X` | Toggle Demolish mode (50% Gold & goods refund) |
 | `C` | Open the **Chronicle**: the realm's story, season by season, and every milestone |
-| `Esc` | Open Game Menu (Named Saves, UI Scale, New Archipelago Size, Peaceful/Skirmish) |
+| `Esc` | Open Game Menu (Title Screen, Named Saves, UI Scale, New Archipelago Size, Peaceful/Skirmish) |
 
 ### Suggested Progression Path
-The corner panel always shows the next milestone, and each one pays a reward; the steps below follow the same road.
+Choose a charter when you found the realm: it says how this game is won. The corner panel always shows the next milestone, and each one pays a reward; the steps below follow the same road.
 
 1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
 2. **Homesteaders & Townsfolk:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
@@ -213,7 +219,7 @@ All content is loaded from `data/packs/` in ascending `load_order`:
 
 - `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
 - `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
-- `data/packs/03_manufactories/` — *The Age of Manufactories*: `quartz_sand`, `glass`, `paper`, `books`, `clocks`, `coffee_beans`, `coffee`; `sand_pit`, `glassworks`, `paper_mill`, `printing_house`, `clockmaker`, `coffee_plantation`, `coffee_roastery`, `coffeehouse`, `emporium`, `university`; the `musketeer`; and Tier 5 `notables` (**Notables**). Needs `forge_academy`.
+- `data/packs/03_manufactories/` — *The Age of Manufactories*: `quartz_sand`, `glass`, `paper`, `books`, `clocks`, `coffee_beans`, `coffee`; `sand_pit`, `glassworks`, `paper_mill`, `printing_house`, `clockmaker`, `coffee_plantation`, `coffee_roastery`, `coffeehouse`, `emporium`, `university`, the `great_lighthouse` wonder; the `musketeer`; and Tier 5 `notables` (**Notables**). Needs `forge_academy`.
 - `data/packs/04_age_of_steam/` — *The Age of Steam*: `coal`, `steam_engines`, `canned_food`; `coal_mine`, `engine_works`, `textile_mill`, `gasworks`, `cannery`, `market_hall`; the `steamship` (Paddle Steamer); and Tier 6 `machinists` (**Machinists**). Needs `manufactories`.
 - `data/packs/05_electric_age/` — *The Electric Age*: `copper`, `light_bulbs`, `wireless_sets`; `copper_mine`, `power_station`, `lamp_works`, `wireless_works`, `tram_depot`, `picture_house`, `department_store`, `airship_mast`; the `airship`; and Tier 7 `engineers` (**Engineers**). Needs `steam`.
 - `data/packs/06_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, the crowning tier `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`). Needs `electric`.
@@ -268,7 +274,7 @@ archipelago-1503/
     ├── sim_core/                      # Headless deterministic simulation & pack registry
     │   └── src/
     │       ├── registry.rs            # TOML PackLoader, ContentRegistry & tier patches
-    │       ├── chronicle.rs           # Calendar, milestone chain & letters with choices
+    │       ├── chronicle.rs           # Calendar, milestones, letters with choices & charters (ways to win)
     │       ├── diplomacy.rs           # Autonomous AI island cultures & diplomacy
     │       ├── plugin.rs              # Trait-based BuildingBehavior plugin registry
     │       ├── world.rs               # Standard..Continental archipelago & secret generator
@@ -289,6 +295,7 @@ archipelago-1503/
             ├── hud.rs                 # Resource bar, minimap, inspector, diplomacy & menus
             ├── chronicle_ui.rs        # The letter on the desk, Chronicle window & milestone tracker
             ├── showcase.rs            # Optional env-triggered showcase screenshot capture
+            ├── title.rs               # Title screen: continue, found a realm under a charter, load
             ├── whats_new.rs           # What's New panel & per-release "Test it" notes
             ├── sound.rs               # Soundscape & Old Forge Radio mixer
             ├── npc_mind.rs            # Optional local Mini-LLM NPC freewill client

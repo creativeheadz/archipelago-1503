@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.16",
+        title: "The Charter",
+        highlights: &[
+            "A title screen over the slowly turning isles: Continue your latest realm, Found a New Realm, Load a Saved Realm, or leave. The Game Menu's Title Screen button brings it back while your realm waits.",
+            "Found a realm under a charter, the Crown's terms for winning: The Long Road (house 10 families of the last age), A Merchant Realm (100,000 Gold), The Great Lighthouse, Lord of the Isles (every rival yields), or a free charter with no terms.",
+            "The charter's progress sits in the corner panel and heads the Chronicle's Milestones tab. When the terms are met, the Crown's Verdict arrives with a ledger of the realm. Build on, or return to the title.",
+            "The Great Lighthouse: a wonder on the shore once the realm has Notables, banded white and red, with a keeper's cottage and a turning lens in its glass lantern room.",
+            "Saves now remember their tier and date, so the title screen can say where each realm stands. Older saves keep a free charter and can take up terms from the Chronicle.",
+        ],
+        test_it: &[
+            "Launch the game: the title screen opens over the isles. Click Continue to load your latest save.",
+            "Esc, then Title Screen, then Found a New Realm. Pick Standard, Peaceful and A Merchant Realm, then Found the Realm.",
+            "Look at the corner panel: under the next milestone it reads 'Charter · A Merchant Realm', with your Gold against 100,000.",
+            "Press C and open Milestones: the charter heads the list.",
+            "In a save with Notables, open the Civic tab and find the Great Lighthouse. It must stand on the shore.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.15",
         title: "The Electric Age",
         highlights: &[

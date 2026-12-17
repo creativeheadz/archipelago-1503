@@ -119,7 +119,10 @@ pub fn update_camera_and_cursor(
     }
 
     if keys.just_pressed(KeyCode::Escape) {
-        if ui.rename_target_path.is_some() {
+        if ui.show_title {
+            // On the title screen Esc steps back from a sub-page to the main page.
+            ui.title_page = crate::title::PAGE_MAIN;
+        } else if ui.rename_target_path.is_some() {
             ui.rename_target_path = None;
             ui.rename_draft.clear();
         } else if ui.delete_confirm_path.is_some() {

@@ -2,7 +2,7 @@ use crate::autosave::SaveEntry;
 use crate::updater::xdg_app_data_dir;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use sim_core::{BuildingCategory, MapSizePreset, Simulation};
+use sim_core::{BuildingCategory, CharterKind, MapSizePreset, Simulation};
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -139,6 +139,16 @@ pub struct UiState {
     pub letter_set_aside: Option<String>,
     /// Keeps letters off screen (the screenshot showcase stages its own).
     pub suppress_letters: bool,
+    /// The title screen: shown at start-up, and from the Game Menu or the Crown's verdict.
+    pub show_title: bool,
+    /// Which page of the title screen is open (see `title::PAGE_*`).
+    pub title_page: u8,
+    /// The title was opened over a realm in progress, which can be resumed.
+    pub title_from_game: bool,
+    /// Choices for the next realm founded from the title screen.
+    pub new_charter: CharterKind,
+    pub new_peaceful: bool,
+    pub new_seed: u64,
     pub resource_guide_id: Option<String>,
     pub space_pan_active: bool,
     pub new_map_size: MapSizePreset,
@@ -196,6 +206,12 @@ impl Default for UiState {
             chronicle_tab: 0,
             letter_set_aside: None,
             suppress_letters: false,
+            show_title: true,
+            title_page: 0,
+            title_from_game: false,
+            new_charter: CharterKind::LongRoad,
+            new_peaceful: true,
+            new_seed: crate::title::fresh_seed(),
             resource_guide_id: None,
             space_pan_active: false,
             new_map_size: MapSizePreset::Large,

@@ -6,6 +6,7 @@ mod hud;
 mod input;
 mod npc_mind;
 mod showcase;
+mod title;
 mod sound;
 mod state;
 mod textures;

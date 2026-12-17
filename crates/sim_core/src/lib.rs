@@ -23,7 +23,7 @@ pub use registry::{
     MilestoneDef, MilestoneGoal, ResourceDef, StoryChoiceDef, StoryDef, StoryTrigger, TechDef,
     TechEffect,
 };
-pub use chronicle::{Chronicle, ChronicleEntry, ChronicleKind};
+pub use chronicle::{CHARTER_KINDS, CharterKind, Chronicle, ChronicleEntry, ChronicleKind, group_thousands};
 pub use sim::{MAX_TRAIN_QUEUE, PlacementResult, SimCommand, Simulation};
 pub use units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
 pub use world::{MapSecret, MapSizePreset, SecretKind, TerrainKind, Tile, WorldMap};

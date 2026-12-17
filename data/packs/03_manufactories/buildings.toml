@@ -183,6 +183,23 @@ archetype = "academy"
 color = [0.42, 0.30, 0.44]
 description = "Lecture halls round a quadrangle under a clock tower. Notables need one in reach, and it speeds research by a third."
 
+[[buildings]]
+id = "great_lighthouse"
+name = "Great Lighthouse"
+max_hp = 2400
+category = "civic"
+footprint = [2, 2]
+placement = "coast"
+gold_cost = 6000
+resource_cost = { stone = 120, bricks = 60, glass = 40, tools = 20, steel = 12 }
+upkeep_per_min = 30.0
+influence_radius = 26.0
+service_tags = ["lighthouse"]
+unlock_tier = "notables"
+archetype = "watchtower"
+color = [0.92, 0.90, 0.84]
+description = "A great banded tower on the shore with a turning lamp in a glass lantern room. Every ship can steer by it, and the Crown counts it a wonder of the isles."
+
 # Drilled musketeers train at the Town Barracks once the realm has Notables.
 [[building_patches]]
 target_building_id = "barracks"

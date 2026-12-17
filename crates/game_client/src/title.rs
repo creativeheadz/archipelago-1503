@@ -1,0 +1,341 @@
+//! The title screen: continue the latest realm, found a new one under a charter, load a saved
+//! realm, or leave. The world turns slowly behind it.
+
+use crate::autosave::SaveEntry;
+use crate::state::UiState;
+use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_CARD_HOVER, OAK_DARK, PARCHMENT, PARCHMENT_DIM};
+use bevy_egui::egui;
+use egui::{Color32, CornerRadius, Stroke};
+use sim_core::{CHARTER_KINDS, CharterKind, MapSizePreset, Simulation};
+
+/// What the player picked on the title screen.
+pub enum TitleAction {
+    /// Back to the realm already on screen (the title was opened from the Game Menu).
+    Resume,
+    Load(SaveEntry),
+    Found,
+    Quit,
+}
+
+pub const PAGE_MAIN: u8 = 0;
+pub const PAGE_FOUND: u8 = 1;
+pub const PAGE_LOAD: u8 = 2;
+
+const PANEL_W: f32 = 430.0;
+
+/// A seed for a new realm: different every time, never zero.
+pub fn fresh_seed() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1503);
+    (nanos ^ (nanos >> 17)) % 1_000_000 + 1
+}
+
+/// "Guildfolk · Summer 1551 · Large · 212 people"
+pub fn save_line(entry: &SaveEntry) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(m) = &entry.meta {
+        if let Some(t) = &m.tier_name {
+            parts.push(t.clone());
+        }
+        if let Some(d) = &m.date_label {
+            parts.push(d.clone());
+        }
+        parts.push(m.map_size_name.clone());
+        parts.push(format!("{} people", m.population));
+    }
+    if entry.is_autosave {
+        parts.push("autosave".into());
+    }
+    parts.join(" · ")
+}
+
+fn big_button(ui: &mut egui::Ui, label: &str, sub: Option<&str>, enabled: bool) -> egui::Response {
+    let h = if sub.is_some() { 54.0 } else { 40.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(PANEL_W - 40.0, h), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let hovered = enabled && resp.hovered();
+    let fill = if hovered { OAK_CARD_HOVER } else { OAK_CARD };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(4), fill);
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(if hovered { 1.6 } else { 1.0 }, if hovered { BRASS_BRIGHT } else { BRASS }),
+        egui::StrokeKind::Inside,
+    );
+    let text_col = if enabled { PARCHMENT } else { PARCHMENT_DIM.gamma_multiply(0.7) };
+    let title_y = if sub.is_some() { rect.top() + 17.0 } else { rect.center().y };
+    p.text(
+        egui::pos2(rect.left() + 16.0, title_y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(18.0),
+        if hovered { BRASS_BRIGHT } else { text_col },
+    );
+    if let Some(sub) = sub {
+        p.text(
+            egui::pos2(rect.left() + 16.0, rect.top() + 38.0),
+            egui::Align2::LEFT_CENTER,
+            sub,
+            egui::FontId::proportional(13.0),
+            PARCHMENT_DIM,
+        );
+    }
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Shades the left of the screen so the panel reads against the moving world.
+fn paint_shade(ctx: &egui::Context) {
+    let screen = ctx.content_rect();
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("title_shade")));
+    let mut mesh = egui::Mesh::default();
+    let dark = Color32::from_rgba_unmultiplied(22, 17, 12, 225);
+    let clear = Color32::from_rgba_unmultiplied(22, 17, 12, 0);
+    let mid = screen.left() + screen.width() * 0.62;
+    let i = mesh.vertices.len() as u32;
+    mesh.colored_vertex(screen.left_top(), dark);
+    mesh.colored_vertex(egui::pos2(mid, screen.top()), clear);
+    mesh.colored_vertex(egui::pos2(mid, screen.bottom()), clear);
+    mesh.colored_vertex(screen.left_bottom(), dark);
+    mesh.add_triangle(i, i + 1, i + 2);
+    mesh.add_triangle(i, i + 2, i + 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+fn heading(ui: &mut egui::Ui) {
+    ui.label(egui::RichText::new("ARCHIPELAGO").size(46.0).strong().color(BRASS_BRIGHT));
+    ui.label(
+        egui::RichText::new("A chronicle of the isles, 1480 to the network age")
+            .size(15.0)
+            .italics()
+            .color(PARCHMENT_DIM),
+    );
+    ui.add_space(6.0);
+    let (rule, _) = ui.allocate_exact_size(egui::vec2(PANEL_W - 40.0, 2.0), egui::Sense::hover());
+    ui.painter().hline(rule.x_range(), rule.center().y, Stroke::new(1.0, BRASS));
+    ui.add_space(10.0);
+}
+
+/// Draws the title screen; returns what the player chose this frame.
+pub fn draw_title(ctx: &egui::Context, ui_state: &mut UiState, sim: &Simulation, version: &str) -> Option<TitleAction> {
+    paint_shade(ctx);
+    let mut action = None;
+    let screen = ctx.content_rect();
+    let max_h = (screen.height() - 120.0).max(300.0);
+    egui::Area::new(egui::Id::new("title_panel"))
+        .anchor(egui::Align2::LEFT_CENTER, [screen.width() * 0.06, 0.0])
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(OAK_DARK.gamma_multiply(0.92))
+                .stroke(Stroke::new(1.5, BRASS))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(egui::Margin::same(20))
+                .show(ui, |ui| {
+                    ui.set_width(PANEL_W - 40.0);
+                    ui.set_max_height(max_h);
+                    heading(ui);
+                    match ui_state.title_page {
+                        PAGE_FOUND => draw_found_page(ui, ui_state, sim, &mut action),
+                        PAGE_LOAD => draw_load_page(ui, ui_state, &mut action, max_h - 160.0),
+                        _ => draw_main_page(ui, ui_state, &mut action),
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(format!("v{} · an independent island city-builder", version))
+                            .size(11.5)
+                            .color(PARCHMENT_DIM),
+                    );
+                });
+        });
+    action
+}
+
+fn draw_main_page(ui: &mut egui::Ui, ui_state: &mut UiState, action: &mut Option<TitleAction>) {
+    if ui_state.title_from_game && big_button(ui, "Return to Your Realm", Some("Pick up where you left off"), true).clicked() {
+        *action = Some(TitleAction::Resume);
+    }
+    ui.add_space(4.0);
+    let newest = ui_state.saves_cache.iter().max_by_key(|e| e.modified_unix_secs).cloned();
+    match &newest {
+        Some(entry) => {
+            let sub = format!("{} · {}", entry.display_name, save_line(entry));
+            if !ui_state.title_from_game && big_button(ui, "Continue", Some(&sub), true).clicked() {
+                *action = Some(TitleAction::Load(entry.clone()));
+            }
+        }
+        None => {
+            if !ui_state.title_from_game {
+                big_button(ui, "Continue", Some("No saved realm yet"), false);
+            }
+        }
+    }
+    ui.add_space(4.0);
+    if big_button(ui, "Found a New Realm", Some("Choose the isles, the mode and the Crown's charter"), true).clicked() {
+        ui_state.title_page = PAGE_FOUND;
+        ui_state.new_seed = fresh_seed();
+    }
+    ui.add_space(4.0);
+    let n = ui_state.saves_cache.len();
+    let sub = match n {
+        0 => "No saves yet".to_string(),
+        1 => "One saved realm".to_string(),
+        n => format!("{} saved realms", n),
+    };
+    if big_button(ui, "Load a Saved Realm", Some(&sub), n > 0).clicked() {
+        ui_state.title_page = PAGE_LOAD;
+    }
+    ui.add_space(4.0);
+    if big_button(ui, "Leave the Isles", None, true).clicked() {
+        *action = Some(TitleAction::Quit);
+    }
+}
+
+fn chip(ui: &mut egui::Ui, on: bool, label: &str) -> bool {
+    let text = egui::RichText::new(label).size(14.0).color(if on { BRASS_BRIGHT } else { PARCHMENT });
+    ui.add(egui::Button::selectable(on, text)).clicked()
+}
+
+fn draw_found_page(ui: &mut egui::Ui, ui_state: &mut UiState, sim: &Simulation, action: &mut Option<TitleAction>) {
+    ui.label(egui::RichText::new("Found a New Realm").size(20.0).strong().color(PARCHMENT));
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("The isles").size(13.0).color(PARCHMENT_DIM));
+    ui.horizontal_wrapped(|ui| {
+        for preset in [
+            MapSizePreset::Standard,
+            MapSizePreset::Large,
+            MapSizePreset::Huge,
+            MapSizePreset::Grand,
+            MapSizePreset::Continental,
+        ] {
+            let short = match preset {
+                MapSizePreset::Standard => "Standard",
+                MapSizePreset::Large => "Large",
+                MapSizePreset::Huge => "Huge",
+                MapSizePreset::Grand => "Grand",
+                MapSizePreset::Continental => "Continental",
+            };
+            if chip(ui, ui_state.new_map_size == preset, short) {
+                ui_state.new_map_size = preset;
+            }
+        }
+    });
+    ui.label(egui::RichText::new(ui_state.new_map_size.label()).size(12.5).color(PARCHMENT_DIM));
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("The mode").size(13.0).color(PARCHMENT_DIM));
+    ui.horizontal(|ui| {
+        if chip(ui, ui_state.new_peaceful, "Peaceful builder") {
+            ui_state.new_peaceful = true;
+        }
+        if chip(ui, !ui_state.new_peaceful, "Skirmish with raiders") {
+            ui_state.new_peaceful = false;
+        }
+    });
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("The Crown's charter").size(13.0).color(PARCHMENT_DIM));
+    for kind in CHARTER_KINDS {
+        // Rivals are placed when the world is made, so every charter is offered here; the
+        // monument charter needs its pack.
+        if kind == CharterKind::GreatLighthouse && !sim.charter_available(kind) {
+            continue;
+        }
+        let on = ui_state.new_charter == kind;
+        let resp = egui::Frame::new()
+            .fill(if on { OAK_CARD_HOVER } else { OAK_CARD })
+            .stroke(Stroke::new(1.0, if on { BRASS_BRIGHT } else { Color32::TRANSPARENT }))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(egui::Margin::symmetric(10, 5))
+            .show(ui, |ui| {
+                ui.set_width(PANEL_W - 62.0);
+                ui.label(egui::RichText::new(kind.title()).size(15.0).strong().color(if on { BRASS_BRIGHT } else { PARCHMENT }));
+                ui.label(egui::RichText::new(kind.summary()).size(12.5).color(PARCHMENT_DIM));
+            })
+            .response
+            .interact(egui::Sense::click());
+        if resp.clicked() {
+            ui_state.new_charter = kind;
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        ui.add_space(2.0);
+    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(format!("Seed {}", ui_state.new_seed)).size(12.5).color(PARCHMENT_DIM));
+        if ui.small_button("Other isles").on_hover_text("A different seed: different islands").clicked() {
+            ui_state.new_seed = fresh_seed();
+        }
+    });
+    ui.add_space(8.0);
+    if big_button(ui, "Found the Realm", Some("The first families come ashore in the spring of 1480"), true).clicked() {
+        *action = Some(TitleAction::Found);
+    }
+    ui.add_space(4.0);
+    if ui.add(egui::Button::new(egui::RichText::new("Back").size(14.0).color(PARCHMENT_DIM)).frame(false)).clicked() {
+        ui_state.title_page = PAGE_MAIN;
+    }
+}
+
+fn draw_load_page(ui: &mut egui::Ui, ui_state: &mut UiState, action: &mut Option<TitleAction>, max_h: f32) {
+    ui.label(egui::RichText::new("Load a Saved Realm").size(20.0).strong().color(PARCHMENT));
+    ui.add_space(6.0);
+    let mut entries = ui_state.saves_cache.clone();
+    entries.sort_by_key(|e| std::cmp::Reverse(e.modified_unix_secs));
+    egui::ScrollArea::vertical().max_height(max_h.max(160.0)).show(ui, |ui| {
+        for entry in &entries {
+            let line = save_line(entry);
+            if big_button(ui, &entry.display_name, Some(&line), true).clicked() {
+                *action = Some(TitleAction::Load(entry.clone()));
+            }
+            ui.add_space(3.0);
+        }
+    });
+    ui.add_space(4.0);
+    if ui.add(egui::Button::new(egui::RichText::new("Back").size(14.0).color(PARCHMENT_DIM)).frame(false)).clicked() {
+        ui_state.title_page = PAGE_MAIN;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::autosave::SaveMetadata;
+    use std::path::PathBuf;
+
+    #[test]
+    fn seeds_are_never_zero_and_saves_read_plainly() {
+        for _ in 0..50 {
+            assert!(fresh_seed() > 0);
+        }
+        let entry = SaveEntry {
+            path: PathBuf::from("/tmp/x.json"),
+            stem: "x".into(),
+            display_name: "Isles of Ashmere".into(),
+            is_autosave: true,
+            is_legacy: false,
+            modified_unix_secs: 0,
+            file_size_bytes: 0,
+            meta: Some(SaveMetadata {
+                display_name: "Isles of Ashmere".into(),
+                map_width: 128,
+                map_height: 96,
+                map_size_name: "Large".into(),
+                population: 212,
+                gold: 900,
+                seed: 7,
+                peaceful_mode: true,
+                sim_time: 60.0,
+                saved_unix_secs: 0,
+                is_autosave: true,
+                tier_name: Some("Guildfolk".into()),
+                date_label: Some("Summer 1551".into()),
+            }),
+        };
+        assert_eq!(save_line(&entry), "Guildfolk · Summer 1551 · Large · 212 people · autosave");
+    }
+}

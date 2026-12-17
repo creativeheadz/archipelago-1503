@@ -365,6 +365,13 @@ same steep roofs, not white panel boxes with cyan glow.
   market mistress, a guild, a printer), sets out one choice in plain words, shows what each
   answer costs or brings, and always keeps an answer that costs nothing. Outcomes are written
   as the chronicle would record them, in the past tense.
+- **The title screen** is the world itself, turning slowly, with one oak panel on the left
+  shaded into the scene. Buttons say what happens in the realm's words: Continue, Found a New
+  Realm, Load a Saved Realm, Leave the Isles.
+- **Charters** are the Crown's terms for a realm: the way to win, chosen at the founding. A free
+  charter sets no terms. When terms are met the **Crown's verdict** arrives on paper, sealed
+  "C", with a short ledger of the realm, and the player may build on or return to the title.
+  Winning never ends the game.
 
 ## 16. Sound
 

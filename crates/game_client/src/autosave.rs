@@ -57,6 +57,12 @@ pub struct SaveMetadata {
     pub saved_unix_secs: u64,
     #[serde(default)]
     pub is_autosave: bool,
+    /// The highest tier housed, by display name ("Guildfolk").
+    #[serde(default)]
+    pub tier_name: Option<String>,
+    /// The chronicle's date ("Summer 1551").
+    #[serde(default)]
+    pub date_label: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -219,6 +225,14 @@ pub fn build_save_metadata(
         sim_time: sim.sim_time,
         saved_unix_secs: now_unix_secs(),
         is_autosave,
+        tier_name: sim.registry.tiers.get(&sim.economy.highest_tier_id).map(|t| t.name.clone()),
+        date_label: (sim.chronicle.year > 0).then(|| {
+            format!(
+                "{} {}",
+                sim_core::Chronicle::season_name(sim.chronicle.season()),
+                sim.chronicle.year
+            )
+        }),
     }
 }
 
@@ -512,6 +526,8 @@ mod tests {
             sim_time: 600.0,
             saved_unix_secs: now_unix_secs() + 10,
             is_autosave: false,
+            tier_name: Some("Guildfolk".into()),
+            date_label: Some("Summer 1551".into()),
         };
         let mega_path = dir.join("Mega_Continental.json");
         fs::write(&mega_path, "{}").unwrap();

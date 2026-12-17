@@ -177,6 +177,7 @@ impl UiIconBank {
             "picture_house",
             "department_store",
             "airship_mast",
+            "great_lighthouse",
             // Archetype fallbacks for custom user packs
             "house",
             "cabin",
@@ -977,6 +978,29 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(24, 12, 25, 12, Color32::from_rgb(190, 60, 50));
             c.rect(4, 34, 11, 42, Color32::from_rgb(236, 226, 204));
             c.tri(3, 34, 7, 30, 12, 34, roof_red);
+        }
+        "great_lighthouse" => {
+            let white = Color32::from_rgb(240, 236, 226);
+            let red = Color32::from_rgb(178, 66, 50);
+            let beam = Color32::from_rgb(255, 236, 160);
+            c.rect(2, 38, 46, 46, sea);
+            c.tri(6, 40, 20, 33, 34, 40, Color32::from_rgb(96, 98, 104));
+            c.rect(30, 32, 40, 39, white);
+            c.tri(29, 32, 35, 28, 41, 32, roof_red);
+            // Banded tower narrowing upwards
+            for (i, y) in (13..37).step_by(4).enumerate() {
+                let half = 5 - (i as i32 * 2 / 3).min(3);
+                let half = (half + (36 - y) / 12).clamp(3, 6);
+                let col = if i % 2 == 0 { white } else { red };
+                c.rect(20 - half + 2, y, 20 + half - 2 + 1, y + 3, col);
+            }
+            c.rect(16, 11, 25, 12, Color32::from_rgb(52, 56, 60));
+            c.rect(17, 6, 24, 10, Color32::from_rgb(150, 206, 214));
+            c.rect(19, 7, 22, 9, beam);
+            c.tri(16, 6, 20, 2, 25, 6, Color32::from_rgb(70, 140, 118));
+            c.tri(25, 7, 46, 2, 46, 13, Color32::from_rgb(112, 98, 62));
+            c.tri(16, 7, 2, 3, 2, 12, Color32::from_rgb(112, 98, 62));
+            c.rect(20, 33, 21, 36, dark_wood);
         }
         "sand_pit" => {
             c.rect(4, 30, 44, 36, Color32::from_rgb(214, 196, 146));

@@ -16,7 +16,7 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{
-    ActorKind, BuildingCategory, BuildingDef, ContentRegistry, DiplomaticRelation, FormationKind,
+    ActorKind, BuildingCategory, BuildingDef, CharterKind, ContentRegistry, DiplomaticRelation, FormationKind,
     MapSizePreset, NpcProfile, PlacementResult, ResourceCategory, SimCommand, Simulation,
     TerrainKind, UnitFaction,
 };
@@ -81,6 +81,61 @@ pub fn draw_hud(
         ctx.set_zoom_factor(target_zoom);
     }
     let zoom = ctx.zoom_factor().max(0.5);
+
+    // 0. THE TITLE SCREEN: the world turns slowly behind it, and nothing else is drawn.
+    if ui_state.show_title {
+        refresh_saves_cache(&mut ui_state, &autosave, false);
+        game.sim.paused = true;
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        rig.target_yaw += dt * 0.045;
+        ui_state.pointer_over_ui = true;
+        ui_state.keyboard_captured_by_ui = true;
+        let action = crate::title::draw_title(ctx, &mut ui_state, &game.sim, env!("CARGO_PKG_VERSION"));
+        let leave = match action {
+            Some(crate::title::TitleAction::Resume) => true,
+            Some(crate::title::TitleAction::Load(entry)) => load_save_entry(
+                &entry,
+                &mut commands,
+                &mut game,
+                &mut ui_state,
+                &mut rig,
+                &mut world_cache,
+                &mut vis_map,
+            ),
+            Some(crate::title::TitleAction::Found) => {
+                let (size, seed, peaceful, charter) =
+                    (ui_state.new_map_size, ui_state.new_seed, ui_state.new_peaceful, ui_state.new_charter);
+                found_new_realm(
+                    &mut commands,
+                    &mut game,
+                    &mut ui_state,
+                    &mut rig,
+                    &mut world_cache,
+                    &mut vis_map,
+                    &autosave,
+                    size,
+                    seed,
+                    peaceful,
+                    charter,
+                )
+            }
+            Some(crate::title::TitleAction::Quit) => {
+                app_exit.write(AppExit::Success);
+                false
+            }
+            None => false,
+        };
+        if leave {
+            sound.play(SoundEffect::UiClick);
+            ui_state.show_title = false;
+            ui_state.title_from_game = false;
+            ui_state.title_page = crate::title::PAGE_MAIN;
+            ui_state.pointer_over_ui = false;
+            ui_state.keyboard_captured_by_ui = false;
+            game.sim.paused = false;
+        }
+        return Ok(());
+    }
 
     // Background world-projected popups + drag-select marquee
     let painter = ctx.layer_painter(egui::LayerId::new(
@@ -1685,6 +1740,16 @@ pub fn draw_hud(
                     {
                         ui_state.show_game_menu = false;
                     }
+                    if ui
+                        .button("Title Screen")
+                        .on_hover_text("Found a new realm under a charter, or load another; your realm waits here")
+                        .clicked()
+                    {
+                        ui_state.show_game_menu = false;
+                        ui_state.show_title = true;
+                        ui_state.title_from_game = true;
+                        ui_state.title_page = crate::title::PAGE_MAIN;
+                    }
 
                     if let Some(latest) = ui_state.saves_cache.first().cloned() {
                         if ui
@@ -1804,38 +1869,22 @@ pub fn draw_hud(
                         .clicked()
                     {
                         let new_seed = game.sim.seed.wrapping_mul(31).wrapping_add(17);
-                        let (mw, mh) = ui_state.new_map_size.dimensions();
-                        if let Ok(new_sim) = Simulation::new_with_size(
-                            game.packs_dir.clone(),
-                            Some(&game.enabled_pack_ids),
+                        let (size, peaceful, charter) =
+                            (ui_state.new_map_size, game.sim.peaceful_mode, game.sim.chronicle.charter);
+                        found_new_realm(
+                            &mut commands,
+                            &mut game,
+                            &mut ui_state,
+                            &mut rig,
+                            &mut world_cache,
+                            &mut vis_map,
+                            &autosave,
+                            size,
                             new_seed,
-                            game.sim.peaceful_mode,
-                            mw,
-                            mh,
-                        ) {
-                            let (hx, hy) = new_sim.map.starter_hub_tile;
-                            let secret_count = new_sim.map.secrets.len();
-                            game.sim = new_sim;
-                            clear_visual_caches(&mut commands, &mut world_cache, &mut vis_map);
-                            ui_state.rubble.clear();
-                            rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
-                            rig.target_focus = rig.focus;
-                            ui_state.selected_building_id = None;
-                            ui_state.selected_actor_id = None;
-                            ui_state.selected_unit_ids.clear();
-                            ui_state.active_save_name = None;
-                            refresh_saves_cache(&mut ui_state, &autosave, true);
-                            ui_state.save_name_input =
-                                suggest_save_name(&game.sim, &ui_state.saves_cache);
-                            ui_state.show_game_menu = false;
-                            ui_state.status_banner = Some((
-                                format!(
-                                    "Generated {}×{} archipelago (seed {}, {} secrets hidden across the seas)!",
-                                    mw, mh, new_seed, secret_count
-                                ),
-                                6.0,
-                            ));
-                        }
+                            peaceful,
+                            charter,
+                        );
+                        ui_state.show_game_menu = false;
                     }
 
                     ui.separator();
@@ -2406,8 +2455,26 @@ pub fn draw_hud(
     if ctx.input(|i| i.key_pressed(egui::Key::C)) && !ctx.egui_wants_keyboard_input() {
         ui_state.show_chronicle = !ui_state.show_chronicle;
     }
+    let verdict_up = game.sim.chronicle.verdict_pending && !ui_state.suppress_letters && !ui_state.show_whats_new;
+    if verdict_up {
+        match crate::chronicle_ui::draw_verdict(ctx, &game.sim) {
+            Some(crate::chronicle_ui::VerdictAction::BuildOn) => {
+                sound.play(SoundEffect::UiClick);
+                game.sim.chronicle.verdict_pending = false;
+            }
+            Some(crate::chronicle_ui::VerdictAction::ToTitle) => {
+                sound.play(SoundEffect::UiClick);
+                game.sim.chronicle.verdict_pending = false;
+                ui_state.show_title = true;
+                ui_state.title_from_game = true;
+                ui_state.title_page = crate::title::PAGE_MAIN;
+            }
+            None => {}
+        }
+    }
     let letter_id = game.sim.chronicle.open_letter.clone();
     if letter_id.is_some()
+        && !verdict_up
         && !ui_state.suppress_letters
         && !ui_state.show_whats_new
         && ui_state.letter_set_aside != letter_id
@@ -2433,7 +2500,12 @@ pub fn draw_hud(
     {
         let mut open = ui_state.show_chronicle;
         let mut tab = ui_state.chronicle_tab;
-        crate::chronicle_ui::draw_chronicle_window(ctx, &game.sim, &mut open, &mut tab);
+        if let Some(kind) = crate::chronicle_ui::draw_chronicle_window(ctx, &game.sim, &mut open, &mut tab) {
+            sound.play(SoundEffect::UiClick);
+            game.sim.take_charter(kind);
+            let goal = game.sim.charter_goal(kind);
+            ui_state.status_banner = Some((format!("{}: {}", kind.title(), goal), 6.0));
+        }
         ui_state.show_chronicle = open;
         ui_state.chronicle_tab = tab;
     }
@@ -4196,7 +4268,7 @@ fn load_save_entry(
     rig: &mut CameraRig,
     world_cache: &mut WorldVisualCache,
     vis_map: &mut EntityVisualMap,
-) {
+) -> bool {
     let json = match std::fs::read_to_string(&entry.path) {
         Ok(s) => s,
         Err(_) => {
@@ -4204,7 +4276,7 @@ fn load_save_entry(
                 "Save file is still writing or unavailable — try again in a moment.".into(),
                 4.0,
             ));
-            return;
+            return false;
         }
     };
     match Simulation::load_json(&json) {
@@ -4252,11 +4324,75 @@ fn load_save_entry(
                 format!("Loaded \"{}\" ({}){}", entry.display_name, size_label, rebind_note),
                 4.5,
             ));
+            true
         }
         Err(err) => {
             ui_state.status_banner = Some((format!("Could not load save: {}", err), 5.0));
+            false
         }
     }
+}
+
+/// Makes a new world and puts it on screen, under the given charter.
+#[allow(clippy::too_many_arguments)]
+fn found_new_realm(
+    commands: &mut Commands,
+    game: &mut GameSim,
+    ui_state: &mut UiState,
+    rig: &mut CameraRig,
+    world_cache: &mut WorldVisualCache,
+    vis_map: &mut EntityVisualMap,
+    autosave: &AutosaveState,
+    size: MapSizePreset,
+    seed: u64,
+    peaceful: bool,
+    charter: CharterKind,
+) -> bool {
+    let (mw, mh) = size.dimensions();
+    let mut new_sim = match Simulation::new_with_size(
+        game.packs_dir.clone(),
+        Some(&game.enabled_pack_ids),
+        seed,
+        peaceful,
+        mw,
+        mh,
+    ) {
+        Ok(sim) => sim,
+        Err(err) => {
+            ui_state.status_banner = Some((format!("Could not make the isles: {}", err), 5.0));
+            return false;
+        }
+    };
+    let kind = if new_sim.charter_available(charter) { charter } else { CharterKind::Free };
+    new_sim.take_charter(kind);
+    let (hx, hy) = new_sim.map.starter_hub_tile;
+    let secret_count = new_sim.map.secrets.len();
+    game.sim = new_sim;
+    clear_visual_caches(commands, world_cache, vis_map);
+    ui_state.rubble.clear();
+    rig.focus = Vec3::new(hx as f32 + 2.5, 0.0, hy as f32 - 2.5);
+    rig.target_focus = rig.focus;
+    ui_state.selected_building_id = None;
+    ui_state.selected_actor_id = None;
+    ui_state.selected_unit_ids.clear();
+    ui_state.tool = ToolMode::Select;
+    ui_state.letter_set_aside = None;
+    ui_state.active_save_name = None;
+    refresh_saves_cache(ui_state, autosave, true);
+    ui_state.save_name_input = suggest_save_name(&game.sim, &ui_state.saves_cache);
+    let terms = if kind == CharterKind::Free {
+        "a free charter".to_string()
+    } else {
+        format!("the charter \"{}\"", kind.title())
+    };
+    ui_state.status_banner = Some((
+        format!(
+            "The realm is founded under {}: {}×{} isles, seed {}, {} secrets hidden across the seas.",
+            terms, mw, mh, seed, secret_count
+        ),
+        7.0,
+    ));
+    true
 }
 
 #[allow(clippy::too_many_arguments)]

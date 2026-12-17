@@ -2502,3 +2502,108 @@ fn test_machinists_grow_into_engineers_with_electric_light_trams_and_bulbs() {
     assert_eq!(sim.economy.highest_tier_id, "engineers");
     assert!(sim.is_unit_unlocked(&airship).is_ok());
 }
+
+#[test]
+fn test_merchant_realm_charter_is_met_once_the_treasury_fills() {
+    use crate::chronicle::{CharterKind, ChronicleKind, MERCHANT_REALM_GOLD};
+    let mut sim = Simulation::new(packs_path(), None, 7, true).unwrap();
+    sim.step(0.1);
+    assert_eq!(sim.chronicle.charter, CharterKind::Free, "a new world starts on a free charter");
+    assert_eq!(sim.charter_progress(), None);
+    sim.take_charter(CharterKind::MerchantRealm);
+    assert!(sim.chronicle.entries.iter().any(|e| e.kind == ChronicleKind::Charter));
+    let (have, need) = sim.charter_progress().unwrap();
+    assert!(have < need && need == MERCHANT_REALM_GOLD);
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!(sim.chronicle.charter_met_year.is_none());
+
+    sim.economy.gold = MERCHANT_REALM_GOLD as f32 + 10.0;
+    sim.drain_events();
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert_eq!(sim.chronicle.charter_met_year, Some(sim.chronicle.year));
+    assert!(sim.chronicle.verdict_pending);
+    assert!(sim.chronicle.entries.iter().any(|e| e.title == "The Charter Is Met"));
+    let banner = sim.drain_events().into_iter().any(|e| {
+        matches!(e, crate::plugin::SimEvent::BannerNotice { ref text } if text.starts_with("The charter is met"))
+    });
+    assert!(banner, "the realm hears the news");
+
+    // Met once: the verdict does not come back.
+    sim.chronicle.verdict_pending = false;
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!(!sim.chronicle.verdict_pending);
+}
+
+#[test]
+fn test_every_charter_names_its_terms_and_the_lighthouse_stands_on_the_shore() {
+    use crate::chronicle::{CHARTER_KINDS, CharterKind, MONUMENT_BUILDING};
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    for kind in CHARTER_KINDS {
+        assert!(sim.charter_available(kind), "{:?} is offered with the default packs", kind);
+        let goal = sim.charter_goal(kind);
+        assert!(goal.ends_with('.') && !goal.contains('!'), "{:?}: {}", kind, goal);
+        assert!(!kind.summary().is_empty());
+    }
+    assert!(sim.charter_goal(CharterKind::LongRoad).contains("Digital Citizens"));
+
+    // The monument: Notables may raise it, on a coastline only.
+    let def = sim.registry.buildings.get(MONUMENT_BUILDING).expect("the Great Lighthouse").clone();
+    assert_eq!(def.placement, crate::registry::PlacementRule::Coast);
+    assert_eq!(def.unlock_tier.as_deref(), Some("notables"));
+    sim.take_charter(CharterKind::GreatLighthouse);
+    assert_eq!(sim.charter_progress(), Some((0, 1)));
+    let house = sim
+        .buildings
+        .iter_mut()
+        .find(|b| b.house.is_some() && b.owner_culture_id.is_none())
+        .unwrap();
+    house.house.as_mut().unwrap().tier_id = "notables".into();
+    sim.refresh_economy_summary();
+    sim.economy.gold = 20_000.0;
+    for (id, amt) in &def.resource_cost {
+        sim.stockpile.insert(id.clone(), amt + 5);
+    }
+    let (hx, hy) = sim.map.starter_hub_tile;
+    place_closest(&mut sim, MONUMENT_BUILDING, hx, hy, 30).expect("a place on the shore");
+    assert_eq!(sim.charter_progress(), Some((1, 1)));
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!(sim.chronicle.charter_met_year.is_some());
+}
+
+#[test]
+fn test_lord_of_the_isles_counts_vassals_and_annexed_islands() {
+    use crate::chronicle::CharterKind;
+    use crate::diplomacy::DiplomaticRelation;
+    let mut sim = Simulation::new_with_size(packs_path(), None, 5, true, 192, 144).unwrap();
+    assert!(sim.cultures.len() >= 2, "a Huge map has rivals");
+    sim.step(0.1);
+    sim.take_charter(CharterKind::LordOfTheIsles);
+    let total = sim.cultures.len() as i64;
+    assert_eq!(sim.charter_progress(), Some((0, total)));
+    sim.cultures[0].relation = DiplomaticRelation::Vassal;
+    sim.cultures[1].defeated = true;
+    assert_eq!(sim.charter_progress(), Some((2, total)));
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert_eq!(sim.chronicle.charter_met_year.is_some(), total == 2);
+    for c in sim.cultures.iter_mut() {
+        c.relation = DiplomaticRelation::Vassal;
+    }
+    sim.chronicle.milestone_timer = 0.0;
+    sim.step_chronicle(0.05);
+    assert!(sim.chronicle.charter_met_year.is_some());
+
+    // An older save has no charter field and keeps a free charter.
+    let mut value: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    let chron = value.get_mut("chronicle").unwrap().as_object_mut().unwrap();
+    chron.remove("charter");
+    chron.remove("charter_met_year");
+    chron.remove("verdict_pending");
+    let old = Simulation::load_json(&value.to_string()).unwrap();
+    assert_eq!(old.chronicle.charter, CharterKind::Free);
+    assert!(!old.chronicle.verdict_pending);
+}

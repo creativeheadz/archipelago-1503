@@ -3,6 +3,7 @@
 //! `era_year` / `age_name` in each pack, so new ages bring their own story.
 
 use crate::plugin::SimEvent;
+use crate::diplomacy::DiplomaticRelation;
 use crate::registry::{MilestoneDef, MilestoneGoal, StoryDef, StoryTrigger};
 use crate::sim::Simulation;
 use crate::units::UnitFaction;
@@ -27,6 +28,62 @@ pub enum ChronicleKind {
     Letter,
     War,
     Discovery,
+    Charter,
+}
+
+/// The terms the Crown set when the realm was founded: how the game is won.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CharterKind {
+    /// No terms: the realm grows for as long as the player likes.
+    #[default]
+    Free,
+    /// Lead the realm through every age to the last.
+    LongRoad,
+    /// Fill the treasury.
+    MerchantRealm,
+    /// Raise the Great Lighthouse of the Isles.
+    GreatLighthouse,
+    /// Every rival culture yields.
+    LordOfTheIsles,
+}
+
+/// Every charter, in the order the title screen offers them.
+pub const CHARTER_KINDS: [CharterKind; 5] = [
+    CharterKind::Free,
+    CharterKind::LongRoad,
+    CharterKind::MerchantRealm,
+    CharterKind::GreatLighthouse,
+    CharterKind::LordOfTheIsles,
+];
+/// Houses of the last age the Long Road asks for.
+pub const LONG_ROAD_HOUSES: i64 = 10;
+/// Gold the Merchant Realm asks for.
+pub const MERCHANT_REALM_GOLD: i64 = 100_000;
+/// The monument the Great Lighthouse charter asks for.
+pub const MONUMENT_BUILDING: &str = "great_lighthouse";
+
+impl CharterKind {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Free => "A Free Charter",
+            Self::LongRoad => "The Long Road",
+            Self::MerchantRealm => "A Merchant Realm",
+            Self::GreatLighthouse => "The Great Lighthouse",
+            Self::LordOfTheIsles => "Lord of the Isles",
+        }
+    }
+
+    /// One line for the title screen.
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::Free => "No terms. Build for as long as you like.",
+            Self::LongRoad => "Lead the realm through every age, to the last.",
+            Self::MerchantRealm => "Fill the treasury, and the Crown asks no more.",
+            Self::GreatLighthouse => "Raise a lighthouse that every ship can steer by.",
+            Self::LordOfTheIsles => "Every rival culture yields, by treaty of surrender or by annexation.",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +127,15 @@ pub struct Chronicle {
     pub tax_bonus: f32,
     #[serde(default)]
     pub tax_bonus_left: f32,
+    /// The Crown's terms for this realm (older saves hold a free charter).
+    #[serde(default)]
+    pub charter: CharterKind,
+    /// The year the charter's terms were met.
+    #[serde(default)]
+    pub charter_met_year: Option<i32>,
+    /// The Crown's verdict waits to be read.
+    #[serde(default)]
+    pub verdict_pending: bool,
 }
 
 impl Chronicle {
@@ -84,6 +150,11 @@ impl Chronicle {
             2 => "Autumn",
             _ => "Winter",
         }
+    }
+
+    /// The year the chronicle began: the founding, or the year an older save joined it.
+    pub fn founding_year(&self) -> i32 {
+        self.entries.first().map(|e| e.year).unwrap_or(self.year)
     }
 
     /// The extra tax fraction in force right now.
@@ -147,6 +218,19 @@ fn milestone_applies(sim: &Simulation, m: &MilestoneDef) -> bool {
     }
 }
 
+/// 100000 → "100,000".
+pub fn group_thousands(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if n < 0 { format!("-{}", out) } else { out }
+}
+
 /// Formats a goods map ("200 Gold, 10 Wood") with display names.
 pub fn describe_goods(sim: &Simulation, goods: &BTreeMap<String, i32>) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -163,6 +247,131 @@ pub fn describe_goods(sim: &Simulation, goods: &BTreeMap<String, i32>) -> String
 }
 
 impl Simulation {
+    /// Whether this world can offer a charter (its monument's pack is loaded, rivals exist).
+    pub fn charter_available(&self, kind: CharterKind) -> bool {
+        match kind {
+            CharterKind::GreatLighthouse => self.registry.buildings.contains_key(MONUMENT_BUILDING),
+            CharterKind::LordOfTheIsles => !self.cultures.is_empty(),
+            CharterKind::LongRoad => !self.registry.tier_order.is_empty(),
+            CharterKind::Free | CharterKind::MerchantRealm => true,
+        }
+    }
+
+    /// The last tier of the ladder, which the Long Road asks the realm to reach.
+    fn last_tier_id(&self) -> Option<&String> {
+        self.registry.tier_order.last()
+    }
+
+    /// The charter's terms in a sentence, for the corner panel and the Chronicle.
+    pub fn charter_goal(&self, kind: CharterKind) -> String {
+        match kind {
+            CharterKind::Free => "No terms: the realm grows as it will.".into(),
+            CharterKind::LongRoad => {
+                let name = self
+                    .last_tier_id()
+                    .and_then(|id| self.registry.tiers.get(id))
+                    .map(|t| t.name.clone())
+                    .unwrap_or_else(|| "the last age".into());
+                format!("House {} families of {}.", LONG_ROAD_HOUSES, name)
+            }
+            CharterKind::MerchantRealm => format!("Hold {} Gold in the treasury.", group_thousands(MERCHANT_REALM_GOLD)),
+            CharterKind::GreatLighthouse => {
+                let name = self
+                    .registry
+                    .buildings
+                    .get(MONUMENT_BUILDING)
+                    .map(|b| b.name.clone())
+                    .unwrap_or_else(|| "the Great Lighthouse".into());
+                format!("Raise the {} on the shore.", name)
+            }
+            CharterKind::LordOfTheIsles => "Every rival culture yields: a vassal, or its island annexed.".into(),
+        }
+    }
+
+    /// How far the realm's charter has come: (current, target); `None` for a free charter.
+    pub fn charter_progress(&self) -> Option<(i64, i64)> {
+        match self.chronicle.charter {
+            CharterKind::Free => None,
+            CharterKind::LongRoad => {
+                let rank = self.last_tier_id().map(|id| self.registry.tier_rank(id))?;
+                let n = self
+                    .buildings
+                    .iter()
+                    .filter(|b| b.owner_culture_id.is_none())
+                    .filter_map(|b| b.house.as_ref())
+                    .filter(|h| h.residents >= 1.0 && self.registry.tier_rank(&h.tier_id) >= rank)
+                    .count();
+                Some((n as i64, LONG_ROAD_HOUSES))
+            }
+            CharterKind::MerchantRealm => Some((self.economy.gold.max(0.0) as i64, MERCHANT_REALM_GOLD)),
+            CharterKind::GreatLighthouse => {
+                let n = self
+                    .buildings
+                    .iter()
+                    .filter(|b| b.owner_culture_id.is_none() && b.def_id == MONUMENT_BUILDING)
+                    .count();
+                Some((n.min(1) as i64, 1))
+            }
+            CharterKind::LordOfTheIsles => {
+                let total = self.cultures.len() as i64;
+                let yielded = self
+                    .cultures
+                    .iter()
+                    .filter(|c| c.defeated || c.relation == DiplomaticRelation::Vassal)
+                    .count() as i64;
+                Some((yielded, total))
+            }
+        }
+    }
+
+    /// Takes up a charter (at the founding, or later from the Chronicle).
+    pub fn take_charter(&mut self, kind: CharterKind) {
+        if self.chronicle.charter == kind && self.chronicle.charter_met_year.is_none() {
+            return;
+        }
+        // Before the founding, the terms are only noted: the founding writes them down.
+        if self.chronicle.year == 0 {
+            self.chronicle.charter = kind;
+            self.chronicle.charter_met_year = None;
+            self.chronicle.verdict_pending = false;
+            return;
+        }
+        self.chronicle.charter = kind;
+        self.chronicle.charter_met_year = None;
+        self.chronicle.verdict_pending = false;
+        let text = if kind == CharterKind::Free {
+            "The Crown sets no terms. The realm may grow as it will.".to_string()
+        } else {
+            format!("The Crown's terms: {}", self.charter_goal(kind))
+        };
+        self.chronicle_note(ChronicleKind::Charter, kind.title(), text);
+    }
+
+    fn check_charter(&mut self) {
+        if self.chronicle.charter_met_year.is_some() {
+            return;
+        }
+        let Some((have, need)) = self.charter_progress() else {
+            return;
+        };
+        if need <= 0 || have < need {
+            return;
+        }
+        let year = self.chronicle.year;
+        self.chronicle.charter_met_year = Some(year);
+        self.chronicle.verdict_pending = true;
+        let title = self.chronicle.charter.title();
+        let goal = self.charter_goal(self.chronicle.charter);
+        self.chronicle_note(
+            ChronicleKind::Charter,
+            "The Charter Is Met",
+            format!("{}. {} The Crown sent its verdict.", title, goal),
+        );
+        self.pending_events.push(SimEvent::BannerNotice {
+            text: format!("The charter is met: {}. The Crown sends its verdict.", title),
+        });
+    }
+
     /// The milestones still open, in chain order (those for content that is not loaded are left out).
     pub fn open_milestones(&self) -> Vec<&MilestoneDef> {
         self.registry
@@ -314,6 +523,11 @@ impl Simulation {
                 "The Charter of the Isles",
                 format!("In the spring of {} the first families came ashore and raised the Contor by the water.", year),
             );
+            let kind = self.chronicle.charter;
+            if kind != CharterKind::Free {
+                let goal = self.charter_goal(kind);
+                self.chronicle_note(ChronicleKind::Charter, kind.title(), format!("The Crown's terms: {}", goal));
+            }
             let opening: Vec<String> = self
                 .registry
                 .stories
@@ -362,6 +576,7 @@ impl Simulation {
 
         self.check_new_tiers();
         self.check_milestones();
+        self.check_charter();
         self.draw_story_from_deck(MILESTONE_CHECK_SECS);
     }
 

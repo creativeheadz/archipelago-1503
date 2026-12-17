@@ -5,7 +5,7 @@ use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, PARCHMENT, PARCHMENT_DIM, oak
 use bevy_egui::egui;
 use egui::{Color32, CornerRadius, Stroke};
 use sim_core::chronicle::{self, Chronicle, ChronicleKind};
-use sim_core::{Simulation, StoryChoiceDef};
+use sim_core::{CHARTER_KINDS, CharterKind, Simulation, StoryChoiceDef, group_thousands};
 
 const PAPER: Color32 = Color32::from_rgb(234, 220, 188);
 const PAPER_EDGE: Color32 = Color32::from_rgb(168, 128, 70);
@@ -39,6 +39,7 @@ fn kind_label(kind: ChronicleKind) -> (&'static str, Color32) {
         ChronicleKind::Letter => ("Letter", Color32::from_rgb(214, 186, 150)),
         ChronicleKind::War => ("War", Color32::from_rgb(232, 120, 104)),
         ChronicleKind::Discovery => ("Discovery", Color32::from_rgb(140, 200, 236)),
+        ChronicleKind::Charter => ("Charter", Color32::from_rgb(226, 150, 210)),
     }
 }
 
@@ -164,10 +165,12 @@ pub fn draw_letter(ctx: &egui::Context, sim: &Simulation) -> Option<LetterAction
 }
 
 /// The Chronicle window: what the realm has done, year by year, and the milestone chain.
-pub fn draw_chronicle_window(ctx: &egui::Context, sim: &Simulation, open: &mut bool, tab: &mut u8) {
+/// Returns a charter the player chose to take up.
+pub fn draw_chronicle_window(ctx: &egui::Context, sim: &Simulation, open: &mut bool, tab: &mut u8) -> Option<CharterKind> {
     if !*open {
-        return;
+        return None;
     }
+    let mut taken = None;
     let max_h = (ctx.content_rect().height() - 240.0).max(200.0);
     egui::Window::new("The Chronicle of the Isles")
         .open(open)
@@ -208,10 +211,197 @@ pub fn draw_chronicle_window(ctx: &egui::Context, sim: &Simulation, open: &mut b
                 if *tab == 0 {
                     draw_entries(ui, sim);
                 } else {
+                    taken = draw_charter_section(ui, sim);
+                    ui.add_space(6.0);
                     draw_milestone_list(ui, sim);
                 }
             });
         });
+    taken
+}
+
+/// "12,340 / 100,000"
+fn progress_text(have: i64, need: i64) -> String {
+    format!("{} / {}", group_thousands(have.min(need)), group_thousands(need))
+}
+
+/// The realm's charter at the head of the milestone list; a realm on a free charter may take
+/// up terms here.
+fn draw_charter_section(ui: &mut egui::Ui, sim: &Simulation) -> Option<CharterKind> {
+    let mut taken = None;
+    let c = &sim.chronicle;
+    egui::Frame::new()
+        .fill(OAK_CARD)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(496.0);
+            ui.label(egui::RichText::new("The Charter").size(12.0).color(PARCHMENT_DIM));
+            ui.label(egui::RichText::new(c.charter.title()).size(16.0).strong().color(BRASS_BRIGHT));
+            ui.label(egui::RichText::new(sim.charter_goal(c.charter)).size(13.5).color(PARCHMENT));
+            if let Some(year) = c.charter_met_year {
+                ui.label(
+                    egui::RichText::new(format!("Met in {}. The realm builds on as it pleases.", year))
+                        .size(13.0)
+                        .color(Color32::from_rgb(152, 214, 140)),
+                );
+            } else if let Some((have, need)) = sim.charter_progress() {
+                let frac = if need > 0 { (have as f32 / need as f32).clamp(0.0, 1.0) } else { 0.0 };
+                ui.horizontal(|ui| {
+                    ui.add(egui::ProgressBar::new(frac).desired_width(300.0).desired_height(10.0).fill(BRASS));
+                    ui.label(egui::RichText::new(progress_text(have, need)).size(13.0).strong().color(PARCHMENT));
+                });
+            }
+            let open_to_terms = c.charter == CharterKind::Free || c.charter_met_year.is_some();
+            if open_to_terms {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("Take up new terms from the Crown:").size(12.5).color(PARCHMENT_DIM));
+                ui.horizontal_wrapped(|ui| {
+                    for kind in CHARTER_KINDS {
+                        if kind == CharterKind::Free || kind == c.charter || !sim.charter_available(kind) {
+                            continue;
+                        }
+                        if ui.button(kind.title()).on_hover_text(sim.charter_goal(kind)).clicked() {
+                            taken = Some(kind);
+                        }
+                    }
+                });
+            }
+        });
+    taken
+}
+
+/// What the player does with the Crown's verdict.
+pub enum VerdictAction {
+    BuildOn,
+    ToTitle,
+}
+
+/// The Crown's verdict, on the desk once the charter's terms are met.
+pub fn draw_verdict(ctx: &egui::Context, sim: &Simulation) -> Option<VerdictAction> {
+    let c = &sim.chronicle;
+    let year = c.charter_met_year?;
+    let mut action = None;
+    let frame = egui::Frame::new()
+        .fill(PAPER)
+        .stroke(Stroke::new(2.0, PAPER_EDGE))
+        .corner_radius(CornerRadius::same(3))
+        .inner_margin(egui::Margin::symmetric(26, 20))
+        .shadow(ctx.global_style().visuals.window_shadow);
+    let years = (year - c.founding_year()).max(0);
+    let deed = match c.charter {
+        CharterKind::LongRoad => {
+            let tier = sim
+                .registry
+                .tier_order
+                .last()
+                .and_then(|id| sim.registry.tiers.get(id))
+                .map(|t| t.name.clone())
+                .unwrap_or_default();
+            format!("the isles have come through every age, and {} live in their own houses", tier)
+        }
+        CharterKind::MerchantRealm => format!(
+            "the treasury of the isles holds {} Gold",
+            group_thousands(sim.economy.gold.max(0.0) as i64)
+        ),
+        CharterKind::GreatLighthouse => "the Great Lighthouse stands on the shore, and every ship can steer by it".into(),
+        CharterKind::LordOfTheIsles => "every rival culture of the archipelago has yielded to the realm".into(),
+        CharterKind::Free => "the realm has kept faith with the Crown".into(),
+    };
+    let span = match years {
+        0 => "in its first year".to_string(),
+        1 => "one year after its founding".to_string(),
+        n => format!("{} years after its founding", n),
+    };
+    let houses = sim
+        .buildings
+        .iter()
+        .filter(|b| b.owner_culture_id.is_none() && b.house.is_some())
+        .count();
+    let tier_name = sim
+        .registry
+        .tiers
+        .get(&sim.economy.highest_tier_id)
+        .map(|t| t.name.clone())
+        .unwrap_or_default();
+    let ledger = [
+        ("Population", group_thousands(sim.economy.total_population as i64)),
+        ("Houses", houses.to_string()),
+        ("Highest tier", tier_name),
+        ("Buildings", sim.buildings.iter().filter(|b| b.owner_culture_id.is_none()).count().to_string()),
+        ("Cultures met", sim.cultures.iter().filter(|x| x.discovered).count().to_string()),
+        (
+            "Milestones",
+            format!("{} of {}", c.completed_milestones.len(), sim.registry.milestones.len()),
+        ),
+        ("Letters answered", c.seen_stories.len().to_string()),
+    ];
+    egui::Window::new("the_crowns_verdict")
+        .title_bar(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, -20.0])
+        .collapsible(false)
+        .resizable(false)
+        .frame(frame)
+        .default_width(500.0)
+        .show(ctx, |ui| {
+            ui.set_width(500.0);
+            let top = ui.max_rect();
+            ui.label(egui::RichText::new(date_label(c)).size(13.0).italics().color(INK_DIM));
+            ui.label(egui::RichText::new("The Crown's Verdict").size(22.0).strong().color(INK));
+            ui.label(egui::RichText::new(format!("{}: {}", c.charter.title(), sim.charter_goal(c.charter))).size(13.5).italics().color(INK_DIM));
+            ui.add_space(6.0);
+            let (rule, _) = ui.allocate_exact_size(egui::vec2(500.0, 2.0), egui::Sense::hover());
+            ui.painter().hline(rule.x_range(), rule.center().y, Stroke::new(1.0, PAPER_EDGE));
+            ui.add_space(6.0);
+            for para in [
+                "Governor,".to_string(),
+                format!("In the year {}, {}, word reached the Crown that {}.", year, span, deed),
+                "The terms of your charter are met, and the realm has the Crown's thanks. Rest on your honours, or build on as you please: the isles are yours.".to_string(),
+            ] {
+                ui.label(egui::RichText::new(para).size(15.5).color(INK));
+                ui.add_space(4.0);
+            }
+            ui.add_space(4.0);
+            egui::Frame::new()
+                .stroke(Stroke::new(1.0, PAPER_EDGE))
+                .corner_radius(CornerRadius::same(2))
+                .inner_margin(egui::Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(474.0);
+                    ui.label(egui::RichText::new("The realm at the verdict").size(13.0).strong().color(INK));
+                    egui::Grid::new("verdict_ledger").num_columns(2).spacing([24.0, 2.0]).show(ui, |ui| {
+                        for (k, v) in &ledger {
+                            ui.label(egui::RichText::new(*k).size(13.5).color(INK_DIM));
+                            ui.label(egui::RichText::new(v).size(13.5).strong().color(INK));
+                            ui.end_row();
+                        }
+                    });
+                });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let build_on = egui::Button::new(egui::RichText::new("Build on").size(15.0).strong().color(PARCHMENT))
+                    .fill(STAMP)
+                    .stroke(Stroke::new(1.0, PAPER_EDGE))
+                    .min_size(egui::vec2(245.0, 30.0));
+                if ui.add(build_on).clicked() {
+                    action = Some(VerdictAction::BuildOn);
+                }
+                let to_title = egui::Button::new(egui::RichText::new("Return to the title").size(15.0).color(PARCHMENT))
+                    .fill(STAMP)
+                    .stroke(Stroke::new(1.0, PAPER_EDGE))
+                    .min_size(egui::vec2(245.0, 30.0));
+                if ui.add(to_title).clicked() {
+                    action = Some(VerdictAction::ToTitle);
+                }
+            });
+            let sc = egui::pos2(top.right() - 22.0, top.top() + 14.0);
+            let p = ui.painter();
+            p.circle_filled(sc, 17.0, SEAL_DARK);
+            p.circle_filled(sc, 15.0, SEAL);
+            p.circle_stroke(sc, 10.5, Stroke::new(1.2, SEAL_DARK));
+            p.text(sc, egui::Align2::CENTER_CENTER, "C", egui::FontId::proportional(15.0), Color32::from_rgb(222, 150, 130));
+        });
+    action
 }
 
 fn draw_entries(ui: &mut egui::Ui, sim: &Simulation) {
@@ -330,6 +520,28 @@ pub fn draw_milestone_tracker(ui: &mut egui::Ui, sim: &Simulation) -> bool {
                         .size(13.5)
                         .color(PARCHMENT),
                 );
+            }
+        }
+        let c = &sim.chronicle;
+        if c.charter != CharterKind::Free {
+            ui.add_space(2.0);
+            match (c.charter_met_year, sim.charter_progress()) {
+                (Some(year), _) => {
+                    ui.label(
+                        egui::RichText::new(format!("{}: met in {}", c.charter.title(), year))
+                            .size(12.5)
+                            .color(Color32::from_rgb(152, 214, 140)),
+                    );
+                }
+                (None, Some((have, need))) => {
+                    ui.label(
+                        egui::RichText::new(format!("Charter · {} · {}", c.charter.title(), progress_text(have, need)))
+                            .size(12.5)
+                            .color(BRASS_BRIGHT),
+                    )
+                    .on_hover_text(sim.charter_goal(c.charter));
+                }
+                _ => {}
             }
         }
         ui.add_space(2.0);

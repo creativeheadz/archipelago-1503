@@ -90,6 +90,8 @@ pub fn tick_showcase_screenshots(
         ui.status_banner = None;
         ui.show_whats_new = false;
         ui.suppress_letters = true;
+        ui.show_title = false;
+        game.sim.paused = false;
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -213,6 +215,16 @@ pub fn tick_showcase_screenshots(
             ("sand_pit", -8, 3),
         ] {
             let _ = try_place_fn(&mut game.sim, def, era_tile.0 + dx, era_tile.1 + dy, 9);
+        }
+
+        // The Great Lighthouse on the nearest shore, a wonder for the Manufactories age
+        if let Some(pos) = [(0, 0), (-8, 6), (8, -6)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "great_lighthouse", era_tile.0 + dx, era_tile.1 + dy, 16))
+        {
+            r.era_checks.push(("check_great_lighthouse".into(), pos.0, pos.1));
+        } else {
+            eprintln!("showcase: could not place great_lighthouse");
         }
 
         // An Age of Steam quarter: Machinists' terraces round a Market Hall, with the works,
@@ -452,7 +464,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 367,
+            78 => 377,
             _ => 0,
         }
     } else if r.era_only {
@@ -467,7 +479,7 @@ pub fn tick_showcase_screenshots(
             110 => 166,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 0 => 151,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 30 => 152,
-            f if f == checks_end + 8 => 367,
+            f if f == checks_end + 8 => 377,
             _ => 0,
         }
     } else {
@@ -562,11 +574,15 @@ pub fn tick_showcase_screenshots(
         151 if r.era_only => {
             let i = ((r.frame - 120) / 40) as usize;
             let (name, cx, cz) = r.era_checks[i].clone();
-            let fy = if name == "check_airship" { 2.6 } else { 0.6 };
+            let (fy, dist) = match name.as_str() {
+                "check_airship" => (2.6, 6.0),
+                "check_great_lighthouse" => (2.3, 8.5),
+                _ => (0.6, 6.0),
+            };
             rig.focus = Vec3::new(cx, fy, cz);
             rig.target_focus = rig.focus;
-            rig.distance = 6.0;
-            rig.target_distance = 6.0;
+            rig.distance = dist;
+            rig.target_distance = dist;
             rig.yaw = 0.2;
             rig.target_yaw = 0.2;
             rig.pitch = 0.55;
@@ -796,7 +812,27 @@ pub fn tick_showcase_screenshots(
             let path = r.out_dir.join("chronicle_letter.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        367 if !r.verify_ui => {
+        // The title screen, on its page for founding a new realm under a charter
+        358 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            ui.show_title = true;
+            ui.title_from_game = false;
+            ui.title_page = crate::title::PAGE_FOUND;
+            ui.new_charter = sim_core::CharterKind::LongRoad;
+            ui.new_seed = 1503;
+            rig.focus = Vec3::new(r.center_x + 1.0, 0.0, r.center_z - 1.0);
+            rig.target_focus = rig.focus;
+            rig.distance = 21.0;
+            rig.target_distance = 21.0;
+            rig.yaw = 2.6;
+            rig.target_yaw = 2.6;
+            rig.pitch = 0.50;
+            rig.target_pitch = 0.50;
+        }
+        372 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            let path = r.out_dir.join("title_screen.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        377 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}
