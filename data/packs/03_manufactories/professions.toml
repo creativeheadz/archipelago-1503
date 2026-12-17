@@ -1,0 +1,88 @@
+[[professions]]
+id = "sand_digger"
+name = "Sand Digger"
+role = "harvester"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 3.6
+target_terrain = "sand"
+color = [0.80, 0.72, 0.52]
+description = "Shovels clean quartz sand from the beach for the glassworks."
+
+[[professions]]
+id = "glassblower"
+name = "Glassblower"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.5
+color = [0.50, 0.72, 0.74]
+description = "Melts quartz sand over charcoal and blows it into panes and bottles."
+
+[[professions]]
+id = "papermaker"
+name = "Papermaker"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.2
+color = [0.86, 0.82, 0.70]
+description = "Beats wood pulp under the mill's hammers and lifts it into sheets."
+
+[[professions]]
+id = "printer"
+name = "Printer"
+role = "crafter"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 4.6
+color = [0.30, 0.28, 0.32]
+description = "Sets type, inks it with lampblack and pulls printed pages from the press."
+
+[[professions]]
+id = "clocksmith"
+name = "Clocksmith"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 5.2
+color = [0.74, 0.58, 0.30]
+description = "Files steel wheels and fits them behind glass faces."
+
+[[professions]]
+id = "planter"
+name = "Coffee Planter"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.0
+color = [0.58, 0.30, 0.22]
+description = "Tends the coffee shrubs and picks the red cherries."
+
+[[professions]]
+id = "roaster"
+name = "Coffee Roaster"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 4.0
+color = [0.42, 0.28, 0.18]
+description = "Turns the roasting drum until the beans crack and darken."
+
+[[professions]]
+id = "musketeer"
+name = "Musketeer"
+role = "soldier"
+move_speed = 3.0
+carry_capacity = 0
+work_duration = 1.0
+max_hp = 95
+attack_damage = 24
+attack_range = 4.6
+attack_cooldown = 1.9
+building_damage_mult = 0.7
+train_time = 10.0
+train_cost = { gold = 110, steel = 1, tools = 1 }
+unlock_tier = "notables"
+color = [0.30, 0.34, 0.52]
+description = "A drilled soldier with a matchlock musket: slow to reload, hard-hitting, and good against walls."

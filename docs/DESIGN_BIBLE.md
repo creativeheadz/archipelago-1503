@@ -235,6 +235,7 @@ dirt, canvas, and later iron plate, glass and solar slate.
 | Homesteaders | 1.5 | Timber frame, plaster | Thatch or wood shingle | Small glazed windows, brick chimney, bench |
 | Townsfolk | 2 | Stone ground floor, jettied frame above | Clay tile, dormer | Coloured shutters, lantern by the door, flower box |
 | Guildfolk | 2.5–3 | Brick or plaster, shaped street gable | Tile or slate | Shop front, hoist beam, leaded bay, weathervane |
+| Notables | 3 | Brick with stone bands, or smooth plaster | Slate, hipped | Sash windows, columned door case, glazed bay, iron railings, gable clock |
 
 Later tiers are defined in section 10.
 
@@ -367,12 +368,15 @@ Decided 2026-12-14, shipped in v0.2.9, tier names confirmed by Andrei the same d
 - The game is called **Archipelago**. The repository, AppImage file and data folder keep the
   technical slug `archipelago-1503` until a migration release (roadmap ID-03).
 - Player-facing text, pack names, code and documentation never name other games.
-- Population tiers are **Founders, Homesteaders, Townsfolk, Guildfolk** and **Digital
-  Citizens**. Their internal ids (`pioneers`, `settlers`, `citizens`, `merchants`,
-  `innovators`) are unchanged so saves and custom packs keep working. Working names for the
-  later tiers: Notables, Machinists, Moderns.
+- Population tiers are **Founders, Homesteaders, Townsfolk, Guildfolk, Notables** and
+  **Digital Citizens**. Their internal ids (`pioneers`, `settlers`, `citizens`, `merchants`,
+  `notables`, `innovators`) are unchanged so saves and custom packs keep working. Notables
+  arrived with the Age of Manufactories in v0.2.12. Working names for the later tiers:
+  Machinists, Moderns.
 - The basic dwelling is simply the **House**.
-- Packs are `dawn` (Dawn of the Archipelago), `forge_academy` and `digital_age`.
+- Packs are `dawn` (Dawn of the Archipelago), `forge_academy`, `manufactories` (The Age of
+  Manufactories) and `digital_age`. Folder numbers follow the ages (`03_manufactories`,
+  `05_digital_age`), leaving `04_` for the Age of Steam.
 
 ## 18. How assets get made
 
@@ -407,7 +411,7 @@ Before any new or changed asset ships:
 
 | Id | Decision | Recommendation |
 | :--- | :--- | :--- |
-| D1 | Tier display names | **Decided**: Founders, Homesteaders, Townsfolk, Guildfolk, Digital Citizens (section 17) |
+| D1 | Tier display names | **Decided**: Founders, Homesteaders, Townsfolk, Guildfolk, Digital Citizens (section 17); Notables added in v0.2.12 |
 | D2 | Direction name and pillars in section 1 | Accept "Lantern Diorama" as the working direction, revisit after R02–R04 screenshots |
 | D3 | Narrow field of view (model-village look) | Try 28 degrees in R02 with a menu toggle back to the current view |
 | D4 | Fonts | Pick from two OFL pairings shown in R13 |

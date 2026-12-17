@@ -1,0 +1,116 @@
+//! The What's New panel: shown on the first launch of a new version with that release's
+//! highlights and its "Test it" steps, and reachable again from the Game Menu.
+
+use crate::ui_art::{BRASS, BRASS_BRIGHT, PARCHMENT, PARCHMENT_DIM};
+use bevy_egui::egui;
+
+pub struct ReleaseNote {
+    pub version: &'static str,
+    pub title: &'static str,
+    pub highlights: &'static [&'static str],
+    pub test_it: &'static [&'static str],
+}
+
+/// Newest first. The first entry is the release this build ships.
+pub const RELEASE_NOTES: &[ReleaseNote] = &[
+    ReleaseNote {
+        version: "0.2.12",
+        title: "The Age of Manufactories",
+        highlights: &[
+            "A new age between Guildfolk and Digital Citizens: the Notables, who read printed books, drink coffee, keep time by the clock and study at the University.",
+            "Nine new buildings: Quartz Sand Pit, Glassworks (a tall brick glass cone), Paper Mill with a turning water wheel, Printing House, Clockmaker with a working clock tower, Coffee Plantation, Coffee Roastery, Coffee House and Emporium, plus the University.",
+            "Three new Notables' houses: a brick town house with a columned door, a villa with a glazed bay, and a shop-front house with a clock in its gable.",
+            "Musketeers drill at the Town Barracks once the realm has Notables.",
+            "House upgrade hints now say what is missing in plain words, such as 'Coffee House in reach' or 'Books'.",
+            "Saves from earlier versions pick up the new age automatically; Guildfolk carry on towards Notables.",
+        ],
+        test_it: &[
+            "Load a save with Guildfolk (or reach Guildfolk) and open the Industry tab: Glassworks, Paper Mill and Printing House are there. Gather Quartz Sand with a Sand Pit by a beach.",
+            "Build a Coffee Plantation, a Coffee Roastery and a Coffee House, then an Emporium near your Guildfolk houses.",
+            "Click a Guildfolk house: the inspector lists what it needs 'to become Notables'. Meet it and watch the house rebuild itself in slate and brick.",
+            "Zoom in on the Paper Mill's water wheel and the Clockmaker's tower: both move.",
+            "With Notables in town, select the Town Barracks and train a Musketeer.",
+        ],
+    },
+    ReleaseNote {
+        version: "0.2.11",
+        title: "War Means War",
+        highlights: &[
+            "Soldiers besiege enemy buildings; rivals muster garrisons and their towers fire back.",
+            "Take a rival's Contor to force a surrender: demand tribute or annex the island.",
+            "Cobbled Roads, roads drawn by dragging, a pause badge and double-click to select a unit type.",
+        ],
+        test_it: &[
+            "Declare war in Diplomacy, ship soldiers to the rival's island and right-click a building.",
+        ],
+    },
+];
+
+/// The release note for `version`, if this build carries one.
+pub fn note_for(version: &str) -> Option<&'static ReleaseNote> {
+    RELEASE_NOTES.iter().find(|n| n.version == version)
+}
+
+/// Draws the panel; returns false once the player closes it.
+pub fn draw_whats_new(ctx: &egui::Context, version: &str) -> bool {
+    let Some(note) = note_for(version).or_else(|| RELEASE_NOTES.first()) else {
+        return false;
+    };
+    let mut open = true;
+    let mut dismissed = false;
+    let max_h = (ctx.content_rect().height() - 160.0).max(240.0);
+    egui::Window::new(format!("What's New in Archipelago v{}", note.version))
+        .open(&mut open)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .collapsible(false)
+        .resizable(false)
+        .default_width(560.0)
+        .show(ctx, |ui| {
+            ui.set_max_width(560.0);
+            ui.label(egui::RichText::new(note.title).size(19.0).strong().color(BRASS_BRIGHT));
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+                for h in note.highlights {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new("•").color(BRASS));
+                        ui.label(egui::RichText::new(*h).color(PARCHMENT));
+                    });
+                }
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Test it").size(16.0).strong().color(BRASS_BRIGHT));
+                for (i, step) in note.test_it.iter().enumerate() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(format!("{}.", i + 1)).color(BRASS));
+                        ui.label(egui::RichText::new(*step).color(PARCHMENT));
+                    });
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("You can open this again from the Game Menu (Esc).")
+                    .small()
+                    .color(PARCHMENT_DIM),
+            );
+            ui.vertical_centered(|ui| {
+                if ui
+                    .button(egui::RichText::new("To the islands").strong().color(BRASS_BRIGHT))
+                    .clicked()
+                {
+                    dismissed = true;
+                }
+            });
+        });
+    open && !dismissed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn this_build_ships_a_release_note_with_test_steps() {
+        let note = note_for(env!("CARGO_PKG_VERSION")).expect("a release note for this version");
+        assert!(!note.test_it.is_empty());
+        assert_eq!(RELEASE_NOTES[0].version, env!("CARGO_PKG_VERSION"));
+    }
+}

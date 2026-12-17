@@ -1,0 +1,103 @@
+# Age of Manufactories: Notables slot in above Guildfolk.
+# The ladder runs in `order`, so Notables (5) sit between Guildfolk (4) and Digital Citizens (7).
+
+# What Guildfolk need before their homes grow into Notables' houses
+[[tier_patches]]
+target_tier_before = "notables"
+# Read only by engines older than v0.2.12, which link the ladder by hand. Newer engines use
+# target_tier_before above and follow each tier's `order`.
+target_tier_id = "merchants"
+set_next_tier_id = "notables"
+add_required_buildings = ["glassworks", "printing_house"]
+add_service_needs = [{ service_tag = "coffeehouse", required_for_upgrade = true }]
+add_needs = [
+    { resource_or_tag = "books", rate_per_10_pop_per_min = 0.9, required_for_upgrade = true, stall_price_gold = 30 },
+    { resource_or_tag = "coffee", rate_per_10_pop_per_min = 1.0, required_for_upgrade = true, stall_price_gold = 26 },
+]
+
+[[tiers]]
+id = "notables"
+name = "Notables"
+order = 5
+max_residents_per_house = 52
+base_tax_per_pop_per_min = 10.5
+min_island_pop_for_upgrade = 380
+upgrade_cost = { bricks = 6, glass = 4, steel = 2 }
+roof_color = [0.34, 0.38, 0.42]
+wall_color = [0.90, 0.84, 0.70]
+
+[[tiers.needs]]
+resource_or_tag = "food"
+rate_per_10_pop_per_min = 3.1
+required_for_upgrade = true
+stall_price_gold = 6
+
+[[tiers.needs]]
+resource_or_tag = "cloth"
+rate_per_10_pop_per_min = 2.0
+required_for_upgrade = true
+stall_price_gold = 14
+
+[[tiers.needs]]
+resource_or_tag = "alcohol"
+rate_per_10_pop_per_min = 1.6
+required_for_upgrade = true
+stall_price_gold = 15
+
+[[tiers.needs]]
+resource_or_tag = "salt"
+rate_per_10_pop_per_min = 1.5
+required_for_upgrade = true
+stall_price_gold = 20
+
+[[tiers.needs]]
+resource_or_tag = "books"
+rate_per_10_pop_per_min = 1.3
+required_for_upgrade = true
+stall_price_gold = 30
+
+[[tiers.needs]]
+resource_or_tag = "coffee"
+rate_per_10_pop_per_min = 1.5
+required_for_upgrade = true
+stall_price_gold = 26
+
+[[tiers.needs]]
+resource_or_tag = "glass"
+rate_per_10_pop_per_min = 0.8
+required_for_upgrade = true
+stall_price_gold = 26
+
+[[tiers.needs]]
+resource_or_tag = "clocks"
+rate_per_10_pop_per_min = 0.6
+required_for_upgrade = true
+stall_price_gold = 46
+
+[[tiers.service_needs]]
+service_tag = "market"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "chapel"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "tavern"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "coffeehouse"
+required_for_upgrade = true
+
+[[tiers.service_needs]]
+service_tag = "university"
+required_for_upgrade = true
+
+# Digital Citizens, at the top of the ladder, still read and still drink coffee.
+[[tier_patches]]
+target_tier_id = "innovators"
+add_needs = [
+    { resource_or_tag = "books", rate_per_10_pop_per_min = 1.0, required_for_upgrade = false, stall_price_gold = 30 },
+    { resource_or_tag = "coffee", rate_per_10_pop_per_min = 1.2, required_for_upgrade = false, stall_price_gold = 26 },
+]

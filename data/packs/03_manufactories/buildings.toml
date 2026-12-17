@@ -1,0 +1,189 @@
+# Age of Manufactories: glass, paper, books, clocks and coffee
+
+[[buildings]]
+id = "sand_pit"
+name = "Quartz Sand Pit"
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "sand"
+nearby_radius = 4.5
+gold_cost = 70
+resource_cost = { wood = 4, tools = 1 }
+upkeep_per_min = 5.0
+profession = "sand_digger"
+cycle_seconds = 5.0
+outputs = { quartz_sand = 1 }
+unlock_tier = "merchants"
+archetype = "quarry"
+color = [0.84, 0.76, 0.56]
+description = "Diggers carry pale quartz sand up from the beach. Place it within reach of a sandy shore."
+
+[[buildings]]
+id = "glassworks"
+name = "Glassworks"
+max_hp = 700
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 190
+resource_cost = { bricks = 8, tools = 3 }
+upkeep_per_min = 11.0
+profession = "glassblower"
+cycle_seconds = 6.5
+inputs = { quartz_sand = 1, charcoal = 1 }
+outputs = { glass = 1 }
+unlock_tier = "merchants"
+archetype = "kiln"
+color = [0.36, 0.60, 0.62]
+description = "A tall brick cone over a charcoal furnace melts Quartz Sand into Glass for windows, bottles and clock faces."
+
+[[buildings]]
+id = "paper_mill"
+name = "Paper Mill"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "water"
+nearby_radius = 3.5
+gold_cost = 150
+resource_cost = { wood = 8, stone = 4, tools = 2 }
+upkeep_per_min = 8.0
+profession = "papermaker"
+cycle_seconds = 6.0
+inputs = { wood = 1 }
+outputs = { paper = 1 }
+unlock_tier = "merchants"
+archetype = "workshop"
+color = [0.84, 0.78, 0.62]
+description = "A water wheel drives the hammers that beat Wood into pulp for Paper. Build it beside the water."
+
+[[buildings]]
+id = "printing_house"
+name = "Printing House"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 210
+resource_cost = { wood = 6, bricks = 6, tools = 3 }
+upkeep_per_min = 12.0
+profession = "printer"
+cycle_seconds = 7.0
+inputs = { paper = 1, charcoal = 1 }
+outputs = { books = 1 }
+unlock_tier = "merchants"
+unlock_required_buildings = ["paper_mill"]
+archetype = "workshop"
+color = [0.44, 0.24, 0.30]
+description = "Presses Paper and lampblack ink from Charcoal into Books. Guildfolk need Books before they become Notables."
+
+[[buildings]]
+id = "clockmaker"
+name = "Clockmaker"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 240
+resource_cost = { bricks = 6, steel = 2, tools = 3 }
+upkeep_per_min = 13.0
+profession = "clocksmith"
+cycle_seconds = 8.0
+inputs = { steel = 1, glass = 1 }
+outputs = { clocks = 1 }
+unlock_tier = "notables"
+archetype = "workshop"
+color = [0.72, 0.56, 0.28]
+description = "Fits Steel wheels behind Glass faces. Notables want a Clock on every mantel."
+
+[[buildings]]
+id = "coffee_plantation"
+name = "Coffee Plantation"
+category = "gathering"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 130
+resource_cost = { wood = 6, tools = 2 }
+upkeep_per_min = 8.0
+profession = "planter"
+cycle_seconds = 6.0
+outputs = { coffee_beans = 1 }
+unlock_tier = "merchants"
+archetype = "farm"
+color = [0.56, 0.30, 0.20]
+description = "Rows of glossy shrubs under shade trees yield red Coffee Cherries."
+
+[[buildings]]
+id = "coffee_roastery"
+name = "Coffee Roastery"
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 150
+resource_cost = { wood = 6, bricks = 4, tools = 2 }
+upkeep_per_min = 9.0
+profession = "roaster"
+cycle_seconds = 5.5
+inputs = { coffee_beans = 1 }
+outputs = { coffee = 1 }
+unlock_tier = "merchants"
+archetype = "workshop"
+color = [0.40, 0.26, 0.18]
+description = "Roasts Coffee Cherries into dark, fragrant Coffee for the coffee houses."
+
+[[buildings]]
+id = "coffeehouse"
+name = "Coffee House"
+max_hp = 800
+category = "civic"
+footprint = [2, 3]
+placement = "land"
+gold_cost = 180
+resource_cost = { wood = 6, bricks = 6, tools = 2 }
+upkeep_per_min = 9.0
+influence_radius = 14.0
+service_tags = ["coffeehouse"]
+sells_resources = ["coffee"]
+unlock_tier = "merchants"
+archetype = "tavern"
+color = [0.46, 0.30, 0.20]
+description = "Serves Coffee and the latest news sheet. Guildfolk need one in reach before they become Notables."
+
+[[buildings]]
+id = "emporium"
+name = "Emporium"
+max_hp = 600
+category = "civic"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 160
+resource_cost = { wood = 4, bricks = 6, tools = 2 }
+upkeep_per_min = 6.0
+influence_radius = 12.0
+sells_resources = ["books", "glass", "clocks"]
+unlock_tier = "merchants"
+archetype = "stall"
+color = [0.30, 0.42, 0.54]
+description = "A glazed shop front selling Books, Glassware and Clocks to nearby houses."
+
+[[buildings]]
+id = "university"
+name = "University"
+max_hp = 1100
+category = "civic"
+footprint = [3, 3]
+placement = "land"
+gold_cost = 320
+resource_cost = { bricks = 12, glass = 4, tools = 4 }
+upkeep_per_min = 16.0
+influence_radius = 18.0
+service_tags = ["university"]
+unlock_tier = "notables"
+behavior_id = "academy_research"
+archetype = "academy"
+color = [0.42, 0.30, 0.44]
+description = "Lecture halls round a quadrangle under a clock tower. Notables need one in reach, and it speeds research by a third."
+
+# Drilled musketeers train at the Town Barracks once the realm has Notables.
+[[building_patches]]
+target_building_id = "barracks"
+add_trainable_units = ["musketeer"]

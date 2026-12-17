@@ -10,6 +10,7 @@ mod state;
 mod textures;
 mod ui_art;
 mod updater;
+mod whats_new;
 mod world_render;
 
 use autosave::{
@@ -44,6 +45,14 @@ fn resolve_packs_dir() -> PathBuf {
     }
     if let Some(synced) = updater::synced_packs_override_dir() {
         return synced;
+    }
+    // Set by the AppImage launcher: the packs bundled inside the image. Checked after the
+    // synced content so the self-updater's pack downloads take effect inside the AppImage.
+    if let Ok(env_dir) = std::env::var("ARCHIPELAGO_BUNDLED_PACKS_DIR") {
+        let candidate = PathBuf::from(env_dir);
+        if candidate.exists() {
+            return candidate;
+        }
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let candidate = cwd.join("data").join("packs");
@@ -85,6 +94,12 @@ fn resolve_assets_dir() -> PathBuf {
     }
     if let Some(synced) = updater::synced_assets_override_dir() {
         return synced;
+    }
+    if let Ok(env_dir) = std::env::var("ARCHIPELAGO_BUNDLED_ASSETS_DIR") {
+        let candidate = PathBuf::from(env_dir);
+        if candidate.exists() {
+            return candidate;
+        }
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let candidate = cwd.join("assets");

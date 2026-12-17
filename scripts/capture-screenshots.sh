@@ -5,6 +5,7 @@
 #   ./scripts/capture-screenshots.sh            # all README shots into assets/screenshots/
 #   ./scripts/capture-screenshots.sh /tmp/shots # into another folder
 #   SIEGE_ONLY=1 ./scripts/capture-screenshots.sh /tmp/shots   # only the staged siege
+#   ERA_ONLY=1 ./scripts/capture-screenshots.sh /tmp/shots     # only the Age of Manufactories quarter
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,6 +26,7 @@ trap 'rm -rf "$SCRATCH"' EXIT
 XDG_DATA_HOME="$SCRATCH/data" \
 ARCHIPELAGO_SCREENSHOT_DIR="$OUT_DIR" \
 ARCHIPELAGO_SCREENSHOT_SIEGE_ONLY="${SIEGE_ONLY:-0}" \
+ARCHIPELAGO_SCREENSHOT_ERA_ONLY="${ERA_ONLY:-0}" \
 VK_ICD_FILENAMES="$LAVAPIPE_ICD" \
   timeout 600 xvfb-run -a -s "-screen 0 1440x900x24" "$ROOT_DIR/target/release/game_client" >"$SCRATCH/run.log" 2>&1 \
   || { echo "ERROR: capture run failed; last lines of its log:"; tail -n 20 "$SCRATCH/run.log"; exit 1; }

@@ -105,7 +105,8 @@ impl UiIconBank {
         let res_ids = [
             "gold", "wood", "stone", "tools", "bricks", "fish", "meat", "wool", "cloth", "hops",
             "alcohol", "charcoal", "iron_ore", "iron", "brine", "salt", "steel", "manuscripts",
-            "silicon", "microchips", "electronics", "composite",
+            "silicon", "microchips", "electronics", "composite", "quartz_sand", "glass", "paper",
+            "books", "clocks", "coffee_beans", "coffee",
         ];
         for id in res_ids {
             let img = paint_resource_icon(id);
@@ -151,6 +152,16 @@ impl UiIconBank {
             "tech_stall",
             "data_tower",
             "aerodrome",
+            "sand_pit",
+            "glassworks",
+            "paper_mill",
+            "printing_house",
+            "clockmaker",
+            "coffee_plantation",
+            "coffee_roastery",
+            "coffeehouse",
+            "emporium",
+            "university",
             // Archetype fallbacks for custom user packs
             "house",
             "cabin",
@@ -345,6 +356,53 @@ fn paint_resource_icon(id: &str) -> ColorImage {
         "composite" => {
             c.tri(8, 25, 18, 9, 28, 25, Color32::from_rgb(82, 96, 114));
             c.tri(13, 25, 21, 12, 29, 25, Color32::from_rgb(142, 164, 188));
+        }
+        "quartz_sand" => {
+            c.tri(18, 9, 5, 28, 31, 28, Color32::from_rgb(220, 204, 156));
+            c.tri(18, 9, 18, 28, 31, 28, Color32::from_rgb(196, 178, 128));
+            for (x, y) in [(14, 20), (20, 17), (23, 24), (11, 25), (17, 25)] {
+                c.put(x, y, Color32::from_rgb(250, 244, 222));
+            }
+        }
+        "glass" => {
+            c.rect(13, 14, 23, 29, Color32::from_rgb(108, 170, 168));
+            c.rect(16, 7, 20, 14, Color32::from_rgb(108, 170, 168));
+            c.rect(15, 6, 21, 8, Color32::from_rgb(80, 132, 130));
+            c.rect(15, 16, 17, 26, Color32::from_rgb(190, 232, 228));
+        }
+        "paper" => {
+            c.rect(9, 13, 27, 28, Color32::from_rgb(196, 184, 150));
+            c.rect(8, 11, 26, 26, Color32::from_rgb(226, 216, 186));
+            c.rect(7, 9, 25, 24, Color32::from_rgb(246, 240, 222));
+        }
+        "books" => {
+            c.rect(7, 10, 16, 29, Color32::from_rgb(120, 50, 62));
+            c.rect(17, 12, 27, 29, Color32::from_rgb(58, 84, 136));
+            c.rect(7, 13, 16, 14, Color32::from_rgb(218, 178, 84));
+            c.rect(7, 25, 16, 26, Color32::from_rgb(218, 178, 84));
+            c.rect(17, 15, 27, 16, Color32::from_rgb(218, 178, 84));
+            c.rect(17, 25, 27, 26, Color32::from_rgb(218, 178, 84));
+        }
+        "clocks" => {
+            c.circle(18, 18, 12, Color32::from_rgb(184, 146, 74));
+            c.circle(18, 18, 9, Color32::from_rgb(240, 230, 204));
+            c.rect(17, 10, 18, 18, Color32::from_rgb(36, 30, 26));
+            c.rect(18, 17, 24, 18, Color32::from_rgb(36, 30, 26));
+        }
+        "coffee_beans" => {
+            c.rect(18, 7, 26, 11, Color32::from_rgb(86, 136, 64));
+            c.circle(13, 20, 6, Color32::from_rgb(176, 44, 40));
+            c.circle(23, 22, 6, Color32::from_rgb(156, 36, 34));
+            c.circle(18, 14, 5, Color32::from_rgb(196, 56, 48));
+            c.circle(12, 18, 2, Color32::from_rgb(236, 128, 112));
+        }
+        "coffee" => {
+            c.rect(9, 15, 24, 27, Color32::from_rgb(236, 228, 210));
+            c.rect(11, 15, 22, 18, Color32::from_rgb(92, 58, 36));
+            c.rect(24, 18, 28, 23, Color32::from_rgb(236, 228, 210));
+            c.rect(6, 28, 28, 30, Color32::from_rgb(200, 188, 166));
+            c.rect(13, 7, 14, 12, Color32::from_rgb(200, 200, 200));
+            c.rect(18, 6, 19, 11, Color32::from_rgb(200, 200, 200));
         }
         _ => {
             c.circle(18, 18, 9, BRASS);
@@ -607,6 +665,116 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(27, 27, 35, 31, Color32::from_rgb(242, 198, 54));
             c.rect(7, 16, 21, 35, panel);
             c.circle(14, 16, 7, iron);
+        }
+        "sand_pit" => {
+            c.rect(4, 30, 44, 36, Color32::from_rgb(214, 196, 146));
+            c.tri(18, 30, 26, 16, 36, 30, Color32::from_rgb(222, 204, 152));
+            c.tri(26, 16, 26, 30, 36, 30, Color32::from_rgb(196, 176, 126));
+            c.rect(6, 20, 16, 31, timber);
+            c.tri(5, 20, 11, 14, 17, 20, roof_red);
+            c.rect(36, 10, 37, 26, dark_wood);
+            c.rect(34, 25, 39, 29, iron);
+        }
+        "glassworks" => {
+            c.tri(8, 38, 21, 4, 34, 38, brick);
+            c.rect(18, 3, 24, 8, Color32::from_rgb(70, 70, 76));
+            c.circle(21, 33, 4, Color32::from_rgb(255, 150, 44));
+            c.rect(33, 24, 43, 36, brick);
+            c.tri(32, 24, 38, 19, 44, 24, roof_slate);
+            c.rect(36, 28, 39, 33, aqua);
+        }
+        "paper_mill" => {
+            c.rect(6, 20, 28, 36, plaster);
+            c.rect(6, 28, 28, 36, stone);
+            c.tri(4, 20, 17, 10, 30, 20, roof_red);
+            c.rect(8, 35, 44, 40, sea);
+            c.circle(35, 28, 9, dark_wood);
+            c.circle(35, 28, 6, Color32::from_rgb(30, 24, 18));
+            c.rect(26, 27, 44, 29, timber);
+            c.rect(34, 19, 36, 37, timber);
+            c.circle(35, 28, 2, timber);
+        }
+        "printing_house" => {
+            c.rect(10, 26, 30, 37, brick);
+            c.rect(9, 15, 31, 26, plaster);
+            c.tri(8, 15, 20, 4, 32, 15, roof_slate);
+            c.rect(13, 29, 27, 35, Color32::from_rgb(250, 206, 96));
+            c.rect(32, 20, 41, 21, iron);
+            c.rect(35, 21, 42, 30, Color32::from_rgb(110, 62, 92));
+            c.rect(37, 24, 40, 27, plaster);
+        }
+        "clockmaker" => {
+            c.rect(6, 22, 26, 37, plaster);
+            c.tri(4, 22, 15, 14, 27, 22, roof_slate);
+            c.rect(9, 27, 21, 33, Color32::from_rgb(150, 196, 204));
+            c.rect(29, 10, 41, 37, brick);
+            c.tri(28, 10, 35, 2, 42, 10, Color32::from_rgb(112, 160, 140));
+            c.circle(35, 18, 5, Color32::from_rgb(236, 198, 108));
+            c.circle(35, 18, 3, Color32::from_rgb(242, 234, 212));
+            c.rect(35, 15, 35, 18, Color32::from_rgb(30, 26, 22));
+            c.rect(35, 18, 37, 18, Color32::from_rgb(30, 26, 22));
+        }
+        "coffee_plantation" => {
+            c.rect(4, 20, 14, 31, plaster);
+            c.tri(3, 20, 9, 14, 15, 20, roof_red);
+            for (row, y) in [24, 31, 38].iter().enumerate() {
+                for k in 0..4 {
+                    let x = 19 + k * 7 + (row as i32 % 2) * 2;
+                    c.circle(x, *y, 3, Color32::from_rgb(46, 92, 44));
+                    c.put(x + 1, *y - 1, Color32::from_rgb(214, 54, 44));
+                    c.put(x - 1, *y + 1, Color32::from_rgb(214, 54, 44));
+                }
+            }
+        }
+        "coffee_roastery" => {
+            c.rect(6, 20, 26, 37, brick);
+            c.tri(4, 20, 16, 11, 28, 20, roof_red);
+            c.circle(35, 31, 6, iron);
+            c.rect(31, 30, 39, 32, Color32::from_rgb(236, 198, 108));
+            c.rect(33, 9, 37, 25, brick);
+            c.tri(31, 10, 35, 4, 39, 10, copper);
+            c.rect(30, 37, 40, 39, Color32::from_rgb(255, 140, 40));
+        }
+        "coffeehouse" => {
+            c.rect(7, 13, 41, 33, plaster);
+            c.tri(5, 13, 24, 4, 43, 13, roof_slate);
+            c.rect(5, 22, 43, 25, Color32::from_rgb(220, 164, 50));
+            c.rect(11, 27, 16, 33, Color32::from_rgb(250, 206, 96));
+            c.rect(32, 27, 37, 33, Color32::from_rgb(250, 206, 96));
+            c.rect(21, 27, 27, 35, dark_wood);
+            c.circle(12, 39, 2, dark_wood);
+            c.circle(36, 39, 2, dark_wood);
+            c.rect(19, 15, 28, 19, Color32::from_rgb(236, 228, 210));
+            c.rect(21, 15, 26, 16, Color32::from_rgb(92, 58, 36));
+        }
+        "emporium" => {
+            c.rect(8, 12, 40, 36, brick);
+            c.tri(6, 12, 24, 3, 42, 12, roof_slate);
+            for i in 0..6 {
+                let col = if i % 2 == 0 {
+                    Color32::from_rgb(64, 96, 150)
+                } else {
+                    Color32::from_rgb(232, 224, 204)
+                };
+                c.rect(7 + i * 6, 20, 12 + i * 6, 23, col);
+            }
+            c.rect(10, 25, 38, 34, Color32::from_rgb(184, 146, 74));
+            c.rect(12, 26, 36, 33, Color32::from_rgb(150, 196, 204));
+            c.rect(15, 29, 17, 33, Color32::from_rgb(120, 50, 62));
+            c.circle(24, 29, 2, Color32::from_rgb(236, 198, 108));
+            c.rect(31, 28, 32, 33, Color32::from_rgb(80, 150, 140));
+        }
+        "university" => {
+            c.rect(4, 20, 44, 37, stone);
+            c.tri(3, 20, 12, 14, 21, 20, roof_slate);
+            c.tri(27, 20, 36, 14, 45, 20, roof_slate);
+            c.rect(19, 12, 29, 37, Color32::from_rgb(176, 178, 180));
+            c.tri(18, 12, 24, 1, 30, 12, Color32::from_rgb(112, 160, 140));
+            c.circle(24, 18, 3, Color32::from_rgb(242, 234, 212));
+            c.rect(21, 29, 27, 37, Color32::from_rgb(60, 48, 36));
+            for x in [8, 14, 33, 39] {
+                c.rect(x, 25, x + 2, 30, Color32::from_rgb(250, 206, 96));
+            }
         }
         _ => {
             c.rect(10, 20, 38, 36, timber);

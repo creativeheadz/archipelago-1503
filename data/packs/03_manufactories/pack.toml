@@ -1,0 +1,8 @@
+id = "manufactories"
+name = "Age of Manufactories"
+version = "0.1.0"
+author = "Andrei"
+description = "The age between the guilds and the machines: quartz sand and glass, paper mills and printed books, clockmakers, coffee from the plantations, and Notables who read, keep time and argue in coffee houses."
+load_order = 24
+enabled_by_default = true
+requires = ["forge_academy"]

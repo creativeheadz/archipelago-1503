@@ -1,0 +1,57 @@
+# Age of Manufactories: goods between the guild town and the steam works
+
+[[resources]]
+id = "quartz_sand"
+name = "Quartz Sand"
+category = "raw"
+market_price = 6
+starting_amount = 0
+color = [0.86, 0.80, 0.62]
+
+[[resources]]
+id = "glass"
+name = "Glass"
+category = "processed"
+market_price = 22
+starting_amount = 0
+color = [0.62, 0.80, 0.80]
+
+[[resources]]
+id = "paper"
+name = "Paper"
+category = "processed"
+market_price = 14
+starting_amount = 0
+color = [0.92, 0.88, 0.76]
+
+[[resources]]
+id = "books"
+name = "Books"
+category = "consumer"
+market_price = 30
+starting_amount = 0
+color = [0.52, 0.26, 0.24]
+
+[[resources]]
+id = "clocks"
+name = "Clocks"
+category = "consumer"
+market_price = 42
+starting_amount = 0
+color = [0.78, 0.62, 0.30]
+
+[[resources]]
+id = "coffee_beans"
+name = "Coffee Cherries"
+category = "raw"
+market_price = 9
+starting_amount = 0
+color = [0.70, 0.22, 0.20]
+
+[[resources]]
+id = "coffee"
+name = "Coffee"
+category = "consumer"
+market_price = 26
+starting_amount = 0
+color = [0.38, 0.24, 0.16]

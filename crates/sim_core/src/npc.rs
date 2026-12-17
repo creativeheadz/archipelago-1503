@@ -21,6 +21,10 @@ pub enum HatStyle {
     FeatheredCap,
     KettleHelm,
     CorsairBandana,
+    /// Felt tricorne of the musket age
+    Tricorne,
+    /// Flat cloth cap of the steam works
+    FlatCap,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +41,7 @@ pub enum NpcAccessory {
     FishingRod,
     SwordAndShield,
     Cutlass,
+    Musket,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,6 +238,10 @@ impl NpcProfile {
             "scout" => (HatStyle::FeatheredCap, NpcAccessory::Cloak),
             "militiaman" => (HatStyle::KettleHelm, NpcAccessory::SwordAndShield),
             "crossbowman" => (HatStyle::KettleHelm, NpcAccessory::Bow),
+            "musketeer" => (HatStyle::Tricorne, NpcAccessory::Musket),
+            "sand_digger" => (HatStyle::StrawBrim, NpcAccessory::Pickaxe),
+            "glassblower" | "clocksmith" | "printer" => (HatStyle::WorkCap, NpcAccessory::Apron),
+            "papermaker" | "planter" | "roaster" => (HatStyle::WoolCap, NpcAccessory::Apron),
             "raider" => (HatStyle::CorsairBandana, NpcAccessory::Cutlass),
             _ if is_shopper => (
                 match h % 4 {
@@ -256,6 +265,9 @@ impl NpcProfile {
             "villager" => "Ready to build or gather wherever needed.",
             "scout" => "Scanning the horizon for uncharted coves.",
             "militiaman" => "Keeping watch over the settlement roads.",
+            "musketeer" => "Powder dry, match lit, eyes on the shore.",
+            "printer" => "The ink is drying on tomorrow's news sheet.",
+            "glassblower" => "The furnace is hot enough to sing today.",
             "raider" => "Waiting for a poorly guarded shore...",
             _ => "Checking the market stalls for fresh wares.",
         };

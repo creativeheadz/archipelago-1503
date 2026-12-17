@@ -524,6 +524,59 @@ fn spawn_articulated_person(
                             .with_scale(Vec3::new(0.18, 0.14, 0.45)),
                     ));
                 }
+                HatStyle::Tricorne => {
+                    let felt_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Cloth,
+                        [0.17, 0.16, 0.18],
+                    );
+                    // Low crown, then three brim edges turned up into a triangle
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(felt_mat.clone()),
+                        Transform::from_xyz(0.0, 0.46, 0.0).with_scale(Vec3::new(0.98, 0.34, 0.98)),
+                    ));
+                    for k in 0..3 {
+                        let a = k as f32 * std::f32::consts::TAU / 3.0;
+                        h.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(felt_mat.clone()),
+                            Transform::from_xyz(a.sin() * 0.50, 0.42, a.cos() * 0.50)
+                                .with_rotation(
+                                    Quat::from_rotation_y(a) * Quat::from_rotation_x(-0.55),
+                                )
+                                .with_scale(Vec3::new(1.10, 0.10, 0.30)),
+                        ));
+                    }
+                    h.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(brass_mat.clone()),
+                        Transform::from_xyz(0.34, 0.50, 0.42).with_scale(Vec3::splat(0.14)),
+                    ));
+                }
+                HatStyle::FlatCap => {
+                    let cap_mat = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Cloth,
+                        [0.30, 0.29, 0.27],
+                    );
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(cap_mat.clone()),
+                        Transform::from_xyz(0.0, 0.40, -0.02).with_scale(Vec3::new(1.14, 0.22, 1.18)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(cap_mat),
+                        Transform::from_xyz(0.0, 0.34, 0.52)
+                            .with_rotation(Quat::from_rotation_x(0.20))
+                            .with_scale(Vec3::new(0.84, 0.06, 0.40)),
+                    ));
+                }
             }
         })
         .id();
@@ -671,6 +724,23 @@ fn spawn_articulated_person(
                         Mesh3d(bank.cube.clone()),
                         MeshMaterial3d(steel_mat.clone()),
                         Transform::from_xyz(0.0, -0.15, 0.17).with_scale(Vec3::new(0.09, 0.07, 0.07)),
+                    ));
+                }
+                NpcAccessory::Musket => {
+                    // Walnut stock under the arm, long iron barrel shouldered forward
+                    j.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(wood_mat.clone()),
+                        Transform::from_xyz(0.0, -0.16, 0.06)
+                            .with_rotation(Quat::from_rotation_x(1.25))
+                            .with_scale(Vec3::new(0.04, 0.24, 0.05)),
+                    ));
+                    j.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(steel_mat.clone()),
+                        Transform::from_xyz(0.0, -0.08, 0.30)
+                            .with_rotation(Quat::from_rotation_x(1.25))
+                            .with_scale(Vec3::new(0.022, 0.40, 0.022)),
                     ));
                 }
                 NpcAccessory::FishingRod => {

@@ -43,8 +43,10 @@ cat > "$APPDIR/AppRun" << 'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export ARCHIPELAGO_PACKS_DIR="${ARCHIPELAGO_PACKS_DIR:-${HERE}/usr/share/archipelago-1503/data/packs}"
-export ARCHIPELAGO_ASSETS_DIR="${ARCHIPELAGO_ASSETS_DIR:-${HERE}/usr/share/archipelago-1503/assets}"
+# Bundled content is the fallback: packs synced by the in-game updater, or an explicit
+# ARCHIPELAGO_PACKS_DIR / ARCHIPELAGO_ASSETS_DIR set by the player, take precedence.
+export ARCHIPELAGO_BUNDLED_PACKS_DIR="${HERE}/usr/share/archipelago-1503/data/packs"
+export ARCHIPELAGO_BUNDLED_ASSETS_DIR="${HERE}/usr/share/archipelago-1503/assets"
 exec "${HERE}/usr/bin/archipelago-1503" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"

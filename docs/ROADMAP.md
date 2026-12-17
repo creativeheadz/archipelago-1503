@@ -29,6 +29,7 @@ ship as two halves, each still testable on its own.
 | :-- | :--- | :--- | :-- | :--- | :--- |
 | R00 | A Name of Its Own (v0.2.9 and v0.2.10, shipped) | Identity | S | — | The game is Archipelago; own tier and pack names; three new radio tracks |
 | R01 | War Means War, with Paving and Polish (v0.2.11, shipped) | Conflict, feel | L | — | Soldiers destroy enemy buildings; enemies fight back; surrender terms; Cobbled Roads; snapped road drawing; paused badge; double-click select |
+| R20a | Age of Manufactories, first half (v0.2.12, shipped; pulled forward by D8) | Era | L | — | Notables between Guildfolk and Digital Citizens; glass, print, clocks, coffee; University; Musketeers; What's New |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
 | R04 | Timber and Tile | Look | L | R02 | New surfaces; rebuilt houses for four tiers; yards instead of slabs |
@@ -54,7 +55,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -130,11 +131,12 @@ culture's island. All eleven of its buildings are at 250 of 250 health. The caus
 - [x] **AUD-01b** Wire the three combat cues already in `assets/sounds/`: Battle plays while
   your units are fighting; Victory and Defeat play on capitulation and on losing your last
   Contor.
-- [ ] **BUG-02** Content sync is ignored inside the AppImage: `AppRun` exports
+- [x] **BUG-02** Content sync is ignored inside the AppImage: `AppRun` exports
   `ARCHIPELAGO_PACKS_DIR`, which `resolve_packs_dir` checks before the synced folder
-  (`main.rs:38`, `scripts/build-appimage.sh`).
-- [ ] **QA-01** *What's New* panel on the first launch of a new version, showing the release's
-  "Test it" steps.
+  (`main.rs:38`, `scripts/build-appimage.sh`). *Shipped in v0.2.12: `AppRun` now exports
+  `ARCHIPELAGO_BUNDLED_PACKS_DIR`, checked after the synced content.*
+- [x] **QA-01** *What's New* panel on the first launch of a new version, showing the release's
+  "Test it" steps. *Shipped in v0.2.12 (`whats_new.rs`; reopen from the Game Menu).*
 - [ ] **QA-02** A real v0.2.8 fixture save under `crates/sim_core/tests/fixtures/` with a load
   and rebind test (R00 tests this with a synthesised legacy save).
 - [x] Simulation tests for the attack order, destruction, garrison, surrender terms, raiders and
@@ -151,7 +153,7 @@ Notes on what shipped:
   the attackers are gone. Real defeat arrives with GOAL-05.
 - Buildings left alone for 20 seconds are repaired at about one percent a second.
 - Raid waves now land on the player's own island (they used island 1 regardless of the map).
-- Still open from this release: BUG-02, QA-01 and QA-02 below.
+- Still open from this release: QA-02 (BUG-02 and QA-01 shipped in v0.2.12).
 
 **Test it.** Load a save in which you are at war and have soldiers on the rival's island.
 Box-select them and right-click the rival's Marketplace. Expect a health bar that drops, smoke,
@@ -417,16 +419,38 @@ negative treasury has no consequence and houses never decline.
 - [ ] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
   Today all five random events are windfalls (`sim.rs:4881`).
 
-## R20 — Age of Manufactories
+## R20 — Age of Manufactories (first half v0.2.12, shipped 2026-12-17)
 
 **Why.** Guildfolk currently advance straight to Digital Citizens. This is the first of the
-missing ages (decision D6).
+missing ages (decision D6). Andrei asked on 2026-12-17 for the missing ages between Guildfolk
+and the Digital Age to come first, which settles D8: the era releases move forward, and the
+look releases R02 to R06 follow them.
 
-- [ ] **ERA-04** A fifth tier with three house variants and needs for glassware, books, clocks
-  and a southern luxury.
+- [x] **ERA-04** A fifth tier with three house variants and needs for glassware, books, clocks
+  and a southern luxury. *Shipped in v0.2.12: **Notables** (id `notables`, order 5) need Books
+  and Coffee to be reached and also want Glass, Clocks, a Coffee House and the University.
+  Three houses: brick town house with a columned door case, plastered villa with a glazed bay,
+  shop-front house with a working clock in the gable.*
 - [ ] **ERA-05** Glassworks, paper mill, printing house, clockmaker, plantation and roastery,
-  lighthouse, observatory, university.
+  lighthouse, observatory, university. *v0.2.12 ships all but the lighthouse and observatory,
+  plus a Quartz Sand Pit, Coffee House and Emporium.*
 - [ ] **ERA-06** A larger merchant ship.
+- [x] **ERA-04a** Framework so ages can slot in between others: the tier ladder follows
+  `order`; `target_tier_before` patches; `requires` in `pack.toml`; `[[building_patches]]`;
+  `unlock_tier` on units; saves auto-enable new default packs on load. The Digital Age folder
+  became `05_digital_age` and unlocks at Notables.
+- [x] **ERA-04b** Musketeers (tricorne and musket) at the Town Barracks once the realm has
+  Notables; rivals can grow into Notables.
+- [x] **UI-13** House inspector says what is missing in plain words ("To become Notables:
+  Coffee House in reach, Books") and lists needs by name; new goods join the top bar from the
+  tier that uses them.
+
+**Test it.** Load a save with Guildfolk (or reach Guildfolk). The What's New panel opens first.
+In the Industry tab find the Glassworks, Paper Mill and Printing House; put a Sand Pit by a
+beach. Build a Coffee Plantation, a Coffee Roastery, a Coffee House and an Emporium near your
+Guildfolk houses, then click one: it lists what it needs "to become Notables". Zoom in on the
+Paper Mill's wheel and the Clockmaker's clock. With Notables in town, train a Musketeer at the
+Town Barracks.
 
 ## R21 — Small Lives
 
@@ -507,7 +531,9 @@ co-operative multiplayer, controller support, expeditions to an off-map region.
 
 D2 to D6 in section 20 of the Design Bible (D1 is decided), plus:
 
-- **D8** Whether to keep this order or pull the era releases (R20, R23, R24) forward.
+- ~~**D8** Whether to keep this order or pull the era releases (R20, R23, R24) forward.~~
+  Decided 2026-12-17: pull them forward (Andrei: fill "the missing civs between settlers and
+  scifi").
 - **D9** Whether to also rename the repository, the AppImage file and the data folder
   (ID-03), or leave the technical slug as it is.
 - **D10** Whether textures and models generated on our own hardware with open models count as

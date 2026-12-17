@@ -35,6 +35,9 @@ pub struct PackManifest {
     pub load_order: i32,
     #[serde(default = "default_true")]
     pub enabled_by_default: bool,
+    /// Ids of packs this pack builds on. It is only loaded when all of them are enabled too.
+    #[serde(default)]
+    pub requires: Vec<String>,
     #[serde(skip)]
     pub folder_name: String,
 }
@@ -122,6 +125,9 @@ pub struct ProfessionDef {
     pub train_time: f32,
     #[serde(default)]
     pub train_cost: BTreeMap<String, i32>,
+    /// A trainable unit stays locked until the realm has reached this tier.
+    #[serde(default)]
+    pub unlock_tier: Option<String>,
     #[serde(default = "default_color")]
     pub color: [f32; 3],
     #[serde(default)]
@@ -324,7 +330,13 @@ fn default_wall() -> [f32; 3] {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TierPatchDef {
+    /// The tier to patch, by id.
+    #[serde(default)]
     pub target_tier_id: String,
+    /// Patch whichever tier sits directly below this one on the ladder instead, so a pack can
+    /// gate entry into its own tier without knowing which ages other packs slot in before it.
+    #[serde(default)]
+    pub target_tier_before: Option<String>,
     #[serde(default)]
     pub set_next_tier_id: Option<String>,
     #[serde(default)]
@@ -382,10 +394,22 @@ struct ProfessionsFile {
     professions: Vec<ProfessionDef>,
 }
 
+/// Lets a later pack extend a building defined by an earlier one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildingPatchDef {
+    pub target_building_id: String,
+    #[serde(default)]
+    pub add_trainable_units: Vec<String>,
+    #[serde(default)]
+    pub add_sells_resources: Vec<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct BuildingsFile {
     #[serde(default)]
     buildings: Vec<BuildingDef>,
+    #[serde(default)]
+    building_patches: Vec<BuildingPatchDef>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -419,6 +443,9 @@ pub struct ContentRegistry {
     pub source_pack_of_building: HashMap<String, String>,
     pub source_pack_of_profession: HashMap<String, String>,
     pub source_pack_of_resource: HashMap<String, String>,
+    /// Enabled packs that were left out because a pack they require is not enabled: (pack, missing).
+    #[serde(default)]
+    pub skipped_packs: Vec<(String, String)>,
 }
 
 /// Pack ids written into saves before v0.2.9, mapped to the ids those packs carry today.
@@ -511,11 +538,18 @@ impl ContentRegistry {
         let mut source_pack_of_building = HashMap::new();
         let mut source_pack_of_profession = HashMap::new();
         let mut source_pack_of_resource = HashMap::new();
+        let mut skipped_packs: Vec<(String, String)> = Vec::new();
+        let mut loaded_ids: Vec<String> = Vec::new();
 
         for pack in &discovered {
             if !enabled_ids.contains(&pack.id) {
                 continue;
             }
+            if let Some(missing) = pack.requires.iter().find(|r| !loaded_ids.contains(r)) {
+                skipped_packs.push((pack.id.clone(), missing.clone()));
+                continue;
+            }
+            loaded_ids.push(pack.id.clone());
             let dir = packs_dir.join(&pack.folder_name);
 
             if let Some(rf) = read_optional_toml::<ResourcesFile>(&dir.join("resources.toml"))? {
@@ -540,6 +574,20 @@ impl ContentRegistry {
                     source_pack_of_building.insert(b.id.clone(), pack.id.clone());
                     buildings.insert(b.id.clone(), b);
                 }
+                for patch in bf.building_patches {
+                    if let Some(target) = buildings.get_mut(&patch.target_building_id) {
+                        for u in patch.add_trainable_units {
+                            if !target.trainable_units.contains(&u) {
+                                target.trainable_units.push(u);
+                            }
+                        }
+                        for r in patch.add_sells_resources {
+                            if !target.sells_resources.contains(&r) {
+                                target.sells_resources.push(r);
+                            }
+                        }
+                    }
+                }
             }
 
             if let Some(tf) = read_optional_toml::<TiersFile>(&dir.join("tiers.toml"))? {
@@ -559,11 +607,39 @@ impl ContentRegistry {
             }
         }
 
+        // The ladder runs in `order`: every tier advances into the next one up, so a pack can
+        // slot a new age between two existing tiers just by choosing an order between theirs.
+        let mut tier_vec: Vec<(u32, String)> =
+            tiers.values().map(|t| (t.order, t.id.clone())).collect();
+        tier_vec.sort();
+        let tier_order: Vec<String> = tier_vec.into_iter().map(|(_, id)| id).collect();
+        for (i, id) in tier_order.iter().enumerate() {
+            if let Some(t) = tiers.get_mut(id) {
+                t.next_tier_id = tier_order.get(i + 1).cloned();
+            }
+        }
+
         // Apply plug-and-play tier patches from later packs!
         for patch in tier_patches {
-            if let Some(tier) = tiers.get_mut(&patch.target_tier_id) {
+            let target = match &patch.target_tier_before {
+                Some(above) => tier_order
+                    .iter()
+                    .position(|id| id == above)
+                    .and_then(|i| i.checked_sub(1))
+                    .map(|i| tier_order[i].clone()),
+                None => Some(patch.target_tier_id.clone()),
+            };
+            let Some(target) = target else {
+                continue;
+            };
+            if let Some(tier) = tiers.get_mut(&target) {
+                // Explicit links are honoured only where they agree with the ladder order.
                 if let Some(next_id) = patch.set_next_tier_id {
-                    tier.next_tier_id = Some(next_id);
+                    if tier_order.iter().position(|id| *id == next_id)
+                        == tier_order.iter().position(|id| *id == tier.id).map(|i| i + 1)
+                    {
+                        tier.next_tier_id = Some(next_id);
+                    }
                 }
                 for need in patch.add_needs {
                     if !tier
@@ -591,13 +667,9 @@ impl ContentRegistry {
             }
         }
 
-        let mut tier_vec: Vec<_> = tiers.values().collect();
-        tier_vec.sort_by_key(|t| t.order);
-        let tier_order = tier_vec.into_iter().map(|t| t.id.clone()).collect();
-
         let reg = Self {
             discovered_packs: discovered,
-            enabled_pack_ids: enabled_ids,
+            enabled_pack_ids: loaded_ids,
             resources,
             professions,
             buildings,
@@ -609,6 +681,7 @@ impl ContentRegistry {
             source_pack_of_building,
             source_pack_of_profession,
             source_pack_of_resource,
+            skipped_packs,
         };
         reg.validate()?;
         Ok(reg)
@@ -676,6 +749,24 @@ impl ContentRegistry {
             }
         }
         Ok(())
+    }
+
+    /// Player-facing name of a need: the resource's name, or the category ("Food").
+    pub fn need_label(&self, resource_or_tag: &str) -> String {
+        if let Some(r) = self.resources.get(resource_or_tag) {
+            return r.name.clone();
+        }
+        capitalise(resource_or_tag)
+    }
+
+    /// Player-facing name of a service: the first building that provides it ("Coffee House").
+    pub fn service_label(&self, service_tag: &str) -> String {
+        self.building_order
+            .iter()
+            .filter_map(|id| self.buildings.get(id))
+            .find(|b| b.service_tags.iter().any(|t| t == service_tag))
+            .map(|b| b.name.clone())
+            .unwrap_or_else(|| capitalise(service_tag))
     }
 
     pub fn tier_rank(&self, tier_id: &str) -> u32 {
@@ -813,6 +904,21 @@ pub struct ProductionChainStep {
     pub resource_id: String,
     pub building_id: String,
     pub depth: usize,
+}
+
+fn capitalise(tag: &str) -> String {
+    let words: Vec<String> = tag
+        .split('_')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect();
+    words.join(" ")
 }
 
 fn read_optional_toml<T: serde::de::DeserializeOwned>(

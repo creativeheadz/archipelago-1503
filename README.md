@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.11`)
+# Archipelago (`v0.2.12`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.11)
+## Screenshots (In-Game v0.2.12)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -16,6 +16,9 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ### Guildfolk Townhouses, Royal Academy & Digital Age Epoch with Flying Craft
 ![Guildfolk and Digital Age](assets/screenshots/guildfolk_and_digital_age.png)
+
+### The Age of Manufactories: Notables' Town Houses, a University, Clock Tower and Glass Cone
+![Age of Manufactories](assets/screenshots/age_of_manufactories.png)
 
 ### War: A Rival Town Under Siege, with Health Bars, Smoke and Rubble
 ![Siege at War](assets/screenshots/siege_at_war.png)
@@ -31,7 +34,7 @@ chmod +x Archipelago-1503-x86_64.AppImage
 ./Archipelago-1503-x86_64.AppImage
 ```
 
-*(The download, the repository and the data folder keep the project's original `archipelago-1503` slug. Built on Ubuntu 22.04 for broad Linux compatibility; named savegames and rotating autosaves are stored in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
+*(The download, the repository and the data folder keep the project's original `archipelago-1503` slug. Built on Ubuntu 22.04 for broad Linux compatibility; named savegames and rotating autosaves are stored in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`. Packs synced by **Updates** now take effect inside the AppImage too.)*
 
 ### Self-Updating
 - Click **Updates** in the top bar (or leave **Check GitHub on startup** enabled):
@@ -50,27 +53,34 @@ You can also build the AppImage locally from source anytime:
 
 - **Cohesive, Self-Explanatory Visual Language (`building_art.rs` + `ui_art.rs`):**
   - Every building has a distinct, readable 3D silhouette and matching 2D UI card icon—tell an **Iron Ore Mine** (timber headframe, pulley, ore cart) from a **Salt Mine** (crystalline salt dome, brine rocker pump, aqua trough) or **Salt Works** (evaporation pans & salt pyramids), a **Sheep Farm** (sheep that wander and graze in their fold) from a **Hop Plantation** (oast house & green trellises), and a **Coastal Contor** from a **Harbor Shipyard** (sloped slipway & ship hull ribs) at a glance.
-  - **Authentic Multi-Variant Housing:** Houses across all 5 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—and solar-roofed **Digital Citizen** eco-homes).
+  - **Authentic Multi-Variant Housing:** Houses across all 6 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—slate-roofed brick, bay-windowed and shop-front **Notables' town houses**, and solar-roofed **Digital Citizen** eco-homes).
+  - **Moving Parts:** The Paper Mill's water wheel and the Coffee Roastery's drum turn, and clock faces on the Clockmaker, the University and the Notables' shop-front houses keep moving hands.
   - **256×256 Procedural PBR Surfaces:** Tileable normal-mapped *Fachwerk*, timber planks, clay/slate shingles, kiln brick, straw thatch, ashlar stone, photovoltaic solar cells, cleanroom panels, and cobblestone roads (all user-overridable via `assets/templates/`).
 - **Island Economy & Naval Shipyard:**
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
-  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops. A slate-blue pause badge marks any building whose production you have paused.
+  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, Books, Coffee, Glass, Clocks, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops. A slate-blue pause badge marks any building whose production you have paused.
   - **Cobbled Roads:** Pave new roads, or existing Dirt Roads, with cobbles for 1 Stone a tile; carts and townsfolk move about a quarter faster on them. Roads are drawn by dragging: the run snaps to a straight line or a neat corner and shows its length and cost before you let go.
 - **Large Archipelagos, Autonomous Cultures & Diplomacy:**
   - Generate worlds across **5 map sizes**: `Standard (72×56 · 3 Islands)`, `Large (128×96 · 8 Islands)`, `Huge (192×144 · 14 Islands)`, `Grand (256×192 · 22 Islands)`, and `Continental (320×240 · 30 Islands)`, populated with hidden secrets & shipwrecks.
-  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
+  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk → Notables in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
   - **War That Matters:** Declare war and your soldiers can besiege a rival's buildings: health bars, smoke, flames and finally rubble. The rival's Watchtowers fire back and its Contor musters defenders while its treasury lasts. Take the Contor to force a **surrender**, then **demand tribute** (the culture becomes your vassal) or **annex the island** with its buildings and treasury. In Skirmish mode Corsair Raiders now damage your buildings too; undisturbed buildings are repaired over time. Battle, victory and defeat music accompany the fighting.
-- **Civilization Epochs & Flying Craft (`03_digital_age`):**
-  - Progress from **Founders → Homesteaders → Townsfolk → Guildfolk → Digital Citizens**!
+- **The Age of Manufactories (`03_manufactories`):**
+  - A new age between Guildfolk and Digital Citizens: the **Notables**, who read printed **Books**, drink **Coffee**, keep time by **Clocks**, glaze their windows and study at the **University**.
+  - New chains: **Quartz Sand Pit** → **Glassworks** (a tall brick glass cone); **Paper Mill** (water wheel) → **Printing House**; Steel + Glass → **Clockmaker**; **Coffee Plantation** → **Coffee Roastery** → **Coffee House**; and the **Emporium** stall for books, glass and clocks.
+  - **Musketeers** drill at the Town Barracks once the realm has Notables; techs *Movable Type*, *Double-Entry Bookkeeping* and *Pendulum Regulators* speed the new trades.
+  - The house inspector says what a home still needs in plain words ("To become Notables: Coffee House in reach, Books").
+- **Civilization Epochs & Flying Craft (`05_digital_age`):**
+  - Progress from **Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Digital Citizens**!
   - Slot in **Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Tech Exchange Hub**, **Broadcast & Data Tower**, and the **Skyport Aerodrome** to build **Recon Gyrocopters** and **Sky-Courier Airships** that fly smoothly over oceans, mountains, and islands.
 - **Directable Units, Formations & Living NPCs:**
-  - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Naval Vessels**, and **Flying Craft** in neat **Box / Line / Wedge / Loose** formations; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
+  - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Musketeers**, **Naval Vessels**, and **Flying Craft** in neat **Box / Line / Wedge / Loose** formations; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
   - **Training Backlogs & Meeting Points (Rally Points):** Queue up to 20 units per Barracks, Archery Range, Harbor Shipyard, or Skyport Aerodrome (`Shift+Click` queues 5; click any backlog chip to cancel with 100% refund), set a **3D Meeting Point flag** (button or Right-Click ground/water while selected), and watch newly trained units march straight into non-overlapping ranks.
   - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (`NPCs` panel).
 - **Camera, Readable Scaled UI, Soundscape & Named Saves:**
   - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel).
   - **4K-Ready Readable UI & UI Scale:** Crisp high-legibility inspector & build cards with persisted **Auto / 100%–200% UI Scale** in the Game Menu and via `Ctrl +` / `Ctrl -` / `Ctrl 0`.
+  - **What's New:** The first launch of a new version opens a short panel with its highlights and a "Test it" list; reopen it any time from the Game Menu.
   - **Named Savegames Manager (`Saves`):** Name, load, rename, or delete saved archipelagos across different map sizes without overwriting older worlds, alongside 3 rotating autosave slots in `~/.local/share/archipelago-1503/saves/` (autosaves can be promoted to permanent named saves with **Keep As...**).
 
 ---
@@ -165,7 +175,8 @@ cargo test --workspace
 1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
 2. **Homesteaders & Townsfolk:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
 3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
-4. **Guildfolk & Digital Citizens:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**, then unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
+4. **Guildfolk & Notables:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**. Then dig **Quartz Sand** on a beach for the **Glassworks**, set a **Paper Mill** by the water to feed a **Printing House**, plant **Coffee** for a **Roastery** and **Coffee House**, and open an **Emporium**: Guildfolk with books, coffee and a coffee house in reach become **Notables**, who also want **Glass**, **Clocks** and a **University**.
+5. **Digital Citizens:** With Notables in town, unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
 
 ---
 
@@ -175,9 +186,10 @@ All content is loaded from `data/packs/` in ascending `load_order`:
 
 - `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
 - `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
-- `data/packs/03_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, Tier 5 `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`).
+- `data/packs/03_manufactories/` — *The Age of Manufactories*: `quartz_sand`, `glass`, `paper`, `books`, `clocks`, `coffee_beans`, `coffee`; `sand_pit`, `glassworks`, `paper_mill`, `printing_house`, `clockmaker`, `coffee_plantation`, `coffee_roastery`, `coffeehouse`, `emporium`, `university`; the `musketeer`; and Tier 5 `notables` (**Notables**). Needs `forge_academy`.
+- `data/packs/05_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, the crowning tier `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`). Needs `manufactories`.
 
-*Tier ids stay `pioneers`, `settlers`, `citizens`, `merchants` and `innovators` inside the pack files, so existing saves and custom packs keep working; players see the display names Founders, Homesteaders, Townsfolk, Guildfolk and Digital Citizens. Saves from before v0.2.9 pick up the new names when loaded.*
+*Tier ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables` and `innovators` inside the pack files, so existing saves and custom packs keep working; players see the display names Founders, Homesteaders, Townsfolk, Guildfolk, Notables and Digital Citizens. The ladder follows each tier's `order`, so a new age can slot in between two others without editing them. Saves from before v0.2.12 switch the new age on when loaded.*
 
 ### Adding Your Own Pack
 1. Create a directory such as `data/packs/04_my_pack/` with a `pack.toml`:
@@ -190,7 +202,7 @@ All content is loaded from `data/packs/` in ascending `load_order`:
    ```
 2. Add any combination of `resources.toml`, `professions.toml`, `buildings.toml`, `tiers.toml`, and `techs.toml`. Buildings accept `max_hp` (default 500) and units `building_damage_mult` (default 1.0; how much of their attack reaches a building).
 3. **Automatic 3D Rendering & Custom `.glb` Drop-Ins:** Any building defining an `archetype` renders immediately with cohesive procedural PBR materials, or place a custom `.glb` under `assets/models/` and set `model`, `model_scale`, `model_yaw_deg`, and `model_offset` in `buildings.toml` or `professions.toml` (see [assets/models/README.md](assets/models/README.md)).
-4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers.
+4. **Patching Township Progression:** Use `[[tier_patches]]` in `tiers.toml` to inject new required buildings, service tags, or goods into existing tiers (`target_tier_id`, or `target_tier_before = "..."` for whichever tier sits directly below another). `[[building_patches]]` in `buildings.toml` add trainable units or stall goods to buildings from other packs, a profession's `unlock_tier` gates training, and `requires = ["pack_id"]` in `pack.toml` skips a pack whose foundation is switched off.
 5. **Custom Rust Logic:** Implement `sim_core::BuildingBehavior` in `crates/sim_core/src/plugin.rs`, register it in `BehaviorRegistry`, and reference its ID via `behavior_id = "..."` in `buildings.toml`.
 
 ---
@@ -218,7 +230,8 @@ archipelago-1503/
 ├── data/packs/
 │   ├── 01_dawn/                       # Base game: founding economy, shipyard & land units
 │   ├── 02_forge_and_academy/          # Forge, Royal Academy & Tier 4 Guildfolk
-│   └── 03_digital_age/                # Digital Citizens, Solar/Chips & Flying Craft
+│   ├── 03_manufactories/              # Notables: glass, print, clocks, coffee & the University
+│   └── 05_digital_age/                # Digital Citizens, Solar/Chips & Flying Craft
 └── crates/
     ├── sim_core/                      # Headless deterministic simulation & pack registry
     │   └── src/
@@ -242,6 +255,7 @@ archipelago-1503/
             ├── input.rs               # Camera, placement, box-select & contextual orders
             ├── hud.rs                 # Resource bar, minimap, inspector, diplomacy & menus
             ├── showcase.rs            # Optional env-triggered showcase screenshot capture
+            ├── whats_new.rs           # What's New panel & per-release "Test it" notes
             ├── sound.rs               # Soundscape & Old Forge Radio mixer
             ├── npc_mind.rs            # Optional local Mini-LLM NPC freewill client
             ├── autosave.rs            # Rotating background autosaves

@@ -1,0 +1,8 @@
+id = "digital_age"
+name = "Digital & Aerospace Epoch"
+version = "0.2.7"
+author = "Andrei"
+description = "Crowns the ladder with the Digital Age: Solar Power, Silicon & Microchips, Electronics, Telecom Towers, Modern Eco-Houses, and Flying Craft!"
+load_order = 30
+enabled_by_default = true
+requires = ["manufactories"]

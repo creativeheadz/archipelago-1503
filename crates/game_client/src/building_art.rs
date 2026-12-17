@@ -1,3 +1,4 @@
+use crate::entity_render::RotorSpin;
 use crate::state::AssetBank;
 use crate::textures::ProceduralTextures;
 use bevy::prelude::*;
@@ -175,6 +176,13 @@ struct Palette {
     saffron: Handle<StandardMaterial>,
     rust_ore: Handle<StandardMaterial>,
     coal_black: Handle<StandardMaterial>,
+    slate: Handle<StandardMaterial>,
+    sand: Handle<StandardMaterial>,
+    wine: Handle<StandardMaterial>,
+    leaf_dark: Handle<StandardMaterial>,
+    coffee_brown: Handle<StandardMaterial>,
+    verdigris: Handle<StandardMaterial>,
+    burlap: Handle<StandardMaterial>,
 }
 
 impl Palette {
@@ -221,6 +229,13 @@ impl Palette {
             saffron: get_or_make_pbr_mat(cache, materials, tex, MatKind::Cloth, [0.90, 0.70, 0.22]),
             rust_ore: get_or_make_pbr_mat(cache, materials, tex, MatKind::Stone, [0.58, 0.32, 0.24]),
             coal_black: get_or_make_pbr_mat(cache, materials, tex, MatKind::Plain, [0.16, 0.16, 0.19]),
+            slate: get_or_make_pbr_mat(cache, materials, tex, MatKind::Shingle, [0.34, 0.38, 0.42]),
+            sand: get_or_make_pbr_mat(cache, materials, tex, MatKind::Plain, [0.85, 0.78, 0.60]),
+            wine: get_or_make_pbr_mat(cache, materials, tex, MatKind::Cloth, [0.42, 0.25, 0.37]),
+            leaf_dark: get_or_make_pbr_mat(cache, materials, tex, MatKind::Plain, [0.22, 0.36, 0.20]),
+            coffee_brown: get_or_make_pbr_mat(cache, materials, tex, MatKind::Plain, [0.36, 0.23, 0.15]),
+            verdigris: get_or_make_pbr_mat(cache, materials, tex, MatKind::Copper, [0.44, 0.63, 0.55]),
+            burlap: get_or_make_pbr_mat(cache, materials, tex, MatKind::Cloth, [0.66, 0.56, 0.40]),
         }
     }
 }
@@ -370,6 +385,9 @@ pub fn building_smoke_offset(b: &BuildingEntity, def: &BuildingDef) -> Option<Ve
         let var = b.id % 3;
         return match (tier, var) {
             ("innovators", _) => None, // Zero-emission solar/electric homes!
+            ("notables", 0) => Some(Vec3::new(w * 0.30, 2.22, 0.0)),
+            ("notables", 1) => Some(Vec3::new(-w * 0.26, 2.18, -d * 0.16)),
+            ("notables", _) => Some(Vec3::new(w * 0.26, 2.14, -d * 0.20)),
             ("merchants", 0) => Some(Vec3::new(w * 0.24, 2.25, -d * 0.20)),
             ("merchants", 1) => Some(Vec3::new(-w * 0.22, 2.15, -d * 0.18)),
             ("merchants", _) => Some(Vec3::new(w * 0.20, 2.05, -d * 0.22)),
@@ -389,6 +407,11 @@ pub fn building_smoke_offset(b: &BuildingEntity, def: &BuildingDef) -> Option<Ve
         "tavern" => Some(Vec3::new(w * 0.22, 2.05, -d * 0.20)),
         "weaver" => Some(Vec3::new(-w * 0.20, 1.48, -d * 0.18)),
         "woodcutter" | "hunter" => Some(Vec3::new(w * 0.20, 1.38, -d * 0.16)),
+        "glassworks" => Some(Vec3::new(-w * 0.06, 2.42, -d * 0.04)),
+        "printing_house" => Some(Vec3::new(-w * 0.30, 1.90, -d * 0.20)),
+        "coffee_roastery" => Some(Vec3::new(w * 0.26, 1.76, -d * 0.30)),
+        "coffeehouse" => Some(Vec3::new(w * 0.26, 1.82, -d * 0.26)),
+        "paper_mill" => Some(Vec3::new(-w * 0.30, 1.62, -d * 0.24)),
         _ => None,
     }
 }
@@ -398,6 +421,7 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
     if b.def_id == "pioneer_house" {
         return match b.house.as_ref().map(|h| h.tier_id.as_str()) {
             Some("innovators") => 2.85,
+            Some("notables") => 2.95,
             Some("merchants") => 2.90,
             Some("citizens") => 2.55,
             Some("settlers") => 2.15,
@@ -407,6 +431,9 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
     match b.def_id.as_str() {
         "chapel" => 3.35,
         "data_tower" => 4.20,
+        "glassworks" => 2.75,
+        "university" => 3.40,
+        "clockmaker" => 2.55,
         "academy" => 2.95,
         "watchtower" => 3.10,
         "ore_mine" | "ore_smelter" | "brickworks" | "metal_forge" => 2.85,
@@ -443,6 +470,7 @@ pub fn spawn_building_visual(
             "settlers" => Some(([0.92, 0.86, 0.75], [0.74, 0.30, 0.22])),
             "citizens" => Some(([0.94, 0.91, 0.84], [0.30, 0.40, 0.56])),
             "merchants" => Some(([0.95, 0.91, 0.82], [0.20, 0.44, 0.42])),
+            "notables" => Some(([0.90, 0.84, 0.70], [0.34, 0.38, 0.42])),
             "innovators" => Some(([0.94, 0.96, 0.98], [0.22, 0.28, 0.36])),
             _ => None,
         } {
@@ -537,6 +565,17 @@ pub fn spawn_building_visual(
                 "electronics_works" => spawn_electronics_works(p, bank, &pal, w, d),
                 "data_tower" => spawn_data_tower(p, bank, &pal, w, d),
                 "aerodrome" => spawn_aerodrome(p, bank, &pal, w, d),
+                // Age of Manufactories pack buildings
+                "sand_pit" => spawn_sand_pit(p, bank, &pal, w, d),
+                "glassworks" => spawn_glassworks(p, bank, &pal, w, d),
+                "paper_mill" => spawn_paper_mill(p, bank, &pal, w, d),
+                "printing_house" => spawn_printing_house(p, bank, &pal, w, d),
+                "clockmaker" => spawn_clockmaker(p, bank, &pal, w, d),
+                "coffee_plantation" => spawn_coffee_plantation(p, bank, &pal, w, d),
+                "coffee_roastery" => spawn_coffee_roastery(p, bank, &pal, w, d),
+                "coffeehouse" => spawn_coffeehouse(p, bank, &pal, w, d),
+                "emporium" => spawn_emporium(p, bank, &pal, w, d),
+                "university" => spawn_university(p, bank, &pal, w, d),
                 // Custom pack fallback keyed by archetype
                 _ => spawn_generic_archetype(p, bank, &pal, &def.archetype, w, d),
             }
@@ -725,6 +764,88 @@ fn spawn_house_variant(
                 spawn_window_grid(p, bank, &pal.window, &pal.stone, d * 0.40, 0.86, &[w * 0.08, w * 0.32], 0.15, 0.24);
                 spawn_window_grid(p, bank, &pal.window, &pal.stone, d * 0.18, 0.90, &[-w * 0.26], 0.18, 0.26);
                 spawn_chimney(p, bank, &pal.brick, &pal.stone, -w * 0.24, 1.32, -d * 0.18, 0.64, 0.17);
+            }
+        },
+        // Notables (Age of Manufactories): taller, glassier, slate-roofed town houses
+        "notables" => match variant {
+            0 => {
+                // Brick town house, three storeys, sash windows and a columned door case
+                box_part(p, &bank.cube, &pal.stone, [0.0, 0.20, 0.0], [w * 0.80, 0.16, d * 0.72]);
+                box_part(p, &bank.cube, &pal.brick, [0.0, 0.86, 0.0], [w * 0.78, 1.36, d * 0.70]);
+                for y in [0.64_f32, 1.10] {
+                    box_part(p, &bank.cube, &pal.stone, [0.0, y, 0.0], [w * 0.80, 0.05, d * 0.72]);
+                }
+                box_part(p, &bank.cube, &pal.stone, [0.0, 1.57, 0.0], [w * 0.84, 0.08, d * 0.76]);
+                hip_part(p, bank, &pal.slate, [0.0, 1.61, 0.0], [w * 0.84, 0.50, d * 0.76], std::f32::consts::FRAC_PI_2);
+                spawn_chimney(p, bank, &pal.brick, &pal.stone, -w * 0.30, 1.58, 0.0, 0.56, 0.20);
+                spawn_chimney(p, bank, &pal.brick, &pal.stone, w * 0.30, 1.58, 0.0, 0.56, 0.20);
+                spawn_window_grid(p, bank, &pal.window, &pal.stone, d * 0.355, 0.40, &[-0.46, 0.46], 0.16, 0.26);
+                spawn_window_grid(p, bank, &pal.window, &pal.stone, d * 0.355, 0.88, &[-0.46, 0.0, 0.46], 0.16, 0.28);
+                spawn_window_grid(p, bank, &pal.window, &pal.stone, d * 0.355, 1.33, &[-0.46, 0.0, 0.46], 0.16, 0.22);
+                // Door with fanlight under a little pediment on two columns
+                box_part(p, &bank.cube, &pal.dark_oak, [0.0, 0.38, d * 0.355], [0.24, 0.40, 0.05]);
+                box_part(p, &bank.cube, &pal.window, [0.0, 0.62, d * 0.36], [0.22, 0.06, 0.03]);
+                for px in [-0.17_f32, 0.17] {
+                    cyl_part(p, &bank.cylinder, &pal.salt_white, [px, 0.42, d * 0.40], [0.06, 0.50, 0.06]);
+                }
+                gable_part(p, bank, &pal.stone, [0.0, 0.68, d * 0.40], [0.48, 0.14, 0.12], 0.0);
+                // Area railings and a lantern by the door
+                box_part(p, &bank.cube, &pal.iron, [-w * 0.25, 0.25, d * 0.43], [w * 0.24, 0.10, 0.02]);
+                box_part(p, &bank.cube, &pal.iron, [w * 0.25, 0.25, d * 0.43], [w * 0.24, 0.10, 0.02]);
+                box_part(p, &bank.cube, &pal.iron, [0.26, 0.66, d * 0.40], [0.03, 0.10, 0.03]);
+                box_part(p, &bank.cube, &pal.window, [0.26, 0.58, d * 0.40], [0.06, 0.08, 0.06]);
+            }
+            1 => {
+                // Plastered villa with a two-storey glazed bay, balcony and dormer
+                box_part(p, &bank.cube, &pal.stone, [0.0, 0.20, -0.04], [w * 0.80, 0.16, d * 0.64]);
+                box_part(p, &bank.cube, &pal.plaster, [0.0, 0.84, -0.04], [w * 0.78, 1.30, d * 0.62]);
+                box_part(p, &bank.cube, &pal.stone, [0.0, 1.50, -0.04], [w * 0.82, 0.06, d * 0.66]);
+                hip_part(p, bank, &pal.slate, [0.0, 1.52, -0.04], [w * 0.84, 0.54, d * 0.70], std::f32::consts::FRAC_PI_2);
+                // The bay window
+                let bx = -w * 0.18;
+                box_part(p, &bank.cube, &pal.stone, [bx, 0.62, d * 0.30], [0.58, 0.86, 0.22]);
+                box_part(p, &bank.cube, &pal.glass, [bx, 0.62, d * 0.41], [0.48, 0.74, 0.02]);
+                for mx in [bx - 0.12, bx + 0.12] {
+                    box_part(p, &bank.cube, &pal.salt_white, [mx, 0.62, d * 0.42], [0.03, 0.76, 0.03]);
+                }
+                box_part(p, &bank.cube, &pal.salt_white, [bx, 0.62, d * 0.42], [0.50, 0.03, 0.03]);
+                hip_part(p, bank, &pal.verdigris, [bx, 1.05, d * 0.30], [0.64, 0.14, 0.26], 0.0);
+                // Door, steps, balcony
+                box_part(p, &bank.cube, &pal.dark_oak, [w * 0.22, 0.36, d * 0.275], [0.22, 0.38, 0.05]);
+                box_part(p, &bank.cube, &pal.stone, [w * 0.22, 0.15, d * 0.33], [0.34, 0.06, 0.14]);
+                box_part(p, &bank.cube, &pal.stone, [w * 0.22, 0.78, d * 0.33], [0.40, 0.04, 0.14]);
+                box_part(p, &bank.cube, &pal.iron, [w * 0.22, 0.86, d * 0.40], [0.40, 0.10, 0.02]);
+                spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, d * 0.275, 0.98, &[w * 0.22], 0.16, 0.26);
+                spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, d * 0.275, 1.32, &[bx, w * 0.22], 0.15, 0.18);
+                box_part(p, &bank.cube, &pal.plaster, [w * 0.12, 1.66, d * 0.10], [0.26, 0.20, 0.22]);
+                gable_part(p, bank, &pal.slate, [w * 0.12, 1.76, d * 0.10], [0.30, 0.14, 0.26], 0.0);
+                box_part(p, &bank.cube, &pal.window, [w * 0.12, 1.66, d * 0.215], [0.12, 0.12, 0.02]);
+                spawn_chimney(p, bank, &pal.brick, &pal.stone, -w * 0.26, 1.52, -d * 0.16, 0.62, 0.19);
+            }
+            _ => {
+                // Shop-front house: glazed shop below, two plastered storeys, a clock in the gable
+                box_part(p, &bank.cube, &pal.stone, [0.0, 0.20, 0.0], [w * 0.80, 0.16, d * 0.72]);
+                box_part(p, &bank.cube, &pal.brick, [0.0, 0.44, 0.0], [w * 0.78, 0.50, d * 0.70]);
+                box_part(p, &bank.cube, &pal.dark_oak, [0.0, 0.44, d * 0.355], [w * 0.74, 0.42, 0.03]);
+                for gx in [-w * 0.20, w * 0.20] {
+                    box_part(p, &bank.cube, &pal.glass, [gx, 0.44, d * 0.365], [0.46, 0.32, 0.02]);
+                }
+                box_part(p, &bank.cube, &pal.window, [0.0, 0.40, d * 0.37], [0.14, 0.30, 0.02]);
+                rot_box_part(
+                    p,
+                    &bank.cube,
+                    &pal.cobalt,
+                    [0.0, 0.76, d * 0.42],
+                    Quat::from_rotation_x(0.42),
+                    [w * 0.78, 0.04, 0.26],
+                );
+                box_part(p, &bank.cube, &pal.stone, [0.0, 0.71, 0.02], [w * 0.82, 0.05, d * 0.74]);
+                box_part(p, &bank.cube, &pal.plaster, [0.0, 1.12, 0.02], [w * 0.80, 0.86, d * 0.72]);
+                gable_part(p, bank, &pal.slate, [0.0, 1.55, 0.02], [w * 0.86, 0.62, d * 0.78], 0.0);
+                spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, d * 0.375, 0.98, &[-0.44, 0.0, 0.44], 0.15, 0.24);
+                spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, d * 0.375, 1.36, &[-0.44, 0.44], 0.15, 0.20);
+                spawn_clock_face(p, bank, pal, [0.0, 1.78, d * 0.405], 0.24);
+                spawn_chimney(p, bank, &pal.brick, &pal.stone, w * 0.26, 1.50, -d * 0.20, 0.62, 0.18);
             }
         },
         // Tier 5: Digital Citizens / Innovators — Modern Eco-Urban Glass & Cedar Residences!
@@ -1494,6 +1615,490 @@ fn spawn_aerodrome(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette
     // Control radar mast
     cyl_part(p, &bank.cylinder, &pal.iron, [-w * 0.26, 1.24, -d * 0.24], [0.08, 0.56, 0.08]);
     box_part(p, &bank.cube, &pal.cyan_glow, [-w * 0.26, 1.54, -d * 0.24], [0.42, 0.10, 0.08]);
+}
+
+// =========================================================================
+// AGE OF MANUFACTORIES (glass, paper, print, clocks, coffee)
+// =========================================================================
+
+/// A clock face whose hands turn: a parchment dial in a brass ring, facing local +Z.
+fn spawn_clock_face(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, pos: [f32; 3], size: f32) {
+    let face = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(pos[0], pos[1], pos[2] - 0.006)
+            .with_rotation(face)
+            .with_scale(Vec3::new(size * 1.16, 0.02, size * 1.16)),
+    ));
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.salt_white.clone()),
+        Transform::from_xyz(pos[0], pos[1], pos[2])
+            .with_rotation(face)
+            .with_scale(Vec3::new(size, 0.024, size)),
+    ));
+    // The pivot's local Y points out of the dial, so the hands sweep across its face.
+    p.spawn((
+        Transform::from_xyz(pos[0], pos[1], pos[2] + 0.016).with_rotation(face),
+        Visibility::default(),
+    ))
+    .with_children(|pivot| {
+        for (len, width, speed, phase) in [(0.44_f32, 0.026_f32, 0.35_f32, 0.0_f32), (0.30, 0.036, 0.03, 2.1)] {
+            pivot
+                .spawn((
+                    Transform::from_rotation(Quat::from_rotation_y(phase)),
+                    Visibility::default(),
+                    RotorSpin { speed: -speed },
+                ))
+                .with_children(|hand| {
+                    hand.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(pal.coal_black.clone()),
+                        Transform::from_xyz(size * len * 0.5, 0.0, 0.0)
+                            .with_scale(Vec3::new(size * len, 0.012, width)),
+                    ));
+                });
+        }
+    });
+}
+
+fn spawn_sand_pit(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // Dug-out pit floor with two sand heaps
+    box_part(p, &bank.cube, &pal.sand, [w * 0.10, 0.14, d * 0.06], [w * 0.64, 0.04, d * 0.64]);
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.sand.clone()),
+        Transform::from_xyz(w * 0.20, 0.32, -d * 0.12).with_scale(Vec3::new(0.62, 0.38, 0.62)),
+    ));
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.sand.clone()),
+        Transform::from_xyz(w * 0.30, 0.24, d * 0.22).with_scale(Vec3::new(0.40, 0.24, 0.40)),
+    ));
+    // Tool shed with a shingle roof
+    box_part(p, &bank.cube, &pal.timber, [-w * 0.26, 0.36, -d * 0.24], [0.56, 0.46, 0.46]);
+    gable_part(p, bank, &pal.roof, [-w * 0.26, 0.59, -d * 0.24], [0.64, 0.30, 0.52], std::f32::consts::FRAC_PI_2);
+    box_part(p, &bank.cube, &pal.dark_oak, [-w * 0.26, 0.32, -d * 0.24 + 0.235], [0.18, 0.30, 0.03]);
+    // Inclined riddle screen on trestles: the dig's signature
+    for sx in [-w * 0.34, -w * 0.10] {
+        cyl_part(p, &bank.cylinder, &pal.dark_oak, [sx, 0.30, d * 0.24], [0.05, 0.36, 0.05]);
+    }
+    rot_box_part(
+        p,
+        &bank.cube,
+        &pal.iron,
+        [-w * 0.22, 0.42, d * 0.20],
+        Quat::from_rotation_x(-0.70),
+        [0.52, 0.03, 0.40],
+    );
+    // Barrow of sand and a shovel left in the heap
+    box_part(p, &bank.cube, &pal.dark_oak, [w * 0.02, 0.22, d * 0.36], [0.28, 0.10, 0.18]);
+    box_part(p, &bank.cube, &pal.sand, [w * 0.02, 0.28, d * 0.36], [0.22, 0.04, 0.14]);
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.timber.clone()),
+        Transform::from_xyz(w * 0.24, 0.52, -d * 0.10)
+            .with_rotation(Quat::from_rotation_z(0.5))
+            .with_scale(Vec3::new(0.03, 0.50, 0.03)),
+    ));
+}
+
+fn spawn_glassworks(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // The glass cone: a tall brick cone over the furnace, read from across the island
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.brick.clone()),
+        Transform::from_xyz(-w * 0.06, 1.06, -d * 0.04).with_scale(Vec3::new(1.22, 1.92, 1.22)),
+    ));
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [-w * 0.06, 2.06, -d * 0.04], [0.26, 0.40, 0.26]);
+    // Glowing furnace mouths at the foot of the cone
+    box_part(p, &bank.cube, &pal.fire_glow, [-w * 0.06, 0.30, -d * 0.04 + 0.50], [0.24, 0.24, 0.06]);
+    box_part(p, &bank.cube, &pal.fire_glow, [-w * 0.06 - 0.50, 0.30, -d * 0.04], [0.06, 0.22, 0.20]);
+    box_part(p, &bank.cube, &pal.dark_stone, [-w * 0.06, 0.45, -d * 0.04 + 0.52], [0.32, 0.05, 0.08]);
+    // Packing shed on the side
+    box_part(p, &bank.cube, &pal.brick, [w * 0.34, 0.36, d * 0.06], [0.42, 0.48, 0.82]);
+    gable_part(p, bank, &pal.slate, [w * 0.34, 0.60, d * 0.06], [0.48, 0.28, 0.88], 0.0);
+    // Panes leaning in the yard and a crate of green bottles
+    for (k, gx) in [w * 0.06, w * 0.18].iter().enumerate() {
+        rot_box_part(
+            p,
+            &bank.cube,
+            &pal.glass,
+            [*gx, 0.30, d * 0.40 - k as f32 * 0.04],
+            Quat::from_rotation_x(-0.22),
+            [0.24, 0.32, 0.02],
+        );
+    }
+    box_part(p, &bank.cube, &pal.timber, [-w * 0.34, 0.20, d * 0.36], [0.26, 0.14, 0.20]);
+    for (bx, bz) in [(-0.07_f32, -0.04_f32), (0.0, 0.04), (0.07, -0.03)] {
+        cyl_part(p, &bank.cylinder, &pal.glass, [-w * 0.34 + bx, 0.32, d * 0.36 + bz], [0.05, 0.12, 0.05]);
+    }
+}
+
+fn spawn_paper_mill(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // Stone ground floor, timber-framed drying loft above
+    box_part(p, &bank.cube, &pal.stone, [-w * 0.08, 0.32, -d * 0.06], [w * 0.62, 0.40, d * 0.66]);
+    box_part(p, &bank.cube, &pal.fachwerk, [-w * 0.08, 0.78, -d * 0.06], [w * 0.64, 0.52, d * 0.68]);
+    gable_part(p, bank, &pal.roof, [-w * 0.08, 1.04, -d * 0.06], [w * 0.70, 0.50, d * 0.74], 0.0);
+    // Louvred loft where the sheets hang to dry
+    for i in 0..4 {
+        box_part(
+            p,
+            &bank.cube,
+            &pal.dark_oak,
+            [-w * 0.08 - 0.36 + i as f32 * 0.24, 0.80, -d * 0.06 + d * 0.345],
+            [0.14, 0.30, 0.02],
+        );
+    }
+    box_part(p, &bank.cube, &pal.dark_oak, [-w * 0.20, 0.30, -d * 0.06 + d * 0.335], [0.20, 0.30, 0.04]);
+    spawn_chimney(p, bank, &pal.brick, &pal.dark_stone, -w * 0.30, 1.04, -d * 0.24, 0.52, 0.15);
+    // Mill race and the turning water wheel: the building's signature
+    let wx = w * 0.37;
+    box_part(p, &bank.cube, &pal.stone, [wx, 0.10, -d * 0.02], [0.36, 0.08, d * 0.96]);
+    box_part(p, &bank.cube, &pal.brine_aqua, [wx, 0.14, -d * 0.02], [0.26, 0.04, d * 0.94]);
+    // The pivot turns the wheel's axle onto the building's X axis.
+    p.spawn((
+        Transform::from_xyz(wx, 0.54, -d * 0.02).with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+        Visibility::default(),
+    ))
+    .with_children(|pivot| {
+        pivot
+            .spawn((Transform::default(), Visibility::default(), RotorSpin { speed: 1.1 }))
+            .with_children(|wheel| {
+                for ry in [-0.10_f32, 0.10] {
+                    wheel.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(pal.timber.clone()),
+                        Transform::from_xyz(0.0, ry, 0.0).with_scale(Vec3::new(0.92, 0.04, 0.92)),
+                    ));
+                }
+                wheel.spawn((
+                    Mesh3d(bank.cylinder.clone()),
+                    MeshMaterial3d(pal.dark_oak.clone()),
+                    Transform::from_scale(Vec3::new(0.16, 0.34, 0.16)),
+                ));
+                for k in 0..8 {
+                    let th = k as f32 * std::f32::consts::TAU / 8.0;
+                    wheel.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(pal.dark_oak.clone()),
+                        Transform::from_xyz(th.cos() * 0.42, 0.0, th.sin() * 0.42)
+                            .with_rotation(Quat::from_rotation_y(-th))
+                            .with_scale(Vec3::new(0.14, 0.26, 0.03)),
+                    ));
+                }
+                for k in 0..4 {
+                    let th = k as f32 * std::f32::consts::PI / 4.0;
+                    wheel.spawn((
+                        Mesh3d(bank.cube.clone()),
+                        MeshMaterial3d(pal.timber.clone()),
+                        Transform::from_rotation(Quat::from_rotation_y(-th)).with_scale(Vec3::new(0.86, 0.04, 0.04)),
+                    ));
+                }
+            });
+    });
+    // Bales of finished paper at the door
+    box_part(p, &bank.cube, &pal.salt_white, [-w * 0.34, 0.20, d * 0.38], [0.30, 0.16, 0.20]);
+    box_part(p, &bank.cube, &pal.salt_white, [-w * 0.34, 0.33, d * 0.38], [0.26, 0.10, 0.18]);
+}
+
+fn spawn_printing_house(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    let x0 = -w * 0.06;
+    box_part(p, &bank.cube, &pal.brick, [x0, 0.42, -0.02], [w * 0.66, 0.60, d * 0.66]);
+    box_part(p, &bank.cube, &pal.fachwerk, [x0, 1.04, 0.0], [w * 0.70, 0.64, d * 0.70]);
+    gable_part(p, bank, &pal.slate, [x0, 1.36, 0.0], [w * 0.74, 0.62, d * 0.74], 0.0);
+    spawn_chimney(p, bank, &pal.brick, &pal.dark_stone, -w * 0.30, 1.36, -d * 0.20, 0.50, 0.16);
+    // Hoist beam from the gable with a bale of paper on the rope
+    box_part(p, &bank.cube, &pal.dark_oak, [x0, 1.70, d * 0.42], [0.08, 0.08, 0.30]);
+    cyl_part(p, &bank.cylinder, &pal.iron, [x0, 1.45, d * 0.55], [0.02, 0.48, 0.02]);
+    box_part(p, &bank.cube, &pal.salt_white, [x0, 1.18, d * 0.55], [0.18, 0.11, 0.13]);
+    // The press seen through the wide ground-floor window
+    box_part(p, &bank.cube, &pal.dark_oak, [x0, 0.42, d * 0.335], [0.62, 0.40, 0.03]);
+    box_part(p, &bank.cube, &pal.window, [x0, 0.42, d * 0.345], [0.54, 0.32, 0.02]);
+    box_part(p, &bank.cube, &pal.iron, [x0, 0.40, d * 0.30], [0.08, 0.30, 0.08]);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, d * 0.355, 1.04, &[x0 - 0.30, x0 + 0.30], 0.15, 0.24);
+    // Hanging sign in the wine of learning, a book painted on it
+    box_part(p, &bank.cube, &pal.iron, [w * 0.30, 0.82, d * 0.36], [0.26, 0.03, 0.03]);
+    box_part(p, &bank.cube, &pal.wine, [w * 0.38, 0.70, d * 0.36], [0.18, 0.18, 0.03]);
+    box_part(p, &bank.cube, &pal.salt_white, [w * 0.38, 0.70, d * 0.375], [0.10, 0.07, 0.01]);
+    // Ink barrels and stacked paper in the yard
+    for bz in [-d * 0.26, -d * 0.08] {
+        cyl_part(p, &bank.cylinder, &pal.coal_black, [w * 0.34, 0.24, bz], [0.18, 0.24, 0.18]);
+    }
+    box_part(p, &bank.cube, &pal.salt_white, [w * 0.32, 0.18, d * 0.14], [0.26, 0.12, 0.20]);
+    box_part(p, &bank.cube, &pal.salt_white, [w * 0.32, 0.29, d * 0.14], [0.22, 0.10, 0.18]);
+}
+
+fn spawn_clockmaker(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // Workshop with a glazed shop window
+    let x0 = -w * 0.14;
+    box_part(p, &bank.cube, &pal.stone, [x0, 0.40, -0.02], [w * 0.56, 0.56, d * 0.64]);
+    box_part(p, &bank.cube, &pal.plaster, [x0, 0.92, -0.02], [w * 0.58, 0.48, d * 0.66]);
+    gable_part(p, bank, &pal.slate, [x0, 1.16, -0.02], [w * 0.62, 0.46, d * 0.70], std::f32::consts::FRAC_PI_2);
+    box_part(p, &bank.cube, &pal.gold_brass, [x0 + 0.08, 0.42, d * 0.305], [0.50, 0.34, 0.02]);
+    box_part(p, &bank.cube, &pal.glass, [x0 + 0.08, 0.42, d * 0.315], [0.44, 0.28, 0.02]);
+    box_part(p, &bank.cube, &pal.dark_oak, [-w * 0.38, 0.34, d * 0.305], [0.18, 0.36, 0.04]);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, d * 0.32, 0.92, &[-w * 0.30, -w * 0.02], 0.14, 0.20);
+    // Slender clock tower with a copper cupola: the signature
+    let tx = w * 0.30;
+    let tz = -d * 0.10;
+    box_part(p, &bank.cube, &pal.brick, [tx, 0.92, tz], [0.42, 1.60, 0.42]);
+    box_part(p, &bank.cube, &pal.stone, [tx, 1.74, tz], [0.48, 0.06, 0.48]);
+    p.spawn((
+        Mesh3d(bank.dome.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(tx, 1.77, tz).with_scale(Vec3::new(0.46, 0.56, 0.46)),
+    ));
+    cyl_part(p, &bank.cylinder, &pal.gold_brass, [tx, 2.12, tz], [0.04, 0.18, 0.04]);
+    spawn_clock_face(p, bank, pal, [tx, 1.42, tz + 0.225], 0.30);
+    // A sign in woad blue for the craft, with a brass wheel on it
+    box_part(p, &bank.cube, &pal.iron, [x0 - 0.10, 0.78, d * 0.36], [0.22, 0.03, 0.03]);
+    box_part(p, &bank.cube, &pal.cobalt, [x0 - 0.18, 0.66, d * 0.36], [0.16, 0.16, 0.03]);
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(x0 - 0.18, 0.66, d * 0.375)
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+            .with_scale(Vec3::new(0.09, 0.01, 0.09)),
+    ));
+}
+
+fn spawn_coffee_plantation(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // Planter's lodge with a shady veranda
+    let lx = -w * 0.34;
+    let lz = -d * 0.12;
+    box_part(p, &bank.cube, &pal.plaster, [lx, 0.38, lz], [0.62, 0.52, 0.70]);
+    hip_part(p, bank, &pal.roof, [lx, 0.64, lz], [0.82, 0.34, 0.90], 0.0);
+    for px in [lx - 0.30, lx + 0.30] {
+        cyl_part(p, &bank.cylinder, &pal.dark_oak, [px, 0.36, lz + 0.42], [0.05, 0.48, 0.05]);
+    }
+    box_part(p, &bank.cube, &pal.dark_oak, [lx, 0.32, lz + 0.355], [0.18, 0.32, 0.03]);
+    // Drying floor with beans spread in the sun
+    box_part(p, &bank.cube, &pal.stone, [lx, 0.13, d * 0.34], [0.72, 0.03, 0.40]);
+    box_part(p, &bank.cube, &pal.coffee_brown, [lx, 0.15, d * 0.34], [0.62, 0.02, 0.32]);
+    // Rows of glossy shrubs heavy with red cherries
+    for row in 0..3 {
+        let sz = (row as f32 - 1.0) * d * 0.28;
+        for k in 0..4 {
+            let sx = w * 0.0 + k as f32 * 0.30;
+            box_part(p, &bank.cube, &pal.dark_oak, [sx, 0.14, sz], [0.04, 0.06, 0.04]);
+            p.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(pal.leaf_dark.clone()),
+                Transform::from_xyz(sx, 0.30, sz).with_scale(Vec3::new(0.26, 0.30, 0.26)),
+            ));
+            for (cx, cz) in [(0.08_f32, 0.10_f32), (-0.09, 0.06)] {
+                p.spawn((
+                    Mesh3d(bank.sphere.clone()),
+                    MeshMaterial3d(pal.crimson.clone()),
+                    Transform::from_xyz(sx + cx, 0.32, sz + cz).with_scale(Vec3::splat(0.05)),
+                ));
+            }
+        }
+    }
+    // A tall shade tree over the rows
+    cyl_part(p, &bank.cylinder, &pal.dark_oak, [w * 0.44, 0.50, -d * 0.36], [0.07, 0.78, 0.07]);
+    p.spawn((
+        Mesh3d(bank.sphere.clone()),
+        MeshMaterial3d(pal.turf.clone()),
+        Transform::from_xyz(w * 0.44, 0.98, -d * 0.36).with_scale(Vec3::new(0.60, 0.36, 0.60)),
+    ));
+    // Sacks of picked cherries
+    for (bx, bz) in [(-w * 0.12, d * 0.40), (-w * 0.06, d * 0.36)] {
+        p.spawn((
+            Mesh3d(bank.sphere.clone()),
+            MeshMaterial3d(pal.burlap.clone()),
+            Transform::from_xyz(bx, 0.22, bz).with_scale(Vec3::new(0.16, 0.20, 0.16)),
+        ));
+    }
+}
+
+fn spawn_coffee_roastery(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    box_part(p, &bank.cube, &pal.brick, [-w * 0.14, 0.44, -d * 0.08], [w * 0.56, 0.64, d * 0.60]);
+    gable_part(p, bank, &pal.roof, [-w * 0.14, 0.76, -d * 0.08], [w * 0.62, 0.42, d * 0.66], 0.0);
+    box_part(p, &bank.cube, &pal.dark_oak, [-w * 0.14, 0.34, -d * 0.08 + d * 0.305], [0.22, 0.38, 0.04]);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, -d * 0.08 + d * 0.305, 0.50, &[-w * 0.34], 0.14, 0.18);
+    // Open lean-to over the roasting drum
+    rot_box_part(
+        p,
+        &bank.cube,
+        &pal.roof,
+        [w * 0.27, 0.78, 0.04],
+        Quat::from_rotation_z(-0.24),
+        [0.66, 0.04, d * 0.70],
+    );
+    for pz in [-d * 0.26, d * 0.34] {
+        cyl_part(p, &bank.cylinder, &pal.dark_oak, [w * 0.44, 0.42, pz], [0.05, 0.62, 0.05]);
+    }
+    // The drum turns slowly over its fire box
+    box_part(p, &bank.cube, &pal.dark_stone, [w * 0.26, 0.16, 0.04], [0.30, 0.10, 0.54]);
+    box_part(p, &bank.cube, &pal.fire_glow, [w * 0.26, 0.20, 0.04 + 0.275], [0.18, 0.06, 0.02]);
+    p.spawn((
+        Transform::from_xyz(w * 0.26, 0.40, 0.04).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+        Visibility::default(),
+    ))
+    .with_children(|pivot| {
+        pivot
+            .spawn((Transform::default(), Visibility::default(), RotorSpin { speed: 0.9 }))
+            .with_children(|drum| {
+                drum.spawn((
+                    Mesh3d(bank.cylinder.clone()),
+                    MeshMaterial3d(pal.iron.clone()),
+                    Transform::from_scale(Vec3::new(0.34, 0.48, 0.34)),
+                ));
+                drum.spawn((
+                    Mesh3d(bank.cube.clone()),
+                    MeshMaterial3d(pal.gold_brass.clone()),
+                    Transform::from_xyz(0.17, 0.0, 0.0).with_scale(Vec3::new(0.03, 0.18, 0.10)),
+                ));
+            });
+    });
+    // Flue with a copper cowl
+    spawn_chimney(p, bank, &pal.brick, &pal.dark_stone, w * 0.26, 0.82, -d * 0.30, 0.74, 0.16);
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.copper.clone()),
+        Transform::from_xyz(w * 0.26, 1.66, -d * 0.30).with_scale(Vec3::new(0.28, 0.20, 0.28)),
+    ));
+    // Sacks of beans
+    for (k, bx) in [-w * 0.30, -w * 0.18, -w * 0.06].iter().enumerate() {
+        p.spawn((
+            Mesh3d(bank.sphere.clone()),
+            MeshMaterial3d(pal.burlap.clone()),
+            Transform::from_xyz(*bx, 0.22, d * 0.36 + (k % 2) as f32 * 0.05).with_scale(Vec3::new(0.15, 0.19, 0.15)),
+        ));
+    }
+}
+
+fn spawn_coffeehouse(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    let z0 = -d * 0.08;
+    let front = z0 + d * 0.30;
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.20, z0], [w * 0.80, 0.16, d * 0.62]);
+    box_part(p, &bank.cube, &pal.plaster, [0.0, 0.68, z0], [w * 0.78, 0.96, d * 0.60]);
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.66, z0], [w * 0.80, 0.05, d * 0.62]);
+    hip_part(p, bank, &pal.slate, [0.0, 1.16, z0], [w * 0.84, 0.50, d * 0.66], 0.0);
+    spawn_chimney(p, bank, &pal.brick, &pal.stone, w * 0.26, 1.20, -d * 0.26, 0.58, 0.17);
+    // Tall windows on the street and a glazed door
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, front + 0.005, 0.42, &[-0.46, 0.46], 0.20, 0.32);
+    box_part(p, &bank.cube, &pal.dark_oak, [0.0, 0.40, front + 0.005], [0.26, 0.42, 0.05]);
+    box_part(p, &bank.cube, &pal.window, [0.0, 0.48, front + 0.03], [0.14, 0.20, 0.02]);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_oak, front + 0.005, 0.92, &[-0.46, 0.0, 0.46], 0.16, 0.24);
+    // Ochre awning over the terrace, tables set out beneath it
+    rot_box_part(
+        p,
+        &bank.cube,
+        &pal.saffron,
+        [0.0, 0.64, front + 0.14],
+        Quat::from_rotation_x(0.36),
+        [w * 0.80, 0.04, 0.30],
+    );
+    for tx in [-0.50_f32, 0.0, 0.50] {
+        let tz = front + 0.42;
+        cyl_part(p, &bank.cylinder, &pal.dark_oak, [tx, 0.25, tz], [0.24, 0.03, 0.24]);
+        cyl_part(p, &bank.cylinder, &pal.dark_oak, [tx, 0.18, tz], [0.04, 0.12, 0.04]);
+        cyl_part(p, &bank.cylinder, &pal.salt_white, [tx + 0.04, 0.29, tz], [0.04, 0.04, 0.04]);
+        for cx in [-0.17_f32, 0.17] {
+            box_part(p, &bank.cube, &pal.timber, [tx + cx, 0.17, tz], [0.08, 0.10, 0.08]);
+        }
+    }
+    // Lantern on a post at the corner and a sign with a cup
+    cyl_part(p, &bank.cylinder, &pal.iron, [w * 0.42, 0.48, front + 0.40], [0.04, 0.72, 0.04]);
+    box_part(p, &bank.cube, &pal.window, [w * 0.42, 0.90, front + 0.40], [0.09, 0.12, 0.09]);
+    box_part(p, &bank.cube, &pal.iron, [w * 0.42, 0.98, front + 0.40], [0.12, 0.03, 0.12]);
+    box_part(p, &bank.cube, &pal.iron, [-w * 0.36, 0.98, front + 0.08], [0.03, 0.03, 0.20]);
+    box_part(p, &bank.cube, &pal.saffron, [-w * 0.36, 0.86, front + 0.16], [0.03, 0.16, 0.16]);
+    cyl_part(p, &bank.cylinder, &pal.coffee_brown, [-w * 0.36 + 0.02, 0.86, front + 0.16], [0.06, 0.06, 0.06]);
+}
+
+fn spawn_emporium(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    let z0 = -0.04;
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.20, z0], [w * 0.78, 0.16, d * 0.66]);
+    box_part(p, &bank.cube, &pal.brick, [0.0, 0.66, z0], [w * 0.76, 0.92, d * 0.64]);
+    gable_part(p, bank, &pal.slate, [0.0, 1.12, z0], [w * 0.80, 0.54, d * 0.70], 0.0);
+    // Brass-framed shop window: the larger glass of the new age
+    box_part(p, &bank.cube, &pal.gold_brass, [0.0, 0.46, d * 0.30], [w * 0.70, 0.50, 0.10]);
+    box_part(p, &bank.cube, &pal.glass, [0.0, 0.46, d * 0.355], [w * 0.64, 0.42, 0.02]);
+    // Wares in the window: books, a clock and bottles
+    box_part(p, &bank.cube, &pal.wine, [-0.40, 0.36, d * 0.33], [0.10, 0.16, 0.06]);
+    box_part(p, &bank.cube, &pal.cobalt, [-0.30, 0.35, d * 0.33], [0.08, 0.14, 0.06]);
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(0.0, 0.46, d * 0.335)
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+            .with_scale(Vec3::new(0.16, 0.02, 0.16)),
+    ));
+    for bx in [0.30_f32, 0.38, 0.46] {
+        cyl_part(p, &bank.cylinder, &pal.glass, [bx, 0.34, d * 0.33], [0.05, 0.14, 0.05]);
+    }
+    // Striped awning in woad blue and cream
+    let stripes = 6;
+    let sw = w * 0.76 / stripes as f32;
+    for i in 0..stripes {
+        let mat = if i % 2 == 0 { &pal.cobalt } else { &pal.salt_white };
+        rot_box_part(
+            p,
+            &bank.cube,
+            mat,
+            [-w * 0.38 + sw * (i as f32 + 0.5), 0.80, d * 0.39],
+            Quat::from_rotation_x(0.50),
+            [sw, 0.03, 0.26],
+        );
+    }
+    spawn_window_grid(p, bank, &pal.window, &pal.stone, d * 0.29, 0.96, &[-0.40, 0.0, 0.40], 0.15, 0.22);
+    box_part(p, &bank.cube, &pal.gold_brass, [0.0, 1.30, d * 0.31], [0.40, 0.12, 0.03]);
+    // A street lantern by the door
+    cyl_part(p, &bank.cylinder, &pal.iron, [w * 0.42, 0.48, d * 0.42], [0.04, 0.72, 0.04]);
+    box_part(p, &bank.cube, &pal.window, [w * 0.42, 0.90, d * 0.42], [0.09, 0.12, 0.09]);
+    box_part(p, &bank.cube, &pal.iron, [w * 0.42, 0.98, d * 0.42], [0.12, 0.03, 0.12]);
+}
+
+fn spawn_university(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // Quadrangle lawn with a statue at its centre
+    box_part(p, &bank.cube, &pal.turf, [0.0, 0.13, d * 0.08], [w * 0.46, 0.02, d * 0.44]);
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 0.24, d * 0.10], [0.18, 0.22, 0.18]);
+    p.spawn((
+        Mesh3d(bank.sphere.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(0.0, 0.44, d * 0.10).with_scale(Vec3::new(0.12, 0.22, 0.12)),
+    ));
+    // Three stone ranges with slate roofs
+    let back_z = -d * 0.32;
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.52, back_z], [w * 0.86, 0.80, d * 0.24]);
+    gable_part(p, bank, &pal.slate, [0.0, 0.92, back_z], [w * 0.90, 0.40, d * 0.28], std::f32::consts::FRAC_PI_2);
+    for side in [-1.0_f32, 1.0] {
+        let sx = side * w * 0.32;
+        box_part(p, &bank.cube, &pal.stone, [sx, 0.48, d * 0.06], [w * 0.22, 0.72, d * 0.56]);
+        gable_part(p, bank, &pal.slate, [sx, 0.84, d * 0.06], [w * 0.26, 0.36, d * 0.60], 0.0);
+        spawn_window_grid(p, bank, &pal.window, &pal.dark_stone, d * 0.345, 0.50, &[sx], 0.16, 0.30);
+    }
+    spawn_window_grid(
+        p,
+        bank,
+        &pal.window,
+        &pal.dark_stone,
+        back_z + d * 0.125,
+        0.52,
+        &[-w * 0.18, -w * 0.06, w * 0.06, w * 0.18],
+        0.14,
+        0.32,
+    );
+    // Gate between the two front wings
+    for gx in [-w * 0.13, w * 0.13] {
+        box_part(p, &bank.cube, &pal.stone, [gx, 0.36, d * 0.40], [0.14, 0.48, 0.14]);
+    }
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.62, d * 0.40], [w * 0.30, 0.10, 0.14]);
+    // Clock tower over the back range, crowned with a verdigris spire
+    box_part(p, &bank.cube, &pal.stone, [0.0, 1.30, back_z], [0.48, 1.00, 0.48]);
+    box_part(p, &bank.cube, &pal.dark_stone, [0.0, 1.83, back_z], [0.54, 0.06, 0.54]);
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.verdigris.clone()),
+        Transform::from_xyz(0.0, 2.28, back_z).with_scale(Vec3::new(0.52, 0.86, 0.52)),
+    ));
+    cyl_part(p, &bank.cylinder, &pal.gold_brass, [0.0, 2.80, back_z], [0.04, 0.20, 0.04]);
+    spawn_clock_face(p, bank, pal, [0.0, 1.50, back_z + 0.245], 0.30);
 }
 
 fn spawn_generic_archetype(

@@ -420,22 +420,36 @@ pub fn draw_hud(
                         ui.separator();
 
                         // Illustrated Stockpile Badges (Click any resource icon to see required buildings!)
+                        // Each age's goods join the bar once the realm reaches the tier that
+                        // works with them (or as soon as any are in stock).
                         let quick_res = [
-                            ("wood", "Wood"),
-                            ("stone", "Stone"),
-                            ("tools", "Tools"),
-                            ("bricks", "Bricks"),
-                            ("fish", "Fish"),
-                            ("cloth", "Cloth"),
-                            ("alcohol", "Ale"),
-                            ("salt", "Salt"),
-                            ("steel", "Steel"),
-                            ("manuscripts", "Books"),
-                            ("silicon", "Silicon"),
-                            ("electronics", "Tech"),
+                            ("wood", "Wood", "pioneers"),
+                            ("stone", "Stone", "pioneers"),
+                            ("tools", "Tools", "pioneers"),
+                            ("bricks", "Bricks", "pioneers"),
+                            ("fish", "Fish", "pioneers"),
+                            ("cloth", "Cloth", "pioneers"),
+                            ("alcohol", "Ale", "pioneers"),
+                            ("salt", "Salt", "pioneers"),
+                            ("steel", "Steel", "settlers"),
+                            ("manuscripts", "Manuscripts", "settlers"),
+                            ("glass", "Glass", "merchants"),
+                            ("books", "Books", "merchants"),
+                            ("coffee", "Coffee", "merchants"),
+                            ("clocks", "Clocks", "notables"),
+                            ("silicon", "Silicon", "notables"),
+                            ("electronics", "Tech", "notables"),
                         ];
-                        for (id, label) in quick_res {
-                            if game.sim.registry.resources.contains_key(id) {
+                        let realm_rank = game.sim.economy.highest_tier_order;
+                        for (id, label, from_tier) in quick_res {
+                            let in_stock = *game.sim.stockpile.get(id).unwrap_or(&0) > 0;
+                            let tier_reached = game
+                                .sim
+                                .registry
+                                .tiers
+                                .get(from_tier)
+                                .is_none_or(|t| realm_rank >= t.order);
+                            if game.sim.registry.resources.contains_key(id) && (in_stock || tier_reached) {
                                 let amt = *game.sim.stockpile.get(id).unwrap_or(&0);
                                 let selected = ui_state.resource_guide_id.as_deref() == Some(id);
                                 let amt_text = format!("{}", amt);
@@ -1056,21 +1070,50 @@ pub fn draw_hud(
                                         .size(14.5)
                                         .color(PARCHMENT),
                                     );
-                                    for (need, sat) in &house.need_satisfaction {
+                                    // Needs in the order the tier lists them, by their display names
+                                    let tier_def = game.sim.registry.tiers.get(&house.tier_id);
+                                    let mut shown: Vec<(String, f32)> = Vec::new();
+                                    if let Some(t) = tier_def {
+                                        for n in &t.needs {
+                                            let sat = *house
+                                                .need_satisfaction
+                                                .get(&n.resource_or_tag)
+                                                .unwrap_or(&0.0);
+                                            shown.push((
+                                                game.sim.registry.need_label(&n.resource_or_tag),
+                                                sat,
+                                            ));
+                                        }
+                                    }
+                                    for (label, sat) in &shown {
                                         ui.add(
                                             egui::ProgressBar::new(*sat)
                                                 .desired_height(21.0)
-                                                .text(format!("{}: {:.0}%", need, sat * 100.0)),
+                                                .text(format!("{}: {:.0}%", label, sat * 100.0)),
                                         );
                                     }
+                                    let next_name = tier_def
+                                        .and_then(|t| t.next_tier_id.as_ref())
+                                        .and_then(|n| game.sim.registry.tiers.get(n))
+                                        .map(|t| t.name.clone());
                                     if !house.missing_for_upgrade.is_empty() {
                                         ui.label(
                                             egui::RichText::new(format!(
-                                                "Next tier needs: {}",
+                                                "To become {}: {}",
+                                                next_name.as_deref().unwrap_or("the next tier"),
                                                 house.missing_for_upgrade.join(", ")
                                             ))
                                             .size(13.5)
                                             .color(BRASS_BRIGHT),
+                                        );
+                                    } else if let Some(next) = &next_name {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "Ready to become {} once the house is full.",
+                                                next
+                                            ))
+                                            .size(13.5)
+                                            .color(egui::Color32::from_rgb(143, 191, 106)),
                                         );
                                     }
                                 } else {
@@ -1850,6 +1893,15 @@ pub fn draw_hud(
                         );
                     }
 
+                    if ui
+                        .button(egui::RichText::new("What's New").color(BRASS_BRIGHT))
+                        .on_hover_text("This version's new features and how to try them")
+                        .clicked()
+                    {
+                        ui_state.show_whats_new = true;
+                        ui_state.show_game_menu = false;
+                    }
+
                     ui.separator();
                     if ui
                         .button(
@@ -2024,6 +2076,38 @@ pub fn draw_hud(
                         }
                     });
                     ui.label(egui::RichText::new(&pack.description).small().weak());
+                    if !pack.requires.is_empty() {
+                        let names: Vec<String> = pack
+                            .requires
+                            .iter()
+                            .map(|r| {
+                                game.sim
+                                    .registry
+                                    .discovered_packs
+                                    .iter()
+                                    .find(|p| &p.id == r)
+                                    .map(|p| p.name.clone())
+                                    .unwrap_or_else(|| r.clone())
+                            })
+                            .collect();
+                        ui.label(
+                            egui::RichText::new(format!("Needs: {}", names.join(", ")))
+                                .small()
+                                .color(PARCHMENT_DIM),
+                        );
+                    }
+                    if let Some((_, missing)) =
+                        game.sim.registry.skipped_packs.iter().find(|(p, _)| p == &pack.id)
+                    {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Not loaded in this world: it needs the '{}' pack switched on.",
+                                missing
+                            ))
+                            .small()
+                            .color(egui::Color32::from_rgb(224, 168, 60)),
+                        );
+                    }
                 }
                 ui.separator();
                 if ui
@@ -2290,6 +2374,15 @@ pub fn draw_hud(
         &mut autosave,
         &sound,
     );
+
+    // 15. WHAT'S NEW (first launch of a new version, or from the Game Menu)
+    if ui_state.show_whats_new && !crate::whats_new::draw_whats_new(ctx, env!("CARGO_PKG_VERSION")) {
+        ui_state.show_whats_new = false;
+        if ui_state.ui_settings.last_seen_version.as_deref() != Some(env!("CARGO_PKG_VERSION")) {
+            ui_state.ui_settings.last_seen_version = Some(env!("CARGO_PKG_VERSION").to_string());
+            ui_state.ui_settings.save();
+        }
+    }
 
     ui_state.pointer_over_ui = ctx.egui_wants_pointer_input() || ctx.is_pointer_over_egui();
     ui_state.keyboard_captured_by_ui = ctx.egui_wants_keyboard_input();

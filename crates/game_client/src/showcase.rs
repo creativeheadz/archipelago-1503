@@ -19,6 +19,13 @@ pub struct ShowcaseRunner {
     pub ind_z: f32,
     pub mod_x: f32,
     pub mod_z: f32,
+    /// Centre of the staged Age of Manufactories quarter
+    pub era_x: f32,
+    pub era_z: f32,
+    /// Capture only the era quarter (quick visual check of new-age buildings).
+    pub era_only: bool,
+    /// Close-up focus for the era-only check shot (the Paper Mill's water wheel)
+    pub era_check: (f32, f32),
 }
 
 impl ShowcaseRunner {
@@ -32,10 +39,17 @@ impl ShowcaseRunner {
         let siege_only = std::env::var("ARCHIPELAGO_SCREENSHOT_SIEGE_ONLY")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
+        let era_only = std::env::var("ARCHIPELAGO_SCREENSHOT_ERA_ONLY")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
         Some(Self {
             out_dir,
             verify_ui,
             siege_only,
+            era_only,
+            era_x: 20.0,
+            era_z: 20.0,
+            era_check: (20.0, 20.0),
             frame: 0,
             initialized: false,
             center_x: 24.0,
@@ -64,6 +78,7 @@ pub fn tick_showcase_screenshots(
     if !r.initialized {
         r.initialized = true;
         ui.status_banner = None;
+        ui.show_whats_new = false;
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -112,11 +127,12 @@ pub fn tick_showcase_screenshots(
         for b in &mut game.sim.buildings {
             if b.def_id == "pioneer_house" {
                 if let Some(h) = &mut b.house {
-                    h.tier_id = match h_idx % 5 {
+                    h.tier_id = match h_idx % 6 {
                         0 => "pioneers",
                         1 => "settlers",
                         2 => "citizens",
                         3 => "merchants",
+                        4 => "notables",
                         _ => "innovators",
                     }
                     .to_string();
@@ -157,6 +173,44 @@ pub fn tick_showcase_screenshots(
         let _ = try_place_fn(&mut game.sim, "barracks", 0, -5, 10);
         let _ = try_place_fn(&mut game.sim, "watchtower", -2, -6, 10);
 
+        // An Age of Manufactories quarter: Notables' houses round a University, with the new
+        // workshops on its edge.
+        let era = try_place_fn(&mut game.sim, "university", -6, -9, 12)
+            .unwrap_or((hx as f32 - 5.0, hy as f32 - 8.0));
+        let era_tile = (era.0 as i32 - hx as i32, era.1 as i32 - hy as i32);
+        let houses_before = game.sim.buildings.len();
+        for (k, (dx, dy)) in [(-3, 3), (0, 4), (3, 3), (-4, 0)].iter().enumerate() {
+            let _ = try_place_fn(&mut game.sim, "pioneer_house", era_tile.0 + dx, era_tile.1 + dy, 3 + k as i32);
+        }
+        let mut variant_pick = 0usize;
+        for b in game.sim.buildings.iter_mut().skip(houses_before) {
+            if let Some(h) = &mut b.house {
+                h.tier_id = "notables".to_string();
+                h.residents = 40.0;
+                variant_pick += 1;
+            }
+        }
+        let _ = variant_pick;
+        for (def, dx, dy) in [
+            ("coffeehouse", 4, 0),
+            ("emporium", -1, 6),
+            ("clockmaker", 4, -3),
+            ("glassworks", -5, -4),
+            ("paper_mill", -7, -2),
+            ("printing_house", -2, -5),
+            ("coffee_roastery", 1, -6),
+            ("coffee_plantation", 6, 5),
+            ("sand_pit", -8, 3),
+        ] {
+            let placed = try_place_fn(&mut game.sim, def, era_tile.0 + dx, era_tile.1 + dy, 9);
+            if def == "paper_mill" {
+                if let Some(pm) = placed {
+                    r.era_check = pm;
+                }
+            }
+        }
+        game.sim.refresh_economy_summary();
+
         // Spawn Naval ships & Flying craft for visual life!
         let (sx, sy) = game.sim.map.starter_ship_tile;
         let _ = game.sim.spawn_unit("fishing_boat", UnitFaction::Player, sx as f32 + 1.5, sy as f32 - 1.2);
@@ -192,11 +246,22 @@ pub fn tick_showcase_screenshots(
         r.ind_z = ind.1;
         r.mod_x = mod_pt.0 + 1.5;
         r.mod_z = mod_pt.1 - 0.5;
+        r.era_x = era.0;
+        r.era_z = era.1 + 1.0;
 
         // Keep the staged town close to its opening state while the README shots are taken,
         // however slowly the frames render (software rendering runs at a few frames a second).
         if !r.siege_only {
             game.sim.speed_multiplier = 0.08;
+        }
+        // A musketeer company drilling in the quarter
+        for k in 0..4 {
+            let _ = game.sim.spawn_unit(
+                "musketeer",
+                UnitFaction::Player,
+                era.0 + 1.6 + (k % 2) as f32 * 0.6,
+                era.1 + 2.8 + (k / 2) as f32 * 0.6,
+            );
         }
 
         // Cobble the roads nearest the Contor and pause one workshop, so both show in the shots
@@ -219,12 +284,26 @@ pub fn tick_showcase_screenshots(
         }
     }
 
-    // In siege-only mode the staging, capture and exit steps run straight away.
+    // Staged towns have no full road net; keep the "no road" triangles out of the pictures.
+    for b in &mut game.sim.buildings {
+        b.connectivity_warning = None;
+    }
+
+    // In siege-only and era-only mode the staging, capture and exit steps run straight away.
     let step = if r.siege_only {
         match r.frame {
-            12 => 140,
-            70 => 300,
-            78 => 312,
+            12 => 160,
+            70 => 320,
+            78 => 332,
+            _ => 0,
+        }
+    } else if r.era_only {
+        match r.frame {
+            5 => 137,
+            40 => 150,
+            44 => 151,
+            80 => 152,
+            88 => 332,
             _ => 0,
         }
     } else {
@@ -271,6 +350,33 @@ pub fn tick_showcase_screenshots(
         }
         135 => {
             let path = r.out_dir.join("guildfolk_and_digital_age.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        137 if !r.verify_ui => {
+            rig.focus = Vec3::new(r.era_x, 0.0, r.era_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 15.0;
+            rig.target_distance = 15.0;
+            rig.yaw = 0.70;
+            rig.target_yaw = 0.70;
+            rig.pitch = 0.60;
+            rig.target_pitch = 0.60;
+        }
+        150 if !r.verify_ui => {
+            let path = r.out_dir.join("age_of_manufactories.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        // Era-only check: the workshop side of the quarter from close in
+        151 if r.era_only => {
+            rig.focus = Vec3::new(r.era_check.0 + 1.5, 0.0, r.era_check.1 - 1.0);
+            rig.target_focus = rig.focus;
+            rig.distance = 9.0;
+            rig.target_distance = 9.0;
+            rig.yaw = 0.2;
+            rig.target_yaw = 0.2;
+        }
+        152 if r.era_only => {
+            let path = r.out_dir.join("era_workshops_check.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
         142 if r.verify_ui => {
@@ -376,7 +482,7 @@ pub fn tick_showcase_screenshots(
         212 if r.verify_ui => {
             exit.write(AppExit::Success);
         }
-        140 if !r.verify_ui => {
+        160 if !r.verify_ui => {
             // Stage a siege of the rival culture's town so the war visuals can be checked and shown.
             let Some((cid, hub)) = game.sim.cultures.first().map(|c| (c.id, c.hub_tile)) else {
                 return;
@@ -461,11 +567,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.66;
             rig.target_pitch = 0.66;
         }
-        300 if !r.verify_ui => {
+        320 if !r.verify_ui => {
             let path = r.out_dir.join("siege_at_war.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        312 if !r.verify_ui => {
+        332 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

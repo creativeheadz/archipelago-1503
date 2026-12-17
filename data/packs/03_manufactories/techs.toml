@@ -1,0 +1,29 @@
+[[techs]]
+id = "movable_type"
+name = "Movable Type"
+required_building = "printing_house"
+gold_cost = 240
+resource_cost = { books = 4, steel = 2 }
+research_seconds = 16.0
+effect = { kind = "production_speed", target_building = "printing_house", multiplier = 1.40 }
+description = "Cast metal letters can be set and reset in minutes: Printing Houses work 40% faster."
+
+[[techs]]
+id = "double_entry"
+name = "Double-Entry Ledgers"
+required_building = "coffeehouse"
+gold_cost = 260
+resource_cost = { books = 6, coffee = 6 }
+research_seconds = 18.0
+effect = { kind = "tax_bonus", multiplier = 1.15 }
+description = "Merchants balance their books over coffee and the tax rolls follow: +15% tax revenue."
+
+[[techs]]
+id = "pendulum_regulators"
+name = "Pendulum Regulators"
+required_building = "clockmaker"
+gold_cost = 280
+resource_cost = { clocks = 3, glass = 4 }
+research_seconds = 18.0
+effect = { kind = "production_speed", target_building = "clockmaker", multiplier = 1.35 }
+description = "A swinging pendulum keeps true time: Clockmakers work 35% faster."

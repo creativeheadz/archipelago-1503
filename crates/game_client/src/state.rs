@@ -16,6 +16,9 @@ pub struct UiSettings {
     /// `Some(scale)` = explicit user zoom factor in `[0.85, 2.0]`.
     #[serde(default)]
     pub ui_scale: Option<f32>,
+    /// The last version whose What's New panel the player has seen.
+    #[serde(default)]
+    pub last_seen_version: Option<String>,
 }
 
 impl UiSettings {
@@ -128,6 +131,7 @@ pub struct UiState {
     pub show_npc_panel: bool,
     pub show_audio_panel: bool,
     pub show_diplomacy_panel: bool,
+    pub show_whats_new: bool,
     pub resource_guide_id: Option<String>,
     pub space_pan_active: bool,
     pub new_map_size: MapSizePreset,
@@ -158,6 +162,9 @@ pub struct UiState {
 
 impl Default for UiState {
     fn default() -> Self {
+        let ui_settings = UiSettings::load();
+        let show_whats_new =
+            ui_settings.last_seen_version.as_deref() != Some(env!("CARGO_PKG_VERSION"));
         Self {
             tool: ToolMode::Select,
             build_category: BuildingCategory::Infrastructure,
@@ -177,6 +184,7 @@ impl Default for UiState {
             show_npc_panel: false,
             show_audio_panel: false,
             show_diplomacy_panel: false,
+            show_whats_new,
             resource_guide_id: None,
             space_pan_active: false,
             new_map_size: MapSizePreset::Large,
@@ -194,7 +202,7 @@ impl Default for UiState {
             last_unit_click: None,
             pointer_over_ui: false,
             keyboard_captured_by_ui: false,
-            ui_settings: UiSettings::load(),
+            ui_settings,
             save_name_input: "Standard Archipelago".to_string(),
             active_save_name: None,
             saves_cache: Vec::new(),

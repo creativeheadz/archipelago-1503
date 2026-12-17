@@ -1165,10 +1165,10 @@ fn test_grand_map_ai_cultures_diplomacy_and_naval_transport() {
 fn test_digital_age_epoch_tier5_and_flying_craft() {
     let mut sim = Simulation::new(packs_path(), None, 2026, true).unwrap();
 
-    // Verify 03_digital_age pack loaded Tier 5 'innovators' and aerospace units
+    // The Digital Age pack crowns the ladder with 'innovators' and adds aerospace units
     assert!(sim.registry.tiers.contains_key("innovators"));
     assert_eq!(
-        sim.registry.tiers["merchants"].next_tier_id.as_deref(),
+        sim.registry.tier_order.last().map(|s| s.as_str()),
         Some("innovators")
     );
     assert!(sim.registry.buildings.contains_key("solar_plant"));
@@ -1465,13 +1465,18 @@ fn test_population_tier_ladder_display_names() {
         .collect();
     assert_eq!(
         names,
-        ["Founders", "Homesteaders", "Townsfolk", "Guildfolk", "Digital Citizens"]
+        ["Founders", "Homesteaders", "Townsfolk", "Guildfolk", "Notables", "Digital Citizens"]
     );
     // Ids stay stable so existing saves and custom packs keep working.
     assert_eq!(
         reg.tier_order,
-        ["pioneers", "settlers", "citizens", "merchants", "innovators"]
+        ["pioneers", "settlers", "citizens", "merchants", "notables", "innovators"]
     );
+    // Every tier advances into the next one up; the top tier goes nowhere.
+    for pair in reg.tier_order.windows(2) {
+        assert_eq!(reg.tiers[&pair[0]].next_tier_id.as_deref(), Some(pair[1].as_str()));
+    }
+    assert_eq!(reg.tiers["innovators"].next_tier_id, None);
     assert_eq!(reg.buildings["pioneer_house"].name, "House");
 }
 
@@ -1853,4 +1858,183 @@ fn test_cobbled_road_paves_over_dirt_and_costs_stone() {
 
     sim.issue_command(SimCommand::DemolishBuilding { tile_x: tx, tile_y: ty }).unwrap();
     assert!(!sim.map.get(tx, ty).has_road && !sim.map.get(tx, ty).road_paved);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Age of Manufactories: the age between Guildfolk and Digital Citizens
+// ---------------------------------------------------------------------------------------------
+
+/// Places `def_id` on the free spot closest to `(cx, cy)` and returns its building id.
+fn place_closest(sim: &mut Simulation, def_id: &str, cx: u16, cy: u16, reach: i32) -> Option<u32> {
+    let mut candidates = Vec::new();
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let tx = (cx as i32 + dx).clamp(1, sim.map.width as i32 - 4) as u16;
+            let ty = (cy as i32 + dy).clamp(1, sim.map.height as i32 - 4) as u16;
+            candidates.push((dx * dx + dy * dy, tx, ty));
+        }
+    }
+    candidates.sort_by_key(|c| c.0);
+    for (_, tx, ty) in candidates {
+        if sim.can_place_building(def_id, tx, ty) == PlacementResult::Ok {
+            sim.issue_command(SimCommand::PlaceBuilding {
+                def_id: def_id.into(),
+                tile_x: tx,
+                tile_y: ty,
+            })
+            .ok()?;
+            return sim.map.get(tx, ty).building_id;
+        }
+    }
+    None
+}
+
+#[test]
+fn test_manufactories_slot_notables_between_guildfolk_and_digital_citizens() {
+    let reg = ContentRegistry::load_from_dir(&packs_path(), None).unwrap();
+    assert_eq!(reg.tiers["merchants"].next_tier_id.as_deref(), Some("notables"));
+    assert_eq!(reg.tiers["notables"].next_tier_id.as_deref(), Some("innovators"));
+
+    // Guildfolk now need the new age's goods and buildings, not the Digital Age's.
+    let guild = &reg.tiers["merchants"];
+    for req in ["glassworks", "printing_house"] {
+        assert!(guild.required_buildings.contains(&req.to_string()), "Guildfolk need {}", req);
+    }
+    assert!(!guild.required_buildings.contains(&"solar_plant".to_string()));
+    assert!(guild.needs.iter().any(|n| n.resource_or_tag == "books"));
+    assert!(guild.needs.iter().any(|n| n.resource_or_tag == "coffee"));
+    assert!(!guild.needs.iter().any(|n| n.resource_or_tag == "electronics"));
+    assert!(guild.service_needs.iter().any(|s| s.service_tag == "coffeehouse"));
+
+    // The Digital Age gate moved up onto whichever tier sits below Digital Citizens.
+    let notables = &reg.tiers["notables"];
+    assert!(notables.required_buildings.contains(&"solar_plant".to_string()));
+    assert!(notables.needs.iter().any(|n| n.resource_or_tag == "electronics"));
+    assert!(notables.service_needs.iter().any(|s| s.service_tag == "university"));
+
+    // The musketeer joins the Town Barracks through a building patch.
+    assert!(reg.buildings["barracks"].trainable_units.contains(&"musketeer".to_string()));
+    for id in ["glassworks", "paper_mill", "printing_house", "clockmaker", "coffeehouse", "emporium", "university"] {
+        assert!(reg.buildings.contains_key(id), "missing {}", id);
+    }
+}
+
+#[test]
+fn test_pack_that_requires_a_disabled_pack_is_skipped() {
+    let dir = packs_path();
+    let ids: Vec<String> = ["dawn", "forge_academy", "digital_age"].iter().map(|s| s.to_string()).collect();
+    let reg = ContentRegistry::load_from_dir(&dir, Some(&ids)).unwrap();
+    assert!(!reg.tiers.contains_key("innovators"), "Digital Age needs the Manufactories pack");
+    assert!(!reg.enabled_pack_ids.contains(&"digital_age".to_string()));
+    assert!(reg
+        .skipped_packs
+        .iter()
+        .any(|(p, missing)| p == "digital_age" && missing == "manufactories"));
+    assert_eq!(reg.tier_order.last().map(|s| s.as_str()), Some("merchants"));
+    assert_eq!(reg.tiers["merchants"].next_tier_id, None);
+}
+
+#[test]
+fn test_save_from_before_manufactories_gains_the_new_age_on_load() {
+    let mut sim = Simulation::new(packs_path(), None, 21, true).unwrap();
+    // A Digital Citizens house written before the new age existed must survive the reload.
+    let house = sim.buildings.iter_mut().find(|b| b.house.is_some()).unwrap();
+    house.house.as_mut().unwrap().tier_id = "innovators".into();
+    let mut value: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    // Recreate the registry an older build wrote: no manufactories pack, no notables tier.
+    let reg = &mut value["registry"];
+    reg["discovered_packs"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p["id"] != "manufactories");
+    reg["enabled_pack_ids"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|p| p != "manufactories");
+    reg["tiers"].as_object_mut().unwrap().remove("notables");
+
+    let mut loaded = Simulation::load_json(&value.to_string()).unwrap();
+    loaded.rebind_registry(&packs_path()).unwrap();
+    assert!(loaded.registry.enabled_pack_ids.contains(&"manufactories".to_string()));
+    assert!(loaded.registry.enabled_pack_ids.contains(&"digital_age".to_string()));
+    assert!(loaded.registry.tiers.contains_key("notables"));
+    assert!(loaded
+        .buildings
+        .iter()
+        .any(|b| b.house.as_ref().is_some_and(|h| h.tier_id == "innovators")));
+
+    // A world where the player switched the new pack off keeps that choice.
+    let ids: Vec<String> = ["dawn", "forge_academy"].iter().map(|s| s.to_string()).collect();
+    let off = Simulation::new(packs_path(), Some(&ids), 21, true).unwrap();
+    let mut reloaded = Simulation::load_json(&off.save_json().unwrap()).unwrap();
+    reloaded.rebind_registry(&packs_path()).unwrap();
+    assert!(!reloaded.registry.enabled_pack_ids.contains(&"manufactories".to_string()));
+}
+
+#[test]
+fn test_guildfolk_grow_into_notables_with_books_coffee_and_a_coffee_house() {
+    let mut sim = Simulation::new(packs_path(), None, 99, true).unwrap();
+    let (hx, hy) = sim.map.starter_hub_tile;
+    sim.economy.gold = 200_000.0;
+    for (res, amt) in [
+        ("wood", 400), ("stone", 300), ("tools", 300), ("bricks", 400), ("steel", 200),
+        ("glass", 200), ("fish", 500), ("cloth", 500), ("alcohol", 500), ("salt", 500),
+        ("manuscripts", 500), ("books", 500), ("coffee", 500), ("clocks", 200),
+    ] {
+        sim.stockpile.insert(res.into(), amt);
+    }
+    // One house is enough when the island population gate is lifted for the test.
+    sim.registry.tiers.get_mut("merchants").unwrap().min_island_pop_for_upgrade = 0;
+
+    let market = place_closest(&mut sim, "marketplace", hx, hy, 10).expect("marketplace");
+    let (mx, my) = {
+        let m = sim.buildings.iter().find(|b| b.id == market).unwrap();
+        (m.tile_x + 1, m.tile_y + 1)
+    };
+    let house = place_closest(&mut sim, "pioneer_house", mx, my, 8).expect("house");
+    {
+        let h = sim.buildings.iter_mut().find(|b| b.id == house).unwrap();
+        let hs = h.house.as_mut().unwrap();
+        hs.tier_id = "merchants".into();
+        hs.residents = 42.0;
+    }
+    sim.refresh_economy_summary();
+
+    for def in [
+        "food_stall", "cloth_stall", "salt_stall", "chapel", "tavern", "academy", "coffeehouse",
+        "emporium", "glassworks", "paper_mill", "printing_house", "metal_forge",
+    ] {
+        assert!(place_closest(&mut sim, def, mx, my, 16).is_some(), "could not place {}", def);
+    }
+
+    let mut grew = false;
+    for _ in 0..1500 {
+        sim.step(0.1);
+        // Keep the shelves full while the household settles.
+        for res in ["fish", "cloth", "alcohol", "salt", "manuscripts", "books", "coffee"] {
+            sim.stockpile.insert(res.into(), 500);
+        }
+        let tier = &sim.buildings.iter().find(|b| b.id == house).unwrap().house.as_ref().unwrap().tier_id;
+        if tier == "notables" {
+            grew = true;
+            break;
+        }
+    }
+    let h = sim.buildings.iter().find(|b| b.id == house).unwrap().house.clone().unwrap();
+    assert!(grew, "Guildfolk should become Notables; still missing {:?}", h.missing_for_upgrade);
+    sim.refresh_economy_summary();
+    assert_eq!(sim.economy.highest_tier_id, "notables");
+
+    // With Notables in town the Barracks may drill Musketeers.
+    let musketeer = sim.registry.professions["musketeer"].clone();
+    assert!(sim.is_unit_unlocked(&musketeer).is_ok());
+}
+
+#[test]
+fn test_musketeers_stay_locked_until_the_realm_has_notables() {
+    let sim = Simulation::new(packs_path(), None, 5, true).unwrap();
+    let musketeer = sim.registry.professions["musketeer"].clone();
+    assert!(sim.is_unit_unlocked(&musketeer).is_err());
+    // The sand pit digs on beaches, so a coastal start can always place one somewhere near.
+    assert_eq!(sim.registry.buildings["sand_pit"].required_nearby_terrain.as_deref(), Some("sand"));
 }

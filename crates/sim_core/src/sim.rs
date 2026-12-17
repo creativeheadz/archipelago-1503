@@ -485,6 +485,18 @@ impl Simulation {
         Ok(())
     }
 
+    /// Units with an `unlock_tier` can only be trained once the realm has reached that tier.
+    pub fn is_unit_unlocked(&self, prof: &ProfessionDef) -> Result<(), String> {
+        if let Some(req_tier) = &prof.unlock_tier {
+            if let Some(tier) = self.registry.tiers.get(req_tier) {
+                if self.economy.highest_tier_order < tier.order {
+                    return Err(format!("{} needs {} homes", prof.name, tier.name));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn can_place_building(&self, def_id: &str, tile_x: u16, tile_y: u16) -> PlacementResult {
         let Some(def) = self.registry.buildings.get(def_id).cloned() else {
             return PlacementResult::InvalidTerrain("Unknown building".into());
@@ -966,6 +978,7 @@ impl Simulation {
                         return Err(format!("{} cannot train {}", def.name, prof.name));
                     }
                 }
+                self.is_unit_unlocked(&prof)?;
                 if queue_len >= MAX_TRAIN_QUEUE {
                     return Err(format!(
                         "Training queue is full (max {} units).",
@@ -2859,7 +2872,7 @@ impl Simulation {
             let mut missing = Vec::new();
             if let Some(next_id) = &tier.next_tier_id {
                 if total_pop < tier.min_island_pop_for_upgrade {
-                    missing.push(format!("Pop {}/{}", total_pop, tier.min_island_pop_for_upgrade));
+                    missing.push(format!("Population {}/{}", total_pop, tier.min_island_pop_for_upgrade));
                 }
                 for req_b in &tier.required_buildings {
                     if !built_def_ids.contains(req_b) {
@@ -2874,7 +2887,7 @@ impl Simulation {
                 }
                 for s in &tier.service_needs {
                     if s.required_for_upgrade && !services_in_range.contains(&s.service_tag) {
-                        missing.push(format!("Need {} access", s.service_tag));
+                        missing.push(format!("{} in reach", self.registry.service_label(&s.service_tag)));
                     }
                 }
                 for n in &tier.needs {
@@ -2884,13 +2897,13 @@ impl Simulation {
                             .get(&n.resource_or_tag)
                             .unwrap_or(&0.0);
                         if sat < 0.70 {
-                            missing.push(format!("Need {}", n.resource_or_tag));
+                            missing.push(self.registry.need_label(&n.resource_or_tag));
                         }
                     }
                 }
                 for (res, &amt) in &tier.upgrade_cost {
                     if *self.stockpile.get(res).unwrap_or(&0) < amt {
-                        missing.push(format!("{}x {}", amt, res));
+                        missing.push(format!("{} {}", amt, self.registry.need_label(res)));
                     }
                 }
 
@@ -4461,6 +4474,19 @@ impl Simulation {
                 wanted.push(canon);
             }
         }
+        // Packs released after the save was written join it when they are on by default, so an
+        // older world grows into the new ages. Packs the save already knew keep its choice.
+        let known: HashSet<String> = self
+            .registry
+            .discovered_packs
+            .iter()
+            .map(|p| canonical_pack_id(&p.id).to_string())
+            .collect();
+        for pack in ContentRegistry::discover_packs(packs_dir)? {
+            if pack.enabled_by_default && !known.contains(&pack.id) && !wanted.contains(&pack.id) {
+                wanted.push(pack.id);
+            }
+        }
         let fresh = ContentRegistry::load_from_dir(packs_dir, Some(&wanted))?;
 
         let missing = |kind: &str, id: &str| {
@@ -5939,13 +5965,21 @@ impl Simulation {
                 c.development_timer = 24.0;
                 c.population += 6;
                 c.treasury += c.population as f32 * 0.6;
-                c.tier_id = if c.population >= 130 && self.registry.tiers.contains_key("merchants") {
-                    "merchants".to_string()
-                } else if c.population >= 80 {
-                    "citizens".to_string()
-                } else {
-                    "settlers".to_string()
-                };
+                // Rival towns climb the same ladder as the player, as far as the packs reach.
+                const RIVAL_LADDER: [(&str, i32); 5] = [
+                    ("machinists", 320),
+                    ("notables", 220),
+                    ("merchants", 130),
+                    ("citizens", 80),
+                    ("settlers", 0),
+                ];
+                c.tier_id = RIVAL_LADDER
+                    .iter()
+                    .find(|(id, min_pop)| {
+                        c.population >= *min_pop && self.registry.tiers.contains_key(*id)
+                    })
+                    .map(|(id, _)| id.to_string())
+                    .unwrap_or_else(|| "settlers".to_string());
                 // Towns only grow and rebuild in peacetime.
                 if c.relation != DiplomaticRelation::War {
                     grow_actions.push((c.id, c.island_id, c.hub_tile, c.tier_id.clone()));
