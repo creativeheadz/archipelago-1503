@@ -480,6 +480,8 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "glassworks" => 2.75,
         "university" => 3.40,
         "observatory" => 2.85,
+        "fire_watch" => 2.70,
+        "well" => 1.35,
         "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
         "engine_works" => 2.70,
@@ -640,6 +642,8 @@ pub fn spawn_building_visual(
                 "university" => spawn_university(p, bank, &pal, w, d),
                 "great_lighthouse" => spawn_great_lighthouse(p, bank, &pal, w, d),
                 "observatory" => spawn_observatory(p, bank, &pal, w, d),
+                "fire_watch" => spawn_fire_watch(p, bank, &pal, w, d),
+                "well" => spawn_well(p, bank, &pal),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
                 "engine_works" => spawn_engine_works(p, bank, &pal, w, d),
@@ -3201,6 +3205,108 @@ fn spawn_generic_archetype(
     };
     box_part(p, &bank.cube, wall, [0.0, 0.46, 0.0], [w * 0.78, 0.68, d * 0.74]);
     gable_part(p, bank, &pal.roof, [0.0, 0.80, 0.0], [w * 0.84, 0.48, d * 0.80], 0.0);
+}
+
+fn spawn_fire_watch(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    use std::f32::consts::FRAC_PI_2;
+    // A cobbled yard
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.08, 0.0], [w * 0.94, 0.10, d * 0.94]);
+    // The engine house: timber-framed plaster under red tiles, with wide red doors
+    let (hx, hz) = (-w * 0.14, -d * 0.12);
+    box_part(p, &bank.cube, &pal.fachwerk, [hx, 0.50, hz], [w * 0.60, 0.74, d * 0.56]);
+    gable_part(p, bank, &pal.tile_red, [hx, 0.87, hz], [w * 0.66, 0.40, d * 0.62], FRAC_PI_2);
+    for side in [-1.0_f32, 1.0] {
+        box_part(p, &bank.cube, &pal.crimson, [hx + side * 0.15, 0.40, hz + d * 0.285], [0.27, 0.52, 0.03]);
+    }
+    box_part(p, &bank.cube, &pal.dark_oak, [hx, 0.68, hz + d * 0.285], [0.62, 0.05, 0.04]);
+    // Leather buckets hung along the side wall
+    for k in 0..4 {
+        let z = hz - d * 0.16 + k as f32 * 0.17;
+        cyl_part(p, &bank.cylinder, &pal.coffee_brown, [hx - w * 0.31, 0.55, z], [0.09, 0.11, 0.09]);
+    }
+    // The bell tower: four posts, a railed platform, a bell and a little pyramid roof
+    let (tx, tz) = (w * 0.27, -d * 0.24);
+    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        box_part(p, &bank.cube, &pal.dark_oak, [tx + sx * 0.16, 0.95, tz + sz * 0.16], [0.06, 1.75, 0.06]);
+    }
+    for y in [0.62_f32, 1.22] {
+        box_part(p, &bank.cube, &pal.timber, [tx, y, tz], [0.40, 0.04, 0.40]);
+    }
+    box_part(p, &bank.cube, &pal.timber, [tx, 1.82, tz], [0.42, 0.05, 0.42]);
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.tile_red.clone()),
+        Transform::from_xyz(tx, 2.02, tz).with_scale(Vec3::new(0.56, 0.38, 0.56)),
+    ));
+    p.spawn((
+        Mesh3d(bank.cone.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(tx, 1.62, tz).with_scale(Vec3::new(0.22, 0.24, 0.22)),
+    ));
+    p.spawn((
+        Mesh3d(bank.sphere.clone()),
+        MeshMaterial3d(pal.gold_brass.clone()),
+        Transform::from_xyz(tx, 1.50, tz).with_scale(Vec3::splat(0.07)),
+    ));
+    // A ladder leaning on the engine house
+    let lx = hx + w * 0.10;
+    for side in [-0.09_f32, 0.09] {
+        rot_box_part(p, &bank.cube, &pal.timber, [lx + side, 0.50, hz + d * 0.33], Quat::from_rotation_x(-0.22), [0.03, 0.86, 0.03]);
+    }
+    for k in 0..5 {
+        let y = 0.18 + k as f32 * 0.16;
+        let z = hz + d * 0.33 + (0.50 - y) * 0.22;
+        box_part(p, &bank.cube, &pal.timber, [lx, y, z], [0.20, 0.02, 0.02]);
+    }
+    // The red pump cart in the yard: a tank, a brass pump, a coiled hose and two wheels
+    let (cx, cz) = (w * 0.22, d * 0.26);
+    box_part(p, &bank.cube, &pal.crimson, [cx, 0.36, cz], [0.30, 0.20, 0.50]);
+    cyl_part(p, &bank.cylinder, &pal.gold_brass, [cx, 0.56, cz - 0.08], [0.10, 0.22, 0.10]);
+    box_part(p, &bank.cube, &pal.dark_oak, [cx, 0.68, cz - 0.08], [0.36, 0.03, 0.03]);
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.coal_black.clone()),
+        Transform::from_xyz(cx, 0.50, cz + 0.14).with_scale(Vec3::new(0.18, 0.06, 0.18)),
+    ));
+    for side in [-1.0_f32, 1.0] {
+        p.spawn((
+            Mesh3d(bank.cylinder.clone()),
+            MeshMaterial3d(pal.dark_oak.clone()),
+            Transform::from_xyz(cx + side * 0.17, 0.26, cz)
+                .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
+                .with_scale(Vec3::new(0.30, 0.04, 0.30)),
+        ));
+    }
+    box_part(p, &bank.cube, &pal.dark_oak, [cx, 0.32, cz + 0.38], [0.04, 0.04, 0.34]);
+    // Water barrels by the door
+    for (bx, bz) in [(hx + w * 0.28, hz + d * 0.36), (hx + w * 0.36, hz + d * 0.30)] {
+        cyl_part(p, &bank.cylinder, &pal.timber, [bx, 0.28, bz], [0.16, 0.26, 0.16]);
+        cyl_part(p, &bank.cylinder, &pal.iron, [bx, 0.34, bz], [0.165, 0.025, 0.165]);
+    }
+}
+
+fn spawn_well(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette) {
+    use std::f32::consts::FRAC_PI_2;
+    // A round stone curb with dark water inside
+    cyl_part(p, &bank.cylinder, &pal.stone, [0.0, 0.28, 0.0], [0.56, 0.34, 0.56]);
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [0.0, 0.46, 0.0], [0.60, 0.04, 0.60]);
+    cyl_part(p, &bank.cylinder, &pal.brine_aqua, [0.0, 0.45, 0.0], [0.42, 0.02, 0.42]);
+    // Two posts, a winch and a little tiled roof
+    for side in [-1.0_f32, 1.0] {
+        box_part(p, &bank.cube, &pal.dark_oak, [side * 0.27, 0.72, 0.0], [0.05, 0.60, 0.05]);
+    }
+    p.spawn((
+        Mesh3d(bank.cylinder.clone()),
+        MeshMaterial3d(pal.timber.clone()),
+        Transform::from_xyz(0.0, 0.84, 0.0)
+            .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
+            .with_scale(Vec3::new(0.07, 0.56, 0.07)),
+    ));
+    box_part(p, &bank.cube, &pal.dark_oak, [0.31, 0.84, 0.06], [0.02, 0.02, 0.14]);
+    gable_part(p, bank, &pal.tile_red, [0.0, 1.06, 0.0], [0.72, 0.26, 0.50], 0.0);
+    // The bucket on its rope
+    box_part(p, &bank.cube, &pal.burlap, [0.0, 0.70, 0.0], [0.012, 0.26, 0.012]);
+    cyl_part(p, &bank.cylinder, &pal.coffee_brown, [0.0, 0.54, 0.0], [0.12, 0.10, 0.12]);
 }
 
 /// The Observatory's turning dome (the showcase turns its slit toward the camera).

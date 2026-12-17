@@ -286,6 +286,10 @@ pub struct BuildingDef {
     /// Ships within this many tiles ride out storms at its quay and are mended there.
     #[serde(default)]
     pub haven_radius: f32,
+    /// How readily the building catches fire (0 never; furnaces and kilns 1 or more).
+    /// Houses take theirs from the tier that lives in them.
+    #[serde(default)]
+    pub fire_risk: f32,
 }
 
 fn default_footprint() -> [u8; 2] {
@@ -348,6 +352,14 @@ pub struct CitizenTierDef {
     /// The age this tier opens, as the chronicle names it ("The Age of Steam").
     #[serde(default)]
     pub age_name: Option<String>,
+    /// How readily this tier's houses catch fire: timber and thatch burn, brick and slate
+    /// far less.
+    #[serde(default = "default_house_fire_risk")]
+    pub fire_risk: f32,
+}
+
+fn default_house_fire_risk() -> f32 {
+    0.5
 }
 
 fn default_roof() -> [f32; 3] {
@@ -531,6 +543,13 @@ pub enum StoryTrigger {
         #[serde(default)]
         max_tier: Option<String>,
     },
+    /// Opens when a fire breaks out in the realm.
+    Fire {
+        #[serde(default)]
+        min_tier: Option<String>,
+        #[serde(default)]
+        max_tier: Option<String>,
+    },
 }
 
 impl Default for StoryTrigger {
@@ -569,6 +588,9 @@ pub struct StoryChoiceDef {
     /// The weather that brought the letter passes.
     #[serde(default)]
     pub end_weather: bool,
+    /// Every fire in the realm is put out.
+    #[serde(default)]
+    pub end_fires: bool,
     /// What the chronicle records once this choice is made.
     #[serde(default)]
     pub outcome: String,

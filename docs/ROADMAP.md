@@ -35,6 +35,7 @@ ship as two halves, each still testable on its own.
 | R18b | The Charter, second half (v0.2.16, shipped) | Goals | M | R18a | A title screen; charters (ways to win) with progress and the Crown's verdict; the Great Lighthouse wonder |
 | R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
 | R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
+| R19b | Fire (v0.2.20, shipped; pulled forward) | Stakes, story | M | R19a | Fires that break out and spread; the Fire Watch and the Well; a fire alert that flies to each fire; four fire letters |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
@@ -62,7 +63,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -470,7 +471,15 @@ Letter in the top bar.
 **Why (R19a).** Andrei asked on 2026-12-17 for storms, drought and letters that bring bad news.
 Until then every random event was a windfall, and the letters only ever offered good things.
 
-- [ ] **ECO-16** Fire that spreads between timber houses; fire watch and wells.
+- [x] **ECO-16** Fire that spreads between timber houses; fire watch and wells. *Shipped in
+  v0.2.20 (`fire.rs`): fires break out every five to nine minutes once the realm has 30
+  people, weighted by `fire_risk` (on tiers for houses, on buildings for furnaces and kilns).
+  A fire burns 40 seconds, stops work, wears the building down to a fifth (never destroyed)
+  and may leap across a 1.6-tile gap; a building that has just burnt is safe for three
+  minutes. A **Fire Watch** (`fire_watch` service) caps a fire at six seconds and stops it
+  spreading; a **Well** (`well`) doubles the burn-down and halves the spread. Drought doubles
+  the odds, rain puts fires out. Bell, flames, glow light, a clickable fire alert under the
+  top bar and an inspector line in the client.*
 - [ ] **ECO-17** Illness; physician and bathhouse coverage.
 - [x] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
   *v0.2.14 added the letter deck with choices (GOAL-03a). v0.2.17 adds the weather
@@ -483,6 +492,13 @@ Until then every random event was a windfall, and the letters only ever offered 
   goods (`loss`), mend the fleet (`repair_ships`) or end a drought (`end_weather`).*
 - [ ] **ECO-18a** More bad news without weather: a fire in the ropewalk, a fever on the
   waterfront, pirates off the point. These wait for fire and illness (ECO-16, ECO-17).
+  *v0.2.20 adds four fire letters (`StoryTrigger::Fire`, choice field `end_fires`): a
+  weavers' row, the fire office, a burst gas main and a picture house's projection box.
+  Fever and pirates are still to come.*
+
+**Test it (v0.2.20).** Load any save with 30 or more people and set 2x: within a minute the
+fire bell rings and a notice says where. Click the orange fire alert under the top bar to go to it, then
+build a Fire Watch beside it: the fire is out in moments.
 
 **Test it (v0.2.17).** Load any save: within a minute the realm's first storm comes in. The sky
 darkens, rain slants in the wind and the top bar reads Storm. A letter arrives, most likely

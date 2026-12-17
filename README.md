@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.19`)
+# Archipelago (`v0.2.20`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,10 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.19)
+## Screenshots (In-Game v0.2.20)
+
+### Fire in the Town at Dusk: Three Houses Alight and the Fire Watch's Bell Tower
+![Fire in the Town](assets/screenshots/fire_in_the_town.png)
 
 ### The Observatory at Dusk, with a Storm Forecast in the Top Bar and an East Indiaman Offshore
 ![Observatory Forecast](assets/screenshots/observatory_forecast.png)
@@ -82,7 +85,8 @@ You can also build the AppImage locally from source anytime:
   - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a comet over the isles, a bursting boiler, the first broadcast, a tram strike, the first picture show, the network. Choices trade goods and gold, lift taxes for a while, sway your neighbours, mend the fleet or end a drought; each letter has a choice that costs nothing.
   - **Day and night:** a ten-minute day runs from a misty morning through the golden afternoon to a peach dusk and a deep blue night. The sun crosses the sky and shadows swing with it; after dark the windows glow, and the **Great Lighthouse** sweeps two beams over the sea. The top bar names the hour beside the weather. **Hold the afternoon light** in the Game Menu keeps the golden afternoon.
   - **Weather and bad news:** fair days are broken by **rain** (fields and pastures work faster), **drought** (they bring in half) and **storms** (dark skies, slanting rain, lightning and thunder; fishers stay ashore and ships out at sea are battered, though never sunk). Ships at a Contor's or Shipyard's quay ride a storm out and are mended there; the **Great Lighthouse's** light keeps ships safe far out. Storms and droughts bring letters with bad news for every age, from a boat on the bar to power lines down in the gale. The weather sits in the top bar beside the wind, and an **Observatory** forecasts what comes next.
-  - A **milestone chain** of 29 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
+  - **Fire:** now and then a spark catches in a timber house or a hot workshop (charcoal, smelting, brewing, glass, gas). The bell rings, the building burns with flames and smoke and does no work, and with nobody to fight it the fire leaps to its neighbours. Buildings lose strength but never burn down. A **Fire Watch** (bell tower, pump cart, ladders) puts out any fire in its reach in moments; a **Well** halves a fire's time and reach. Drought makes fires likelier, rain puts them out, and an orange alert under the top bar takes you to each fire.
+  - A **milestone chain** of 30 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
   - The **Chronicle** window (`C`, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.
   - **A title screen** over the slowly turning isles: **Continue** the latest realm, **Found a New Realm** (map size, mode, seed and charter), **Load a Saved Realm**, or leave. The Game Menu's **Title Screen** button brings it back while your realm waits.
   - **Charters, the ways to win:** *The Long Road* (house 10 families of the last age), *A Merchant Realm* (100,000 Gold in the treasury), *The Great Lighthouse* (raise the wonder on the shore), *Lord of the Isles* (every rival yields), or *A Free Charter* with no terms. Progress sits in the corner panel; when the terms are met the **Crown's Verdict** arrives with a ledger of the realm, and you can build on. Older saves can take up a charter from the Chronicle's Milestones tab.
@@ -217,7 +221,7 @@ cargo test --workspace
 Choose a charter when you found the realm: it says how this game is won. The corner panel always shows the next milestone, and each one pays a reward; the steps below follow the same road.
 
 1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
-2. **Homesteaders & Townsfolk:** At 8+ pop, build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
+2. **Homesteaders & Townsfolk:** At 8+ pop, sink a **Well** or two among the houses, and once the hamlet has 20 people put up a **Fire Watch** before the first fire comes. Build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
 3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
 4. **Guildfolk & Notables:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**. Then dig **Quartz Sand** on a beach for the **Glassworks**, set a **Paper Mill** by the water to feed a **Printing House**, plant **Coffee** for a **Roastery** and **Coffee House**, and open an **Emporium**: Guildfolk with books, coffee and a coffee house in reach become **Notables**, who also want **Glass**, **Clocks** and a **University**. Raise an **Observatory** to read the weather ahead, and launch **East Indiamen** to raise your trade income.
 5. **Machinists:** Sink a **Coal Mine** by a mountain, build an **Engine Works** and a **Gasworks**, and feed your Notables **Tinned Food** from a **Cannery** through a **Market Hall**: they become **Machinists**, and the Harbor Shipyard can build **Paddle Steamers**.
@@ -230,7 +234,7 @@ Choose a charter when you found the realm: it says how this game is won. The cor
 
 All content is loaded from `data/packs/` in ascending `load_order`:
 
-- `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
+- `data/packs/01_dawn/` — *Dawn of the Archipelago*: starter buildings, production chains, market stalls, the `fire_watch` and `well`, the first three population tiers (Founders, Homesteaders, Townsfolk), Harbor Shipyard fleet (`fishing_boat`, `trade_ship`, `troop_transport`), and directable land units.
 - `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
 - `data/packs/03_manufactories/` — *The Age of Manufactories*: `quartz_sand`, `glass`, `paper`, `books`, `clocks`, `coffee_beans`, `coffee`; `sand_pit`, `glassworks`, `paper_mill`, `printing_house`, `clockmaker`, `coffee_plantation`, `coffee_roastery`, `coffeehouse`, `emporium`, `university`, `observatory`, the `great_lighthouse` wonder; the `musketeer` and the `indiaman` (East Indiaman); and Tier 5 `notables` (**Notables**). Needs `forge_academy`.
 - `data/packs/04_age_of_steam/` — *The Age of Steam*: `coal`, `steam_engines`, `canned_food`; `coal_mine`, `engine_works`, `textile_mill`, `gasworks`, `cannery`, `market_hall`; the `steamship` (Paddle Steamer); and Tier 6 `machinists` (**Machinists**). Needs `manufactories`.
@@ -295,6 +299,7 @@ archipelago-1503/
     │       ├── economy.rs             # Stockpile, house needs, stalls, research state
     │       ├── units.rs               # Land units, naval vessels, transports & aircraft
     │       ├── weather.rs             # Rain, storms & drought: work speed, battered ships, havens
+    │       ├── fire.rs                # Fires: breaking out, spreading, the Fire Watch and wells
     │       ├── sim.rs                 # Fixed-tick Simulation engine & save/load JSON
     │       └── tests.rs               # Integration tests
     └── game_client/                   # Bevy 0.19 + egui cross-platform 3D client

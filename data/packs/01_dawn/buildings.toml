@@ -84,6 +84,7 @@ description = "Starts as a Founder's hut. Grows into richer homes on its own as 
 # --- Founder Gathering & Food ---
 [[buildings]]
 id = "woodcutter"
+fire_risk = 0.5
 name = "Woodcutter's Hut"
 category = "gathering"
 footprint = [2, 2]
@@ -171,6 +172,40 @@ description = "Market stall selling Fish & Meat to nearby residents for Gold."
 
 # --- Founder -> Homesteader Progression ---
 [[buildings]]
+id = "fire_watch"
+name = "Fire Watch"
+max_hp = 600
+category = "civic"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 90
+resource_cost = { wood = 10, tools = 2 }
+upkeep_per_min = 5.0
+influence_radius = 11.0
+service_tags = ["fire_watch"]
+unlock_min_pop = 20
+archetype = "watchtower"
+color = [0.72, 0.22, 0.18]
+description = "A timber watch house with a bell tower, a red pump cart, ladders and leather buckets. A fire within its reach is out in moments and does not spread."
+
+[[buildings]]
+id = "well"
+name = "Well"
+max_hp = 300
+category = "civic"
+footprint = [1, 1]
+placement = "land"
+gold_cost = 30
+resource_cost = { wood = 2, stone = 3 }
+upkeep_per_min = 0.5
+influence_radius = 6.0
+service_tags = ["well"]
+unlock_min_pop = 8
+archetype = "stall"
+color = [0.62, 0.60, 0.56]
+description = "A stone well with a little roof, a winch and a bucket. Fires within its reach burn half as long and are half as likely to spread."
+
+[[buildings]]
 id = "chapel"
 name = "Chapel"
 max_hp = 800
@@ -207,6 +242,7 @@ description = "Raises sheep on island pastures to supply Wool (2 Sheep Farms fee
 
 [[buildings]]
 id = "weaver"
+fire_risk = 0.6
 name = "Weaver's Hut"
 category = "processing"
 footprint = [2, 2]
@@ -261,6 +297,7 @@ description = "Grows aromatic hops for brewing Ale."
 
 [[buildings]]
 id = "brewery"
+fire_risk = 0.8
 name = "Brewery"
 category = "processing"
 footprint = [2, 2]
@@ -279,6 +316,7 @@ description = "Brews Hops into Ale for your Tavern."
 
 [[buildings]]
 id = "tavern"
+fire_risk = 0.8
 name = "Tavern"
 max_hp = 800
 category = "civic"
@@ -297,6 +335,7 @@ description = "Serves Ale and lifts Homesteader spirits. Needed before homes gro
 
 [[buildings]]
 id = "charcoal_burner"
+fire_risk = 1.4
 name = "Charcoal Burner"
 category = "processing"
 footprint = [2, 2]
@@ -334,6 +373,7 @@ description = "Extracts Iron Ore from mountain ore veins."
 
 [[buildings]]
 id = "ore_smelter"
+fire_risk = 1.0
 name = "Ore Smelter"
 category = "processing"
 footprint = [2, 2]
@@ -370,6 +410,7 @@ description = "Crafts Tools from Iron & Wood — critical to keep your expansion
 
 [[buildings]]
 id = "brickworks"
+fire_risk = 0.6
 name = "Brickworks"
 category = "processing"
 footprint = [2, 2]

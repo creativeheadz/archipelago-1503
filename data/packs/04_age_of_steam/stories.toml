@@ -122,3 +122,27 @@ outcome = "A steam pump was set at the upper reservoir. The mills ran through th
 [[stories.choices]]
 label = "Run the mills half the day"
 outcome = "The mills ran half the day until the rain came. The engine-men were glad of the rest."
+
+[[stories]]
+id = "fire_in_the_gas_main"
+title = "Fire in the Gas Main"
+from = "Silas Monk, Engineer of the Gasworks"
+trigger = { kind = "fire", min_tier = "machinists", max_tier = "machinists" }
+text = """
+Governor,
+
+A main burst under the street last night and the gas took fire. The pump from the Fire Watch had it out before it reached the holder, but it was a near thing.
+
+We can lay new iron mains along the whole street. Or we can shut the street's supply and put out its lamps until the spring.
+"""
+
+[[stories.choices]]
+label = "Lay new iron mains"
+cost = { gold = 500, steel = 8 }
+end_fires = true
+outcome = "New iron mains went in under the street, and the fire in the old one was put out for good."
+
+[[stories.choices]]
+label = "Shut the street's supply"
+loss = { coal = 12 }
+outcome = "The street went dark until spring. The coal for its lamps sat in the gasworks yard and was taken for other fires."

@@ -104,6 +104,9 @@ pub struct BuildingEntity {
     /// Simulation time at which this building last took damage (0 = never).
     #[serde(default)]
     pub last_damage_time: f32,
+    /// Seconds of fire left in the building (0 when it is not burning).
+    #[serde(default)]
+    pub burning: f32,
 }
 
 impl BuildingEntity {

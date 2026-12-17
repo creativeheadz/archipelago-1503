@@ -200,6 +200,12 @@ the sea's tint, and always eases in over a few seconds rather than snapping:
 A storm stays readable: the town is darker, never black, and the lit windows and the
 lighthouse's lantern carry the picture.
 
+**Fire** is drawn with the same flame material as a siege: tall, narrow tongues that rise and
+shrink over the roof, dark smoke drifting with the wind, and one flickering orange point light
+that lights the street at dusk. It never blackens or collapses a building; the cosy town is
+damaged, not destroyed. The notice names the place plainly ("Fire in a Founders' house") and
+the bell is a hand bell, not a siren.
+
 A forecast speaks like the clerk, never like an alarm: "Storm in 1m 40s" in italics in place of
 the hour's name, in the colour of the coming spell, and one notice from the Observatory shortly before
 it breaks.

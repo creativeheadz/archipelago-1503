@@ -41,6 +41,7 @@ description = "A long shed with roof lights and a tall chimney where Steel, Coal
 
 [[buildings]]
 id = "textile_mill"
+fire_risk = 0.9
 name = "Textile Mill"
 max_hp = 900
 category = "processing"
@@ -60,6 +61,7 @@ description = "Four storeys of power looms driven by a steam engine: Wool and Co
 
 [[buildings]]
 id = "gasworks"
+fire_risk = 1.0
 name = "Gasworks"
 max_hp = 800
 category = "infrastructure"

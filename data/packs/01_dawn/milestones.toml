@@ -37,6 +37,15 @@ reward = { gold = 200, tools = 6 }
 chronicle = "The harbour clerk counted forty souls on the isle."
 
 [[milestones]]
+id = "a_bell_on_the_green"
+title = "A Bell on the Green"
+hint = "Build a Fire Watch among the houses. A fire in its reach is out in moments."
+order = 45
+goal = { kind = "buildings", building = "fire_watch", count = 1 }
+reward = { gold = 150, wood = 10 }
+chronicle = "A bell was hung in the Fire Watch's tower, and the town learnt to listen for it."
+
+[[milestones]]
 id = "homesteaders"
 title = "Homesteaders"
 hint = "Full Houses want a Chapel and Cloth (Sheep Farm, Weaver's Hut, Cloth Market Stall). Raise two houses."

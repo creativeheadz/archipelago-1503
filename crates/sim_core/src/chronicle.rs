@@ -31,6 +31,8 @@ pub enum ChronicleKind {
     Charter,
     /// Storms and droughts.
     Weather,
+    /// Fires in the town.
+    Fire,
 }
 
 /// The terms the Crown set when the realm was founded: how the game is won.
@@ -781,6 +783,9 @@ impl Simulation {
         }
         if c.repair_ships {
             self.repair_all_ships();
+        }
+        if c.end_fires {
+            self.douse_all_fires();
         }
         if c.end_weather {
             self.end_weather_now();

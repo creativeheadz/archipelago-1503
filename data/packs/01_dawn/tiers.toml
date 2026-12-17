@@ -1,5 +1,6 @@
 [[tiers]]
 id = "pioneers"
+fire_risk = 1.0
 name = "Founders"
 order = 1
 era_year = 1480
@@ -35,6 +36,7 @@ required_for_upgrade = true
 # ---------------------------------------------------------
 [[tiers]]
 id = "settlers"
+fire_risk = 1.0
 name = "Homesteaders"
 order = 2
 era_year = 1494
@@ -86,6 +88,7 @@ required_for_upgrade = true
 # ---------------------------------------------------------
 [[tiers]]
 id = "citizens"
+fire_risk = 0.8
 name = "Townsfolk"
 order = 3
 era_year = 1512

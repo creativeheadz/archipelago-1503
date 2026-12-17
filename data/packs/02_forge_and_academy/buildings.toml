@@ -2,6 +2,7 @@
 
 [[buildings]]
 id = "metal_forge"
+fire_risk = 1.0
 name = "Metal Forge"
 category = "processing"
 footprint = [3, 2]

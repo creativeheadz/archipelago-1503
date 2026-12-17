@@ -195,6 +195,9 @@ pub struct Simulation {
     /// Rain, storms and drought (older saves start in fair weather).
     #[serde(default)]
     pub weather: Weather,
+    /// Fires in the town (older saves see their first one soon after loading).
+    #[serde(default)]
+    pub fire: crate::fire::FireState,
     #[serde(default)]
     pub cultures: Vec<AiCulture>,
     #[serde(default)]
@@ -272,6 +275,7 @@ impl Simulation {
             random_event_timer: 110.0,
             chronicle: Chronicle::default(),
             weather: Weather::new_realm(),
+            fire: crate::fire::FireState::new_realm(),
             cultures: Vec::new(),
             unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
@@ -706,6 +710,7 @@ impl Simulation {
             rally_point: None,
             owner_culture_id: None,
             last_damage_time: 0.0,
+            burning: 0.0,
         };
 
         let (cx, cy) = entity.center();
@@ -1794,6 +1799,9 @@ impl Simulation {
         // 5f. Weather: rain, storms and drought
         self.step_weather(dt);
 
+        // 5g. Fires break out, spread and are put out
+        self.step_fire(dt);
+
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
         if self.wind_shift_timer <= 0.0 {
@@ -2035,6 +2043,10 @@ impl Simulation {
         for b in &mut self.buildings {
             if let Some(bonus) = speed_bonuses.get(&b.id) {
                 b.speed_multiplier += *bonus;
+            }
+            // A building on fire does no work until the fire is out.
+            if b.burning > 0.0 {
+                b.speed_multiplier = 0.0;
             }
         }
 
@@ -5937,6 +5949,7 @@ impl Simulation {
             rally_point: None,
             owner_culture_id: Some(culture_id),
             last_damage_time: 0.0,
+            burning: 0.0,
         });
         Some(id)
     }

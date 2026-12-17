@@ -137,3 +137,27 @@ outcome = "Water came down from the hills in tank wagons, and the power station 
 [[stories.choices]]
 label = "Dim the street lamps"
 outcome = "The street lamps were dimmed until the rain. Courting couples thought it an improvement."
+
+[[stories]]
+id = "fire_in_the_projection_box"
+title = "Fire in the Projection Box"
+from = "Lillian Grace, Manager of the Picture House"
+trigger = { kind = "fire", min_tier = "engineers" }
+text = """
+Governor,
+
+The film caught in the projection box during the evening show. Nitrate burns hotter than anything I know. The operator got the shutter down and the house emptied in good order, but the box is ruined.
+
+A box lined with brick and fitted with steel shutters would keep any fire in it. Until we have one, I can only show by daylight.
+"""
+
+[[stories.choices]]
+label = "Build a fireproof box"
+cost = { gold = 450, steel = 6, bricks = 10 }
+tax_bonus = 0.08
+tax_bonus_seconds = 300.0
+outcome = "The new box was lined with brick and fitted with steel shutters. The evening shows went on, and the queues were longer than ever."
+
+[[stories.choices]]
+label = "Show by daylight for now"
+outcome = "The picture house showed only matinees for a season. The evening crowd went to the dance hall instead."

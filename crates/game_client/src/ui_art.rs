@@ -91,6 +91,88 @@ pub struct UiIconBank {
     pub weather: HashMap<String, TextureHandle>,
 }
 
+/// Every building with its own painted icon, then archetype fallbacks for custom packs.
+pub const BUILDING_ICON_IDS: &[&str] = &[
+    "road",
+    "paved_road",
+    "warehouse",
+    "marketplace",
+    "pioneer_house",
+    "woodcutter",
+    "stonemason",
+    "fisher",
+    "hunter",
+    "food_stall",
+    "chapel",
+    "sheep_farm",
+    "weaver",
+    "cloth_stall",
+    "hop_farm",
+    "brewery",
+    "tavern",
+    "charcoal_burner",
+    "ore_mine",
+    "ore_smelter",
+    "toolmaker",
+    "brickworks",
+    "salt_mine",
+    "salt_works",
+    "salt_stall",
+    "harbor",
+    "barracks",
+    "watchtower",
+    "metal_forge",
+    "academy",
+    "archery_range",
+    "solar_plant",
+    "silicon_foundry",
+    "chip_fab",
+    "electronics_works",
+    "tech_stall",
+    "data_tower",
+    "aerodrome",
+    "sand_pit",
+    "glassworks",
+    "paper_mill",
+    "printing_house",
+    "clockmaker",
+    "coffee_plantation",
+    "coffee_roastery",
+    "coffeehouse",
+    "emporium",
+    "university",
+    "coal_mine",
+    "engine_works",
+    "textile_mill",
+    "gasworks",
+    "cannery",
+    "market_hall",
+    "copper_mine",
+    "power_station",
+    "lamp_works",
+    "wireless_works",
+    "tram_depot",
+    "picture_house",
+    "department_store",
+    "airship_mast",
+    "great_lighthouse",
+    "observatory",
+    "fire_watch",
+    "well",
+    // Archetype fallbacks for custom user packs
+    "house",
+    "cabin",
+    "quarry",
+    "dock_hut",
+    "farm",
+    "workshop",
+    "stall",
+    "kiln",
+    "mine",
+    "forge",
+    "tower",
+];
+
 impl UiIconBank {
     pub fn building_icon(&self, id: &str, archetype: &str) -> Option<&TextureHandle> {
         self.buildings
@@ -117,89 +199,14 @@ impl UiIconBank {
             self.resources.insert(id.to_string(), tex);
         }
 
-        let building_ids = [
-            "road",
-            "warehouse",
-            "marketplace",
-            "pioneer_house",
-            "woodcutter",
-            "stonemason",
-            "fisher",
-            "hunter",
-            "food_stall",
-            "chapel",
-            "sheep_farm",
-            "weaver",
-            "cloth_stall",
-            "hop_farm",
-            "brewery",
-            "tavern",
-            "charcoal_burner",
-            "ore_mine",
-            "ore_smelter",
-            "toolmaker",
-            "brickworks",
-            "salt_mine",
-            "salt_works",
-            "salt_stall",
-            "harbor",
-            "barracks",
-            "watchtower",
-            "metal_forge",
-            "academy",
-            "archery_range",
-            "solar_plant",
-            "silicon_foundry",
-            "chip_fab",
-            "electronics_works",
-            "tech_stall",
-            "data_tower",
-            "aerodrome",
-            "sand_pit",
-            "glassworks",
-            "paper_mill",
-            "printing_house",
-            "clockmaker",
-            "coffee_plantation",
-            "coffee_roastery",
-            "coffeehouse",
-            "emporium",
-            "university",
-            "coal_mine",
-            "engine_works",
-            "textile_mill",
-            "gasworks",
-            "cannery",
-            "market_hall",
-            "copper_mine",
-            "power_station",
-            "lamp_works",
-            "wireless_works",
-            "tram_depot",
-            "picture_house",
-            "department_store",
-            "airship_mast",
-            "great_lighthouse",
-            // Archetype fallbacks for custom user packs
-            "house",
-            "cabin",
-            "quarry",
-            "dock_hut",
-            "farm",
-            "workshop",
-            "stall",
-            "kiln",
-            "mine",
-            "forge",
-            "tower",
-        ];
+        let building_ids = BUILDING_ICON_IDS;
         for id in building_ids {
             let img = paint_building_icon(id);
             let tex = ctx.load_texture(format!("bld_{}", id), img, TextureOptions::LINEAR);
             self.buildings.insert(id.to_string(), tex);
         }
 
-        for id in ["fair", "rain", "storm", "drought", "night"] {
+        for id in ["fair", "rain", "storm", "drought", "night", "fire"] {
             let img = paint_weather_icon(id);
             let tex = ctx.load_texture(format!("wx_{}", id), img, TextureOptions::LINEAR);
             self.weather.insert(id.to_string(), tex);
@@ -322,6 +329,18 @@ fn paint_weather_icon(id: &str) -> ColorImage {
                 c.put(x + 1, y, star);
                 c.put(x, y + 1, star);
             }
+        }
+        "fire" => {
+            // A flame: red outer tongue, orange body, yellow heart
+            c.circle(18, 24, 10, outline);
+            c.tri(8, 23, 18, 1, 28, 23, outline);
+            c.circle(18, 24, 9, Color32::from_rgb(214, 66, 40));
+            c.tri(9, 23, 18, 3, 27, 23, Color32::from_rgb(214, 66, 40));
+            c.tri(24, 18, 29, 8, 27, 22, Color32::from_rgb(214, 66, 40));
+            c.circle(18, 26, 6, Color32::from_rgb(246, 140, 48));
+            c.tri(12, 25, 18, 10, 24, 25, Color32::from_rgb(246, 140, 48));
+            c.circle(18, 28, 3, Color32::from_rgb(255, 226, 120));
+            c.tri(15, 28, 18, 19, 21, 28, Color32::from_rgb(255, 226, 120));
         }
         "rain" => {
             cloud(&mut c, 13, Color32::from_rgb(176, 186, 198), Color32::from_rgb(214, 222, 230));
@@ -617,6 +636,18 @@ fn paint_building_icon(id: &str) -> ColorImage {
     }
 
     match id {
+        "paved_road" => {
+            // Grey cobbles set in rows, with a kerb on either side
+            c.rect(6, 20, 41, 36, Color32::from_rgb(96, 96, 100));
+            c.rect(6, 20, 41, 21, Color32::from_rgb(176, 172, 164));
+            c.rect(6, 35, 41, 36, Color32::from_rgb(176, 172, 164));
+            for (row, y) in [23, 27, 31].iter().enumerate() {
+                let shift = if row % 2 == 0 { 0 } else { 3 };
+                for x in (8 + shift..39).step_by(6) {
+                    c.rect(x, *y, x + 4, y + 2, Color32::from_rgb(170, 168, 162));
+                }
+            }
+        }
         "road" => {
             c.rect(6, 22, 41, 34, Color32::from_rgb(158, 134, 96));
             c.circle(16, 28, 3, stone);
@@ -1187,6 +1218,42 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.circle(24, 29, 2, Color32::from_rgb(236, 198, 108));
             c.rect(31, 28, 32, 33, Color32::from_rgb(80, 150, 140));
         }
+        "fire_watch" => {
+            let red = Color32::from_rgb(186, 52, 40);
+            // Engine house with red doors, a bell tower and the red pump cart
+            c.rect(3, 22, 27, 40, Color32::from_rgb(232, 220, 196));
+            for x in [3, 15, 26] {
+                c.rect(x, 22, x + 1, 40, dark_wood);
+            }
+            c.rect(3, 30, 27, 31, dark_wood);
+            c.tri(1, 22, 15, 12, 29, 22, roof_red);
+            c.rect(7, 31, 14, 40, red);
+            c.rect(16, 31, 23, 40, red);
+            c.rect(32, 8, 33, 40, dark_wood);
+            c.rect(41, 8, 42, 40, dark_wood);
+            c.rect(31, 20, 43, 21, timber);
+            c.tri(29, 8, 37, 1, 45, 8, roof_red);
+            c.tri(34, 15, 37, 9, 40, 15, Color32::from_rgb(226, 182, 72));
+            c.rect(33, 32, 45, 39, red);
+            c.circle(35, 41, 3, dark_wood);
+            c.circle(43, 41, 3, dark_wood);
+            c.rect(38, 27, 40, 32, Color32::from_rgb(226, 182, 72));
+        }
+        "well" => {
+            let stone_dark = Color32::from_rgb(120, 116, 108);
+            c.rect(10, 28, 38, 42, stone);
+            c.rect(10, 28, 38, 30, stone_dark);
+            for (x, y) in [(13, 33), (21, 36), (29, 33), (34, 38), (16, 39)] {
+                c.rect(x, y, x + 4, y + 1, stone_dark);
+            }
+            c.rect(12, 12, 14, 29, dark_wood);
+            c.rect(34, 12, 36, 29, dark_wood);
+            c.rect(12, 15, 36, 17, timber);
+            c.tri(6, 13, 24, 3, 42, 13, roof_red);
+            c.rect(23, 17, 24, 22, Color32::from_rgb(200, 180, 140));
+            c.rect(20, 22, 27, 27, Color32::from_rgb(120, 82, 50));
+            c.rect(36, 15, 39, 16, dark_wood);
+        }
         "observatory" => {
             let night = Color32::from_rgb(40, 52, 84);
             let star = Color32::from_rgb(250, 236, 170);
@@ -1228,4 +1295,17 @@ fn paint_building_icon(id: &str) -> ColorImage {
         }
     }
     c.into_image()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_building_in_the_packs_has_its_own_icon() {
+        let packs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/packs");
+        let reg = sim_core::ContentRegistry::load_from_dir(&packs, None).unwrap();
+        let missing: Vec<&String> = reg.buildings.keys().filter(|id| !BUILDING_ICON_IDS.contains(&id.as_str())).collect();
+        assert!(missing.is_empty(), "buildings without a painted icon: {missing:?}");
+    }
 }

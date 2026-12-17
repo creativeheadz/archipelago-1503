@@ -1185,7 +1185,8 @@ pub fn sync_entities_and_fx(
         for b in &game.sim.buildings {
             let ratio = b.hp_ratio();
             let t = game.sim.map.get(b.tile_x, b.tile_y);
-            if ratio >= 0.6 || !t.explored {
+            let burning = b.burning > 0.0;
+            if (ratio >= 0.6 && !burning) || !t.explored {
                 continue;
             }
             let (cx, cz) = b.center();
@@ -1213,6 +1214,29 @@ pub fn sync_entities_and_fx(
                     is_flame: false,
                 },
             ));
+            // A building on fire throws flames up from its roof as well
+            if burning {
+                for (k, lift) in [(0.0_f32, 0.85_f32), (1.0, 1.10), (2.0, 1.35)] {
+                    let fx = (seed * 3.1 + k * 2.0).sin() * b.width as f32 * 0.28;
+                    let fz = (seed * 2.7 + k * 1.3).cos() * b.height as f32 * 0.28;
+                    commands.spawn((
+                        Mesh3d(bank.sphere.clone()),
+                        MeshMaterial3d(flame_mat.clone()),
+                        Transform::from_xyz(cx + fx, ground_y + lift, cz + fz).with_scale(Vec3::splat(0.38)),
+                        NotShadowCaster,
+                        SmokePuff {
+                            vel: Vec3::new(0.0, 1.1, 0.0),
+                            age: 0.0,
+                            lifetime: 0.75,
+                            start_scale: 0.38,
+                            end_scale: 0.05,
+                            seed: seed + k,
+                            is_dark: false,
+                            is_flame: true,
+                        },
+                    ));
+                }
+            }
             if ratio < 0.3 {
                 commands.spawn((
                     Mesh3d(bank.sphere.clone()),
@@ -1440,6 +1464,12 @@ pub fn sync_entities_and_fx(
             let swirl_z = (t * 3.8 + puff.seed).cos() * 0.10;
             tf.translation += (puff.vel + Vec3::new(swirl_x, 0.0, swirl_z)) * dt;
             let k = puff.start_scale + (puff.end_scale - puff.start_scale) * t.sqrt();
+            if puff.is_flame {
+                // A tongue of flame: tall and narrow, flickering as it rises
+                let flick = 1.0 + 0.18 * (puff.age * 31.0 + puff.seed * 5.0).sin();
+                tf.scale = Vec3::new(k * 0.72, k * 1.75 * flick, k * 0.72);
+                continue;
+            }
             if !puff.is_dark && puff.start_scale > 0.45 {
                 // Wide wispy alpine mist around snowy summits
                 tf.scale = Vec3::new(k * 1.45, k * 0.48, k * 1.15);
@@ -2780,6 +2810,9 @@ pub fn pump_sim_events(
                     });
                 }
             }
+            sim_core::SimEvent::FireBell { .. } => {
+                sound.play(SoundEffect::FireBell);
+            }
             sim_core::SimEvent::WarOutcome { victory, .. } => {
                 sound.play_stinger(victory);
                 if victory {
@@ -2815,6 +2848,56 @@ pub fn pump_sim_events(
         if *rem <= 0.0 {
             ui.status_banner = None;
         }
+    }
+}
+
+/// An orange light that flickers over a burning building, lighting the street at night.
+#[derive(Component)]
+pub struct FireGlow {
+    building_id: u32,
+    seed: f32,
+}
+
+pub fn update_fire_glow(
+    mut commands: Commands,
+    game: Res<GameSim>,
+    mut glow_q: Query<(Entity, &FireGlow, &mut PointLight)>,
+    time: Res<Time>,
+) {
+    let t = time.elapsed_secs();
+    let mut lit = std::collections::HashSet::new();
+    for (e, glow, mut light) in &mut glow_q {
+        let still = game.sim.buildings.iter().any(|b| b.id == glow.building_id && b.burning > 0.0);
+        if !still {
+            commands.entity(e).despawn();
+            continue;
+        }
+        lit.insert(glow.building_id);
+        let s = glow.seed;
+        let flicker = 0.72 + 0.16 * (t * 13.0 + s).sin() + 0.12 * (t * 23.7 + s * 1.7).sin();
+        light.intensity = 140_000.0 * flicker;
+    }
+    for b in game.sim.buildings.iter().filter(|b| b.burning > 0.0 && !lit.contains(&b.id)) {
+        let t = game.sim.map.get(b.tile_x, b.tile_y);
+        if !t.explored {
+            continue;
+        }
+        let (cx, cz) = b.center();
+        let y = crate::world_render::tile_surface_y(t.terrain, t.elevation) + 1.4;
+        commands.spawn((
+            PointLight {
+                color: Color::srgb(1.0, 0.56, 0.22),
+                intensity: 0.0,
+                range: 7.0,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_xyz(cx, y, cz),
+            FireGlow {
+                building_id: b.id,
+                seed: b.id as f32 * 1.37,
+            },
+        ));
     }
 }
 

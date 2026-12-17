@@ -313,3 +313,32 @@ outcome = "The ratcatcher and his dogs cleared the stores in a week. The clerks 
 label = "Leave it to the cats"
 loss = { fish = 18, meat = 10 }
 outcome = "The harbour cats grew fat, and the rats took their share of the stores all the same."
+
+[[stories]]
+id = "fire_on_the_row"
+title = "Fire on the Row"
+from = "Agnes Pell, of Weavers' Row"
+trigger = { kind = "fire", max_tier = "citizens" }
+text = """
+Governor,
+
+The fire last night took the thatch off three cottages on our row before the bucket chain could stop it. Nobody was hurt, but the families are sleeping in the chapel.
+
+Timber and thatch go up like kindling. If the Crown would pay for stone and slate, we would build the row again so that it does not burn.
+"""
+
+[[stories.choices]]
+label = "Rebuild the row in stone"
+cost = { gold = 150, stone = 10 }
+tax_bonus = 0.08
+tax_bonus_seconds = 240.0
+outcome = "The row was rebuilt in stone under slate. The families were home before the first frost and paid their dues gladly."
+
+[[stories.choices]]
+label = "Lend them timber and thatch"
+cost = { wood = 12 }
+outcome = "The row went up again as it was, in timber and thatch, a little closer together than before."
+
+[[stories.choices]]
+label = "Leave them to rebuild"
+outcome = "The families rebuilt as best they could. It took them the whole summer."

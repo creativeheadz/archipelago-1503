@@ -180,6 +180,8 @@ pub struct UiState {
     pub delete_confirm_path: Option<PathBuf>,
     /// The time of day the sky is showing, 0 to 1 from midnight (set by the sky each frame).
     pub day_phase: f32,
+    /// Which fire the fire alert flies to next.
+    pub fire_cycle: usize,
 }
 
 impl Default for UiState {
@@ -244,6 +246,7 @@ impl Default for UiState {
             rename_draft: String::new(),
             delete_confirm_path: None,
             day_phase: crate::sky::AFTERNOON,
+            fire_cycle: 0,
         }
     }
 }

@@ -185,3 +185,29 @@ outcome = "The new glass measured the comet's path, and the figures were printed
 [[stories.choices]]
 label = "Let the old glass serve"
 outcome = "The comet came and went at midsummer. Some called it an omen, and the astronomer wrote that it was not."
+
+[[stories]]
+id = "the_fire_office"
+title = "The Fire Office"
+from = "Josiah Penn, Hand-in-Hand Fire Office"
+trigger = { kind = "fire", min_tier = "notables", max_tier = "notables" }
+text = """
+Governor,
+
+Since this week's fire the merchants have been coming to my office to insure their houses. We fix a lead fire mark over each insured door, and our own brigade turns out when one of them burns.
+
+If the Crown takes a share in the office, the brigade will answer every fire in the town, marked or not, and it will start with the one still burning.
+"""
+
+[[stories.choices]]
+label = "Take a share in the office"
+cost = { gold = 600 }
+end_fires = true
+tax_bonus = 0.10
+tax_bonus_seconds = 300.0
+outcome = "The Crown took its share. The brigade put out the fire that same night, and the office's lead marks went up over every door in town."
+
+[[stories.choices]]
+label = "Grant the office its charter"
+gain = { gold = 250 }
+outcome = "The office paid for its charter, and its brigade answered only the houses with a lead mark over the door."

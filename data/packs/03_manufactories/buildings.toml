@@ -21,6 +21,7 @@ description = "Diggers carry pale quartz sand up from the beach. Place it within
 
 [[buildings]]
 id = "glassworks"
+fire_risk = 1.0
 name = "Glassworks"
 max_hp = 700
 category = "processing"
@@ -40,6 +41,7 @@ description = "A tall brick cone over a charcoal furnace melts Quartz Sand into 
 
 [[buildings]]
 id = "paper_mill"
+fire_risk = 0.6
 name = "Paper Mill"
 category = "processing"
 footprint = [2, 2]
@@ -60,6 +62,7 @@ description = "A water wheel drives the hammers that beat Wood into pulp for Pap
 
 [[buildings]]
 id = "printing_house"
+fire_risk = 0.8
 name = "Printing House"
 category = "processing"
 footprint = [2, 2]
@@ -115,6 +118,7 @@ description = "Rows of glossy shrubs under shade trees yield red Coffee Cherries
 
 [[buildings]]
 id = "coffee_roastery"
+fire_risk = 0.8
 name = "Coffee Roastery"
 category = "processing"
 footprint = [2, 2]

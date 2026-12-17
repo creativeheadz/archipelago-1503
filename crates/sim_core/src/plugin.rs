@@ -35,6 +35,11 @@ pub enum SimEvent {
         culture_id: u32,
         victory: bool,
     },
+    /// A fire broke out here; the client rings the fire bell.
+    FireBell {
+        x: f32,
+        y: f32,
+    },
 }
 
 /// Snapshot passed to custom BuildingBehavior plugins so they can read surroundings and apply modifiers.

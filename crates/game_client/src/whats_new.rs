@@ -14,6 +14,25 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.20",
+        title: "Fire and the Fire Watch",
+        highlights: &[
+            "Fire comes to the town. Now and then a spark catches in a timber house or a hot workshop: a charcoal pile, a smelter, a brewery, a glass cone, a gasworks. The bell rings and a notice says where.",
+            "A burning building throws up flames and smoke, glows orange at night, and does no work until the fire is out. It loses strength, but never burns down.",
+            "Fire spreads. With nobody to fight it, it can leap to the houses next door. Founders' and Homesteaders' timber and thatch catch easily; the brick and slate of later ages far less.",
+            "Build a Fire Watch: a timber watch house with a bell tower, a red pump cart, ladders and buckets. A fire within its reach is out in moments and does not spread. A Well is cheap and early: fires in its reach burn half as long and spread half as often.",
+            "Drought makes fires likelier and fiercer. Rain puts them out.",
+            "While anything burns, an orange alert under the top bar says how many fires there are. Click it to go to each in turn. The building inspector says whether a building is covered.",
+            "A new milestone, A Bell on the Green, and four letters about fires, from a weavers' row to a picture house's projection box.",
+        ],
+        test_it: &[
+            "Load any save with 30 or more people and set the speed to 2x. Within a minute the fire bell rings, and a notice says where the fire is.",
+            "Click the orange fire alert under the top bar to go to it. Watch the flames and the smoke, and see whether it spreads.",
+            "Build a Fire Watch (Civic) next to it. The fire is out in moments.",
+            "Select any house: the inspector says whether a Fire Watch covers it.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.19",
         title: "The Observatory and the East Indiaman",
         highlights: &[

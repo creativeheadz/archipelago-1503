@@ -1782,6 +1782,8 @@ fn test_saves_from_before_the_war_update_still_load() {
         &mut value,
         &[
             "last_damage_time",
+            "burning",
+            "fire",
             "garrison_timer",
             "capitulated",
             "defeated",
@@ -2379,6 +2381,11 @@ fn test_every_milestone_and_letter_names_loaded_content() {
                     assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
                 }
             }
+            crate::registry::StoryTrigger::Fire { min_tier, max_tier } => {
+                for t in min_tier.iter().chain(max_tier.iter()) {
+                    assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
+                }
+            }
             _ => {}
         }
         assert!(s.text.matches('!').count() <= 1, "letter {} shouts", s.id);
@@ -2873,4 +2880,120 @@ fn test_observatory_forecasts_the_weather_and_indiamen_raise_trade_income() {
         sim.spawn_unit("indiaman", crate::units::UnitFaction::Player, wx as f32 + 0.5, wy as f32 + 0.5);
     }
     assert!((sim.fleet_trade_multiplier() - 2.5).abs() < 1e-5);
+}
+
+/// Houses for the fire tests: a tight row of Founders' homes next to the starting Contor.
+fn fire_row(sim: &mut Simulation, n: usize) -> Vec<u32> {
+    sim.economy.gold = 50_000.0;
+    let (hx, hy) = sim.map.starter_hub_tile;
+    let mut ids = Vec::new();
+    for _ in 0..n {
+        ids.push(place_closest(sim, "pioneer_house", hx + 4, hy + 4, 14).expect("room for a house"));
+    }
+    ids
+}
+
+#[test]
+fn test_fire_spreads_along_a_timber_row_but_never_burns_a_house_down() {
+    let mut sim = Simulation::new(packs_path(), None, 21, true).unwrap();
+    let row = fire_row(&mut sim, 6);
+    sim.economy.total_population = 60;
+    sim.fire.next_in = 9_999.0;
+    let first = row[0];
+    assert!(sim.ignite(first), "a Founders' house burns");
+    assert!(!sim.ignite(first), "a burning house cannot be lit twice");
+    // A burning building does no work.
+    sim.step(0.05);
+    assert_eq!(sim.buildings.iter().find(|b| b.id == first).unwrap().speed_multiplier, 0.0);
+    let max_hp = sim.buildings.iter().find(|b| b.id == first).unwrap().max_hp;
+    let mut spread = false;
+    for _ in 0..(38 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fire(0.1);
+        spread |= sim.fires_burning() > 1;
+        let b = sim.buildings.iter().find(|b| b.id == first).unwrap();
+        assert!(b.hp as f32 >= max_hp as f32 * crate::fire::FIRE_HP_FLOOR - 1.0, "fire never burns a house down");
+    }
+    assert!(spread, "with no Fire Watch the fire leaps to the neighbours");
+    let b = sim.buildings.iter().find(|b| b.id == first).unwrap();
+    assert!(b.hp < max_hp, "the fire did damage");
+    // Everything burns out in the end: what has burnt cannot catch again for a while.
+    for _ in 0..(400 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fire(0.1);
+    }
+    assert_eq!(sim.fires_burning(), 0, "every fire burns itself out");
+}
+
+#[test]
+fn test_the_fire_watch_puts_fires_out_and_rain_does_too() {
+    let mut sim = Simulation::new(packs_path(), None, 22, true).unwrap();
+    let row = fire_row(&mut sim, 5);
+    sim.fire.next_in = 9_999.0;
+    let def = sim.registry.buildings.get("fire_watch").expect("the Fire Watch").clone();
+    assert!(def.service_tags.iter().any(|t| t == "fire_watch"));
+    sim.economy.total_population = 60;
+    sim.refresh_economy_summary();
+    sim.economy.total_population = sim.economy.total_population.max(60);
+    for (id, amt) in &def.resource_cost {
+        sim.stockpile.insert(id.clone(), amt + 5);
+    }
+    let (hx, hy) = {
+        let b = sim.buildings.iter().find(|b| b.id == row[0]).unwrap();
+        (b.tile_x, b.tile_y)
+    };
+    place_closest(&mut sim, "fire_watch", hx, hy, 10).expect("room for a Fire Watch");
+    let watched = sim.buildings.iter().find(|b| b.id == row[0]).unwrap().clone();
+    assert!(sim.fire_cover(&watched, "fire_watch"));
+    sim.ignite(row[0]);
+    for _ in 0..(8 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fire(0.1);
+    }
+    assert_eq!(sim.fires_burning(), 0, "the Fire Watch has it out within moments");
+
+    // Rain puts a fire out far sooner than it would burn on its own.
+    let mut sim = Simulation::new(packs_path(), None, 23, true).unwrap();
+    let row = fire_row(&mut sim, 2);
+    sim.fire.next_in = 9_999.0;
+    sim.ignite(row[0]);
+    sim.set_weather(crate::weather::WeatherKind::Rain, 500.0);
+    for _ in 0..(8 * 10) {
+        sim.sim_time += 0.1;
+        sim.step_fire(0.1);
+    }
+    assert_eq!(sim.fires_burning(), 0, "rain puts the fire out");
+}
+
+#[test]
+fn test_a_fire_breaks_out_in_time_rings_the_bell_and_brings_a_letter() {
+    let mut sim = Simulation::new(packs_path(), None, 24, true).unwrap();
+    assert_eq!(sim.fire.next_in, crate::fire::FIRST_FIRE_DELAY, "a new realm waits for its first fire");
+    fire_row(&mut sim, 6);
+    sim.economy.total_population = 60;
+    sim.chronicle.open_letter = None;
+    sim.chronicle.letter_queue.clear();
+    sim.fire.next_in = 0.5;
+    sim.pending_events.clear();
+    for _ in 0..10 {
+        sim.sim_time += 0.1;
+        sim.step_fire(0.1);
+    }
+    assert_eq!(sim.fires_burning(), 1, "a fire broke out");
+    assert_eq!(sim.fire.fires, 1);
+    assert!(sim.pending_events.iter().any(|e| matches!(e, crate::plugin::SimEvent::FireBell { .. })));
+    assert!(sim.pending_events.iter().any(|e| matches!(e, crate::plugin::SimEvent::BannerNotice { text } if text.starts_with("Fire in "))));
+    let letter = sim.chronicle.open_letter.clone().or_else(|| sim.chronicle.letter_queue.first().cloned());
+    assert_eq!(letter.as_deref(), Some("fire_on_the_row"), "the row writes about its fire");
+    assert!(sim.fire.next_in >= 300.0, "the next fire is minutes away");
+
+    // A letter's brigade puts every fire out.
+    sim.douse_all_fires();
+    assert_eq!(sim.fires_burning(), 0);
+
+    // An old save sees its first fire soon after loading.
+    let mut value: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("fire");
+    let old: crate::fire::FireState = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(old.next_in, crate::fire::OLD_SAVE_FIRE_DELAY);
 }

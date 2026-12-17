@@ -403,7 +403,7 @@ pub fn draw_hud(
 
     // 1. TOP RESOURCE & CONTROL BAR (Weathered Oak + Brass + Illustrated Icons)
     let full_width = ctx.content_rect().width();
-    egui::Area::new(egui::Id::new("top_bar"))
+    let top_bar_bottom = egui::Area::new(egui::Id::new("top_bar"))
         .fixed_pos(egui::pos2(0.0, 0.0))
         .show(ctx, |ui| {
             oak_frame()
@@ -785,7 +785,63 @@ pub fn draw_hud(
                         }
                     });
                 });
-        });
+        })
+        .response
+        .rect
+        .bottom();
+
+    // Fires: an orange alert under the top bar while anything burns; a click flies to each in turn.
+    let fires: Vec<(f32, f32)> = game
+        .sim
+        .buildings
+        .iter()
+        .filter(|b| b.burning > 0.0 && b.owner_culture_id.is_none())
+        .map(|b| b.center())
+        .collect();
+    if !fires.is_empty() {
+        let orange = egui::Color32::from_rgb(246, 140, 72);
+        let text = if fires.len() == 1 {
+            "Fire in the town".to_string()
+        } else {
+            format!("{} fires in the town", fires.len())
+        };
+        let tip = format!(
+            "{} burning. A burning building does no work, and a fire can spread to its neighbours. \
+             A Fire Watch in reach puts a fire out in moments; a well in reach shortens it. \
+             Click to go to {}.",
+            if fires.len() == 1 { "A building is".to_string() } else { format!("{} buildings are", fires.len()) },
+            if fires.len() == 1 { "it" } else { "each in turn" }
+        );
+        egui::Area::new(egui::Id::new("fire_alert"))
+            .fixed_pos(egui::pos2(12.0, top_bar_bottom + 8.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                oak_frame().inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let mut go = false;
+                        if let Some(tex) = icons.weather.get("fire") {
+                            go |= ui
+                                .add(egui::Image::new((tex.id(), egui::vec2(22.0, 22.0))).sense(egui::Sense::click()))
+                                .on_hover_text(&tip)
+                                .clicked();
+                        }
+                        go |= ui
+                            .add(
+                                egui::Label::new(egui::RichText::new(text).size(13.5).strong().color(orange))
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_text(&tip)
+                            .clicked();
+                        if go {
+                            let (fx, fz) = fires[ui_state.fire_cycle % fires.len()];
+                            ui_state.fire_cycle = ui_state.fire_cycle.wrapping_add(1);
+                            rig.target_focus.x = fx;
+                            rig.target_focus.z = fz;
+                        }
+                    });
+                });
+            });
+    }
 
     // Status Banner
     if let Some((msg, _)) = &ui_state.status_banner {
@@ -1200,6 +1256,34 @@ pub fn draw_hud(
                                         }
                                     });
                                 });
+
+                                // Fire: whether it burns now, and what would fight it.
+                                if b.owner_culture_id.is_none() {
+                                    let watch = game.sim.fire_cover(&b, "fire_watch");
+                                    let well = game.sim.fire_cover(&b, "well");
+                                    if b.burning > 0.0 {
+                                        let help = if watch {
+                                            "The Fire Watch is putting it out."
+                                        } else if well {
+                                            "The well's bucket chain is fighting it. A Fire Watch in reach would have it out in moments."
+                                        } else {
+                                            "It does no work while it burns and may spread. A Fire Watch in reach would put it out."
+                                        };
+                                        ui.label(
+                                            egui::RichText::new(format!("On fire. {}", help))
+                                                .size(13.5)
+                                                .strong()
+                                                .color(egui::Color32::from_rgb(246, 140, 72)),
+                                        );
+                                    } else if game.sim.fire_risk(&b) > 0.0 {
+                                        let cover = match (watch, well) {
+                                            (true, _) => "Covered by a Fire Watch.",
+                                            (false, true) => "A well in reach; no Fire Watch.",
+                                            _ => "Can catch fire; no Fire Watch in reach.",
+                                        };
+                                        ui.label(egui::RichText::new(cover).size(12.0).color(PARCHMENT_DIM));
+                                    }
+                                }
 
                                 if let Some(house) = &b.house {
                                     if let Some(warn) = b.connectivity_warning {

@@ -16,6 +16,7 @@ add_needs = [
 
 [[tiers]]
 id = "machinists"
+fire_risk = 0.3
 name = "Machinists"
 order = 6
 era_year = 1834

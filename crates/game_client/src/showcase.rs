@@ -32,6 +32,9 @@ pub struct ShowcaseRunner {
     /// Centre of the staged Electric Age quarter
     pub elec_x: f32,
     pub elec_z: f32,
+    /// Where the Fire Watch stands, and the houses set alight for the fire shot
+    pub fire_watch_at: Option<(f32, f32)>,
+    pub fire_houses: Vec<u32>,
 }
 
 impl ShowcaseRunner {
@@ -68,6 +71,8 @@ impl ShowcaseRunner {
             ind_z: 24.0,
             mod_x: 28.0,
             mod_z: 22.0,
+            fire_watch_at: None,
+            fire_houses: Vec::new(),
         })
     }
 }
@@ -99,6 +104,8 @@ pub fn tick_showcase_screenshots(
         ui.show_title = false;
         game.sim.paused = false;
         sky.fixed_time = Some(crate::sky::AFTERNOON);
+        // No chance fires in the staged shots; the fire shot lights its own.
+        game.sim.fire.next_in = 99_999.0;
         let (hx, hy) = game.sim.map.starter_hub_tile;
         game.sim.map.reveal_radius(hx as f32, hy as f32, 30.0);
         game.sim.economy.gold = 95_000.0;
@@ -172,6 +179,18 @@ pub fn tick_showcase_screenshots(
         let _ = try_place_fn(&mut game.sim, "tavern", 5, -5, 8);
         let _ = try_place_fn(&mut game.sim, "cloth_stall", 3, -5, 8);
         let _ = try_place_fn(&mut game.sim, "salt_stall", 6, -3, 8);
+        // The Fire Watch at the end of the street, and wells among the houses
+        if let Some(pos) = try_place_fn(&mut game.sim, "fire_watch", 16, -2, 8) {
+            r.era_checks.push(("check_fire_watch".into(), pos.0, pos.1));
+            r.fire_watch_at = Some(pos);
+        }
+        for (k, (wx, wy)) in [(8, -3), (3, 1)].iter().enumerate() {
+            if let Some(pos) = try_place_fn(&mut game.sim, "well", *wx, *wy, 6) {
+                if k == 0 {
+                    r.era_checks.push(("check_well".into(), pos.0, pos.1));
+                }
+            }
+        }
 
         let ind = try_place_fn(&mut game.sim, "sheep_farm", 9, -7, 10).unwrap_or((hx as f32 + 7.0, hy as f32 - 5.0));
         let _ = try_place_fn(&mut game.sim, "hop_farm", 11, -4, 10);
@@ -499,7 +518,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 420,
+            78 => 432,
             _ => 0,
         }
     } else if r.era_only {
@@ -523,7 +542,10 @@ pub fn tick_showcase_screenshots(
             f if f == checks_end + 66 => 388,
             f if f == checks_end + 80 => 396,
             f if f == checks_end + 82 => 398,
-            f if f == checks_end + 88 => 420,
+            f if f == checks_end + 88 => 400,
+            f if f == checks_end + 100 => 408,
+            f if f == checks_end + 102 => 410,
+            f if f == checks_end + 108 => 432,
             _ => 0,
         }
     } else {
@@ -1007,8 +1029,76 @@ pub fn tick_showcase_screenshots(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
         }
+        // Fire in the town at dusk: three houses alight and the Fire Watch's bell
+        400 | 408 | 410 if !r.verify_ui && !r.siege_only => {
+            ui.popups.clear();
+            if step == 400 {
+                sky.fixed_time = Some(0.79);
+                game.sim.fire.next_in = 9_999.0;
+                // Clear the Observatory's staged forecast from the top bar
+                game.sim.weather.next_kind = None;
+                game.sim.weather.next_in = 900.0;
+                // The timber house nearest the Fire Watch, and its two nearest neighbours
+                let anchor = r.fire_watch_at.unwrap_or((r.center_x, r.center_z));
+                let mut houses: Vec<(u32, f32, f32)> = game
+                    .sim
+                    .buildings
+                    .iter()
+                    .filter(|b| b.house.is_some() && game.sim.fire_risk(b) >= 0.8)
+                    .map(|b| {
+                        let (x, z) = b.center();
+                        (b.id, x, z)
+                    })
+                    .collect();
+                houses.sort_by(|a, b| {
+                    let da = (a.1 - anchor.0).powi(2) + (a.2 - anchor.1).powi(2);
+                    let db = (b.1 - anchor.0).powi(2) + (b.2 - anchor.1).powi(2);
+                    da.total_cmp(&db)
+                });
+                if let Some(&(first, fx, fz)) = houses.first() {
+                    houses.sort_by(|a, b| {
+                        let da = (a.1 - fx).powi(2) + (a.2 - fz).powi(2);
+                        let db = (b.1 - fx).powi(2) + (b.2 - fz).powi(2);
+                        da.total_cmp(&db)
+                    });
+                    r.fire_houses = houses.iter().take(3).map(|h| h.0).collect();
+                    debug_assert!(r.fire_houses.contains(&first));
+                    let (sx, sz) = houses
+                        .iter()
+                        .take(3)
+                        .fold((0.0, 0.0), |acc, h| (acc.0 + h.1, acc.1 + h.2));
+                    let n = houses.len().min(3).max(1) as f32;
+                    let mid = Vec2::new(sx / n, sz / n);
+                    let toward = Vec2::new(anchor.0, anchor.1) - mid;
+                    rig.focus = Vec3::new(mid.x + toward.x * 0.3, 0.6, mid.y + toward.y * 0.3);
+                    rig.target_focus = rig.focus;
+                }
+                rig.distance = 11.0;
+                rig.target_distance = 11.0;
+                rig.yaw = 0.35;
+                rig.target_yaw = 0.35;
+                rig.pitch = 0.52;
+                rig.target_pitch = 0.52;
+            }
+            let ids = r.fire_houses.clone();
+            for b in &mut game.sim.buildings {
+                if ids.contains(&b.id) {
+                    b.burning = 500.0;
+                }
+            }
+            ui.status_banner = Some((
+                "Fire in a Founders' house, out of the Fire Watch's reach.".to_string(),
+                30.0,
+            ));
+            if step == 410 {
+                let path = r.out_dir.join("fire_in_the_town.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
         // The title screen, on its page for founding a new realm under a charter
-        400 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        412 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            game.sim.douse_all_fires();
+            ui.status_banner = None;
             ui.status_banner = None;
             sky.fixed_time = Some(crate::sky::AFTERNOON);
             ui.show_title = true;
@@ -1025,11 +1115,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        415 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        427 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        420 if !r.verify_ui => {
+        432 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

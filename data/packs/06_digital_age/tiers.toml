@@ -18,6 +18,7 @@ add_needs = [
 
 [[tiers]]
 id = "innovators"
+fire_risk = 0.1
 name = "Digital Citizens"
 order = 8
 era_year = 1996

@@ -19,6 +19,7 @@ add_needs = [
 
 [[tiers]]
 id = "engineers"
+fire_risk = 0.2
 name = "Engineers"
 order = 7
 era_year = 1905

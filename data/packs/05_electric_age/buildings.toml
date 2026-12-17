@@ -94,6 +94,7 @@ description = "Three arched bays for the electric trams that run along the high 
 
 [[buildings]]
 id = "picture_house"
+fire_risk = 0.9
 name = "Picture House"
 max_hp = 800
 category = "civic"

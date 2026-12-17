@@ -33,6 +33,8 @@ pub enum SoundEffect {
     RaidHorn,
     /// A roll of thunder after a lightning flash (plays with the ambience settings).
     Thunder,
+    /// The Fire Watch's hand bell, rung when a fire breaks out (an alert).
+    FireBell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,7 +178,7 @@ struct MixerLevels {
 struct AudioSharedState {
     levels: Mutex<MixerLevels>,
     sfx_queue: Mutex<VecDeque<ActiveSfx>>,
-    sfx_banks: [Arc<Vec<i16>>; 7],
+    sfx_banks: [Arc<Vec<i16>>; 8],
     /// How hard it is raining, 0 to 1, as f32 bits; the mixer plays a rain hiss to match.
     rain_level: AtomicU32,
     last_market_chime: Mutex<Option<Instant>>,
@@ -333,6 +335,7 @@ impl SoundSystem {
             Arc::new(synth_tier_upgrade()),
             Arc::new(synth_raid_horn()),
             Arc::new(synth_thunder()),
+            Arc::new(synth_fire_bell()),
         ];
 
         let levels = MixerLevels {
@@ -462,6 +465,12 @@ impl SoundSystem {
                     return;
                 }
                 (6, 0.62 * self.settings.ocean_volume)
+            }
+            SoundEffect::FireBell => {
+                if !self.settings.alerts_sfx_enabled {
+                    return;
+                }
+                (7, 0.46 * self.settings.alerts_sfx_volume)
             }
         };
 
@@ -1596,6 +1605,29 @@ fn synth_thunder() -> Vec<i16> {
         out.push(v);
     }
     out
+}
+
+/// A brass hand bell rung four times: a bell's uneven partials, each strike dying away.
+fn synth_fire_bell() -> Vec<i16> {
+    use std::f32::consts::TAU;
+    const PARTIALS: [(f32, f32, f32); 5] =
+        [(1.0, 1.0, 2.6), (2.0, 0.55, 3.4), (2.76, 0.42, 4.2), (5.40, 0.22, 7.0), (8.93, 0.10, 10.0)];
+    synth_stereo(2.2, |t| {
+        let mut s = 0.0;
+        for k in 0..4 {
+            let dt = t - k as f32 * 0.27;
+            if dt < 0.0 {
+                continue;
+            }
+            let strike = 1.0 - k as f32 * 0.08;
+            for (ratio, amp, decay) in PARTIALS {
+                s += (dt * 784.0 * ratio * TAU).sin() * amp * (-dt * decay).exp() * strike;
+            }
+            // The clapper's knock
+            s += (dt * 2400.0 * TAU).sin() * (-dt * 90.0).exp() * 0.3 * strike;
+        }
+        s * 0.22
+    })
 }
 
 fn synth_stereo<F: Fn(f32) -> f32>(duration_secs: f32, f: F) -> Vec<i16> {
