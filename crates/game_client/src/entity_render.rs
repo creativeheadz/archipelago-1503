@@ -586,6 +586,25 @@ fn spawn_articulated_person(
                             .with_scale(Vec3::new(0.84, 0.06, 0.40)),
                     ));
                 }
+                HatStyle::Bowler => {
+                    let felt = get_or_make_pbr_mat(
+                        &mut vis_map.mat_cache,
+                        materials,
+                        tex,
+                        MatKind::Cloth,
+                        [0.16, 0.15, 0.14],
+                    );
+                    h.spawn((
+                        Mesh3d(bank.cylinder.clone()),
+                        MeshMaterial3d(felt.clone()),
+                        Transform::from_xyz(0.0, 0.36, 0.0).with_scale(Vec3::new(1.40, 0.05, 1.40)),
+                    ));
+                    h.spawn((
+                        Mesh3d(bank.dome.clone()),
+                        MeshMaterial3d(felt),
+                        Transform::from_xyz(0.0, 0.37, 0.0).with_scale(Vec3::new(0.98, 0.70, 0.98)),
+                    ));
+                }
             }
         })
         .id();
@@ -1993,6 +2012,106 @@ pub fn sync_entities_and_fx(
                         }
                     })
                     .id()
+            } else if u.profession_id == "airship" {
+                // Electric Age rigid airship: a long silver envelope, tail fins, a gondola and two propellers
+                let skin = get_or_make_pbr_mat(&mut vis_map.mat_cache, &mut materials, &tex, MatKind::Cloth, [0.80, 0.80, 0.76]);
+                let rib = get_or_make_pbr_mat(&mut vis_map.mat_cache, &mut materials, &tex, MatKind::Iron, [0.52, 0.54, 0.56]);
+                let gondola = get_or_make_pbr_mat(&mut vis_map.mat_cache, &mut materials, &tex, MatKind::Timber, [0.42, 0.28, 0.17]);
+                let window = get_or_make_pbr_mat(&mut vis_map.mat_cache, &mut materials, &tex, MatKind::WarmWindow, [0.98, 0.84, 0.48]);
+                let band = get_or_make_pbr_mat(&mut vis_map.mat_cache, &mut materials, &tex, MatKind::Cloth, [0.72, 0.20, 0.18]);
+                commands
+                    .spawn((
+                        Transform::from_xyz(u.x, y + 2.8, u.y),
+                        Visibility::default(),
+                        VehicleRig {
+                            prev_pos: Vec2::new(u.x, u.y),
+                            yaw: 0.0,
+                            is_ship: true,
+                            seed: u.id as f32,
+                        },
+                    ))
+                    .with_children(|p| {
+                        let len = 2.3_f32;
+                        let rad = 0.32_f32;
+                        p.spawn((
+                            Mesh3d(bank.sphere.clone()),
+                            MeshMaterial3d(skin.clone()),
+                            Transform::from_xyz(0.0, 0.30, 0.0).with_scale(Vec3::new(rad * 2.0, rad * 2.0, len)),
+                        ));
+                        // Rib rings along the frame
+                        for k in [-0.70_f32, -0.35, 0.0, 0.35, 0.70] {
+                            let r = rad * 2.0 * (1.0 - (k / (len * 0.5)).powi(2)).sqrt() + 0.012;
+                            p.spawn((
+                                Mesh3d(bank.cylinder.clone()),
+                                MeshMaterial3d(rib.clone()),
+                                Transform::from_xyz(0.0, 0.30, k)
+                                    .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                    .with_scale(Vec3::new(r, 0.012, r)),
+                            ));
+                        }
+                        // A painted band near the nose
+                        let rb = rad * 2.0 * (1.0 - (0.62_f32 / (len * 0.5)).powi(2)).sqrt() + 0.01;
+                        p.spawn((
+                            Mesh3d(bank.cylinder.clone()),
+                            MeshMaterial3d(band),
+                            Transform::from_xyz(0.0, 0.30, 0.62)
+                                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                                .with_scale(Vec3::new(rb, 0.05, rb)),
+                        ));
+                        // Cruciform tail fins
+                        let fz = -len * 0.40;
+                        for (fx, fy, sx, sy) in [(0.0, 0.30 + rad * 0.8, 0.02, 0.26), (0.0, 0.30 - rad * 0.8, 0.02, 0.26), (rad * 0.8, 0.30, 0.26, 0.02), (-rad * 0.8, 0.30, 0.26, 0.02)] {
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(skin.clone()),
+                                Transform::from_xyz(fx, fy, fz).with_scale(Vec3::new(sx, sy, 0.34)),
+                            ));
+                        }
+                        // Gondola with lit windows
+                        p.spawn((
+                            Mesh3d(bank.cube.clone()),
+                            MeshMaterial3d(gondola.clone()),
+                            Transform::from_xyz(0.0, -0.08, 0.18).with_scale(Vec3::new(0.16, 0.10, 0.52)),
+                        ));
+                        for sx in [-0.081_f32, 0.081] {
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(window.clone()),
+                                Transform::from_xyz(sx, -0.07, 0.18).with_scale(Vec3::new(0.005, 0.04, 0.40)),
+                            ));
+                        }
+                        for (sz, ex) in [(0.0_f32, 0.0_f32), (0.36, 0.0)] {
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(rib.clone()),
+                                Transform::from_xyz(ex, 0.04, sz).with_scale(Vec3::new(0.012, 0.16, 0.012)),
+                            ));
+                        }
+                        // Engine pods with spinning propellers at the back
+                        for ex in [-0.30_f32, 0.30] {
+                            p.spawn((
+                                Mesh3d(bank.cube.clone()),
+                                MeshMaterial3d(gondola.clone()),
+                                Transform::from_xyz(ex, 0.04, -0.40).with_scale(Vec3::new(0.08, 0.08, 0.20)),
+                            ));
+                            p.spawn((
+                                Transform::from_xyz(ex, 0.04, -0.52).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                                Visibility::default(),
+                            ))
+                            .with_children(|pivot| {
+                                pivot
+                                    .spawn((Transform::default(), Visibility::default(), RotorSpin { speed: 16.0 }))
+                                    .with_children(|prop| {
+                                        prop.spawn((
+                                            Mesh3d(bank.cube.clone()),
+                                            MeshMaterial3d(rib.clone()),
+                                            Transform::from_scale(Vec3::new(0.28, 0.01, 0.04)),
+                                        ));
+                                    });
+                            });
+                        }
+                    })
+                    .id()
             } else if u.profession_id == "scout_gyro" || u.profession_id == "cargo_airship" {
                 let body_mat = get_or_make_pbr_mat(
                     &mut vis_map.mat_cache,
@@ -2096,7 +2215,7 @@ pub fn sync_entities_and_fx(
         }
 
         if let Some(ent) = vis_map.units.get(&u.id) {
-            let is_air = u.profession_id == "scout_gyro" || u.profession_id == "cargo_airship";
+            let is_air = u.is_flying;
             let y = if is_air {
                 tile_surface_y(tile.terrain, tile.elevation).max(0.0)
                     + 2.85

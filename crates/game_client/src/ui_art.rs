@@ -107,6 +107,7 @@ impl UiIconBank {
             "alcohol", "charcoal", "iron_ore", "iron", "brine", "salt", "steel", "manuscripts",
             "silicon", "microchips", "electronics", "composite", "quartz_sand", "glass", "paper",
             "books", "clocks", "coffee_beans", "coffee", "coal", "steam_engines", "canned_food",
+            "copper", "light_bulbs", "wireless_sets",
         ];
         for id in res_ids {
             let img = paint_resource_icon(id);
@@ -168,6 +169,14 @@ impl UiIconBank {
             "gasworks",
             "cannery",
             "market_hall",
+            "copper_mine",
+            "power_station",
+            "lamp_works",
+            "wireless_works",
+            "tram_depot",
+            "picture_house",
+            "department_store",
+            "airship_mast",
             // Archetype fallbacks for custom user packs
             "house",
             "cabin",
@@ -245,6 +254,16 @@ impl Canvas {
                     self.put(px, py, c);
                 }
             }
+        }
+    }
+
+    /// A one-pixel line between two points.
+    fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: Color32) {
+        let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+        for i in 0..=steps {
+            let x = x0 + (x1 - x0) * i / steps;
+            let y = y0 + (y1 - y0) * i / steps;
+            self.put(x, y, c);
         }
     }
 
@@ -379,6 +398,44 @@ fn paint_resource_icon(id: &str) -> ColorImage {
             c.circle(26, 20, 5, Color32::from_rgb(40, 34, 30));
             c.circle(26, 20, 2, Color32::from_rgb(214, 172, 80));
             c.rect(14, 19, 26, 20, Color32::from_rgb(190, 190, 196));
+        }
+        "copper" => {
+            let dark = Color32::from_rgb(150, 76, 40);
+            let mid = Color32::from_rgb(200, 110, 62);
+            let lite = Color32::from_rgb(236, 160, 104);
+            c.rect(4, 22, 17, 29, dark);
+            c.rect(5, 22, 16, 23, lite);
+            c.rect(19, 22, 32, 29, dark);
+            c.rect(20, 22, 31, 23, lite);
+            c.rect(11, 13, 25, 20, mid);
+            c.rect(12, 13, 24, 14, lite);
+            c.put(29, 9, Color32::from_rgb(110, 170, 140));
+            c.put(30, 10, Color32::from_rgb(110, 170, 140));
+        }
+        "light_bulbs" => {
+            c.circle(18, 14, 10, Color32::from_rgb(120, 96, 40));
+            c.circle(18, 14, 9, Color32::from_rgb(252, 230, 140));
+            c.circle(15, 11, 3, Color32::from_rgb(255, 250, 220));
+            c.line(15, 17, 18, 13, Color32::from_rgb(214, 128, 40));
+            c.line(18, 13, 21, 17, Color32::from_rgb(214, 128, 40));
+            c.rect(14, 23, 22, 30, Color32::from_rgb(196, 160, 72));
+            for y in [25, 28] {
+                c.rect(14, y, 22, y, Color32::from_rgb(130, 104, 50));
+            }
+            c.rect(16, 31, 20, 32, Color32::from_rgb(60, 52, 44));
+        }
+        "wireless_sets" => {
+            c.rect(5, 9, 31, 30, Color32::from_rgb(70, 44, 26));
+            c.rect(6, 10, 30, 29, Color32::from_rgb(126, 82, 46));
+            c.tri(6, 10, 18, 4, 30, 10, Color32::from_rgb(126, 82, 46));
+            c.circle(14, 19, 6, Color32::from_rgb(200, 172, 120));
+            for y in [15, 18, 21, 24] {
+                c.rect(9, y, 19, y, Color32::from_rgb(160, 132, 88));
+            }
+            c.circle(25, 15, 3, Color32::from_rgb(236, 210, 140));
+            c.put(25, 13, Color32::from_rgb(60, 40, 26));
+            c.circle(23, 24, 2, Color32::from_rgb(40, 30, 22));
+            c.circle(28, 24, 2, Color32::from_rgb(40, 30, 22));
         }
         "canned_food" => {
             c.rect(9, 9, 27, 29, Color32::from_rgb(188, 192, 198));
@@ -770,6 +827,156 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.rect(31, 30, 37, 33, Color32::from_rgb(176, 50, 44));
             c.circle(5, 25, 2, Color32::from_rgb(250, 206, 96));
             c.circle(42, 25, 2, Color32::from_rgb(250, 206, 96));
+        }
+        "copper_mine" => {
+            let terra = Color32::from_rgb(168, 86, 60);
+            let steel = Color32::from_rgb(96, 104, 112);
+            c.rect(4, 24, 16, 38, terra);
+            c.tri(3, 24, 10, 18, 17, 24, roof_red);
+            c.rect(5, 8, 7, 24, terra);
+            for (a, b) in [((22, 38), (28, 10)), ((40, 38), (34, 10))] {
+                c.line(a.0, a.1, b.0, b.1, steel);
+                c.line(a.0 + 1, a.1, b.0 + 1, b.1, steel);
+            }
+            for y in [18, 26, 34] {
+                c.line(24, y, 38, y, steel);
+            }
+            c.line(23, 34, 37, 18, steel);
+            c.circle(31, 10, 6, copper);
+            c.circle(31, 10, 3, Color32::from_rgb(30, 28, 26));
+            c.tri(30, 42, 38, 33, 46, 42, Color32::from_rgb(100, 160, 136));
+        }
+        "power_station" => {
+            let terra = Color32::from_rgb(168, 86, 60);
+            c.rect(3, 18, 30, 38, terra);
+            c.tri(2, 18, 16, 11, 31, 18, roof_slate);
+            for x in [6, 13, 20, 26] {
+                c.rect(x, 22, x + 3, 34, Color32::from_rgb(250, 214, 110));
+                c.circle(x + 1, 22, 2, Color32::from_rgb(250, 214, 110));
+            }
+            c.rect(8, 2, 11, 18, terra);
+            c.rect(17, 2, 20, 18, terra);
+            c.rect(7, 1, 12, 3, Color32::from_rgb(70, 70, 76));
+            c.rect(16, 1, 21, 3, Color32::from_rgb(70, 70, 76));
+            let steel = Color32::from_rgb(96, 104, 112);
+            c.line(34, 38, 39, 8, steel);
+            c.line(44, 38, 39, 8, steel);
+            c.line(33, 14, 45, 14, steel);
+            c.line(35, 20, 43, 20, steel);
+            c.line(36, 28, 42, 22, steel);
+            c.line(36, 22, 42, 28, steel);
+            for x in [33, 39, 45] {
+                c.put(x, 15, Color32::from_rgb(240, 240, 240));
+            }
+        }
+        "lamp_works" => {
+            let terra = Color32::from_rgb(168, 86, 60);
+            c.rect(4, 26, 38, 40, terra);
+            c.tri(3, 26, 21, 20, 39, 26, aqua);
+            c.rect(17, 32, 24, 40, dark_wood);
+            c.rect(8, 30, 12, 35, Color32::from_rgb(250, 214, 110));
+            c.rect(30, 30, 34, 35, Color32::from_rgb(250, 214, 110));
+            c.circle(24, 10, 8, Color32::from_rgb(140, 110, 46));
+            c.circle(24, 10, 7, Color32::from_rgb(255, 236, 150));
+            c.circle(22, 8, 2, Color32::from_rgb(255, 252, 230));
+            c.rect(21, 17, 27, 21, Color32::from_rgb(196, 160, 72));
+            c.rect(21, 19, 27, 19, Color32::from_rgb(130, 104, 50));
+        }
+        "wireless_works" => {
+            let cream = Color32::from_rgb(236, 226, 204);
+            c.rect(3, 20, 28, 40, cream);
+            c.rect(3, 36, 28, 40, Color32::from_rgb(168, 86, 60));
+            for x in [6, 13, 20] {
+                c.rect(x, 24, x + 4, 28, Color32::from_rgb(250, 214, 110));
+            }
+            c.rect(12, 31, 17, 40, dark_wood);
+            c.rect(6, 30, 25, 30, Color32::from_rgb(250, 214, 110));
+            let steel = Color32::from_rgb(96, 104, 112);
+            c.line(33, 40, 38, 4, steel);
+            c.line(43, 40, 38, 4, steel);
+            for y in [12, 20, 28, 36] {
+                let half = (y - 4) / 7;
+                c.line(38 - half, y, 38 + half, y, steel);
+            }
+            c.line(34, 34, 42, 22, steel);
+            c.circle(38, 3, 2, Color32::from_rgb(236, 72, 52));
+            c.line(37, 6, 14, 20, Color32::from_rgb(40, 40, 44));
+        }
+        "tram_depot" => {
+            let terra = Color32::from_rgb(168, 86, 60);
+            c.rect(2, 14, 45, 30, terra);
+            c.tri(1, 14, 23, 7, 46, 14, roof_slate);
+            for x in [6, 20, 34] {
+                c.rect(x, 21, x + 7, 30, Color32::from_rgb(34, 30, 28));
+                c.circle(x + 3, 21, 3, Color32::from_rgb(34, 30, 28));
+            }
+            c.rect(8, 32, 40, 37, Color32::from_rgb(52, 104, 78));
+            c.rect(8, 37, 40, 41, Color32::from_rgb(236, 226, 204));
+            for x in [11, 17, 23, 29, 35] {
+                c.rect(x, 33, x + 3, 35, Color32::from_rgb(250, 214, 110));
+            }
+            c.line(24, 32, 32, 26, Color32::from_rgb(40, 40, 44));
+            c.rect(2, 42, 46, 43, iron);
+        }
+        "picture_house" => {
+            let cream = Color32::from_rgb(236, 226, 204);
+            c.rect(6, 16, 40, 40, cream);
+            c.rect(12, 10, 34, 16, cream);
+            c.rect(18, 5, 28, 10, cream);
+            c.rect(4, 28, 42, 30, Color32::from_rgb(60, 60, 66));
+            for x in (6..=40).step_by(5) {
+                c.put(x, 31, Color32::from_rgb(255, 230, 130));
+            }
+            for x in [14, 21, 28] {
+                c.rect(x, 33, x + 4, 40, Color32::from_rgb(196, 160, 72));
+            }
+            c.rect(8, 33, 11, 38, Color32::from_rgb(60, 110, 190));
+            c.rect(35, 33, 38, 38, Color32::from_rgb(190, 60, 50));
+            c.rect(36, 6, 40, 26, Color32::from_rgb(190, 60, 50));
+            for y in [9, 13, 17, 21] {
+                c.put(38, y, Color32::from_rgb(255, 230, 130));
+            }
+        }
+        "department_store" => {
+            let cream = Color32::from_rgb(236, 226, 204);
+            c.rect(2, 12, 32, 40, cream);
+            for y in [16, 23] {
+                for x in [5, 12, 19, 26] {
+                    c.rect(x, y, x + 3, y + 4, Color32::from_rgb(250, 214, 110));
+                }
+            }
+            for x in [3, 11, 19, 27] {
+                c.rect(x, 30, x + 5, 31, Color32::from_rgb(52, 104, 78));
+                c.rect(x, 32, x + 5, 39, Color32::from_rgb(250, 214, 110));
+            }
+            c.rect(32, 14, 44, 40, cream);
+            c.circle(38, 14, 6, Color32::from_rgb(110, 170, 140));
+            c.rect(32, 14, 44, 15, cream);
+            c.rect(38, 2, 38, 8, Color32::from_rgb(40, 40, 44));
+            c.rect(39, 2, 43, 4, Color32::from_rgb(190, 60, 50));
+            c.circle(38, 22, 3, Color32::from_rgb(250, 240, 214));
+            c.put(38, 21, Color32::from_rgb(40, 40, 44));
+            c.rect(35, 30, 41, 39, dark_wood);
+        }
+        "airship_mast" => {
+            let steel = Color32::from_rgb(96, 104, 112);
+            c.line(14, 42, 21, 14, steel);
+            c.line(28, 42, 21, 14, steel);
+            for y in [22, 30, 38] {
+                let half = (y - 14) / 4;
+                c.line(21 - half, y, 21 + half, y, steel);
+            }
+            c.line(16, 38, 26, 22, steel);
+            c.rect(18, 12, 24, 14, steel);
+            c.circle(34, 12, 7, Color32::from_rgb(206, 206, 198));
+            c.rect(24, 9, 40, 15, Color32::from_rgb(206, 206, 198));
+            c.circle(26, 12, 4, Color32::from_rgb(206, 206, 198));
+            c.tri(40, 8, 46, 5, 44, 12, Color32::from_rgb(186, 186, 178));
+            c.tri(40, 16, 46, 19, 44, 12, Color32::from_rgb(186, 186, 178));
+            c.rect(30, 17, 36, 19, dark_wood);
+            c.rect(24, 12, 25, 12, Color32::from_rgb(190, 60, 50));
+            c.rect(4, 34, 11, 42, Color32::from_rgb(236, 226, 204));
+            c.tri(3, 34, 7, 30, 12, 34, roof_red);
         }
         "sand_pit" => {
             c.rect(4, 30, 44, 36, Color32::from_rgb(214, 196, 146));

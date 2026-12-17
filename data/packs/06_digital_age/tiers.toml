@@ -5,7 +5,7 @@
 target_tier_before = "innovators"
 # Read only by engines older than v0.2.12, which link the ladder by hand. Newer engines use
 # target_tier_before above and follow each tier's `order`.
-target_tier_id = "machinists"
+target_tier_id = "engineers"
 set_next_tier_id = "innovators"
 add_required_buildings = ["solar_plant", "data_tower"]
 add_service_needs = [
@@ -19,12 +19,12 @@ add_needs = [
 [[tiers]]
 id = "innovators"
 name = "Digital Citizens"
-order = 7
+order = 8
 era_year = 1996
 age_name = "The Digital Age"
-max_residents_per_house = 60
-base_tax_per_pop_per_min = 12.5
-min_island_pop_for_upgrade = 300
+max_residents_per_house = 76
+base_tax_per_pop_per_min = 16.0
+min_island_pop_for_upgrade = 880
 upgrade_cost = { steel = 4, microchips = 2, composite = 2 }
 roof_color = [0.22, 0.28, 0.36]
 wall_color = [0.94, 0.96, 0.98]

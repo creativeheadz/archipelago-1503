@@ -1,0 +1,8 @@
+id = "electric"
+name = "The Electric Age"
+version = "0.1.0"
+author = "Andrei"
+description = "Copper wire, a power station humming by the harbour, light bulbs in every window, trams along the high street, wireless sets, picture houses, department stores and airships over the isles: Machinists' towns grow into the bright streets of the Engineers."
+load_order = 28
+enabled_by_default = true
+requires = ["steam"]

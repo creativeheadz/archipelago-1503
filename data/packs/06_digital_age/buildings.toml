@@ -16,7 +16,7 @@ profession = "composite_smith"
 cycle_seconds = 7.0
 inputs = { steel = 1, charcoal = 1 }
 outputs = { composite = 1 }
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 archetype = "workshop"
 color = [0.22, 0.44, 0.78]
 description = "Clean photovoltaic power station supplying Grid Power to homes & fabricating Aerospace Composites."
@@ -34,7 +34,7 @@ profession = "silicon_engineer"
 cycle_seconds = 6.0
 inputs = { stone = 1, charcoal = 1 }
 outputs = { silicon = 1 }
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 unlock_required_buildings = ["solar_plant"]
 archetype = "workshop"
 color = [0.68, 0.78, 0.88]
@@ -53,7 +53,7 @@ profession = "chip_technician"
 cycle_seconds = 6.5
 inputs = { silicon = 1, steel = 1 }
 outputs = { microchips = 1 }
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 unlock_required_buildings = ["silicon_foundry"]
 archetype = "workshop"
 color = [0.30, 0.74, 0.78]
@@ -72,7 +72,7 @@ profession = "electronics_artisan"
 cycle_seconds = 6.5
 inputs = { microchips = 1, manuscripts = 1 }
 outputs = { electronics = 1 }
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 unlock_required_buildings = ["chip_fab"]
 archetype = "workshop"
 color = [0.36, 0.76, 0.94]
@@ -90,7 +90,7 @@ resource_cost = { steel = 2 }
 upkeep_per_min = 3.0
 influence_radius = 12.0
 sells_resources = ["electronics"]
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 unlock_required_buildings = ["solar_plant"]
 archetype = "stall"
 color = [0.30, 0.78, 0.95]
@@ -108,7 +108,7 @@ resource_cost = { steel = 5, bricks = 4, tools = 2 }
 upkeep_per_min = 12.0
 influence_radius = 22.0
 service_tags = ["telecom"]
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 unlock_required_buildings = ["solar_plant"]
 archetype = "tower"
 color = [0.76, 0.84, 0.92]
@@ -125,8 +125,8 @@ gold_cost = 320
 resource_cost = { bricks = 8, steel = 6, tools = 3 }
 upkeep_per_min = 14.0
 trainable_units = ["scout_gyro", "cargo_airship"]
-unlock_tier = "machinists"
+unlock_tier = "engineers"
 unlock_required_buildings = ["chip_fab"]
 archetype = "harbor"
 color = [0.42, 0.52, 0.68]
-description = "Modern hangar & helipad constructing Recon Gyrocopters and Sky-Courier Airships that fly over any terrain."
+description = "A modern hangar and helipad building Recon Gyrocopters and Sky-Couriers that fly over any terrain."

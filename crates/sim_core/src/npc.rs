@@ -25,6 +25,8 @@ pub enum HatStyle {
     Tricorne,
     /// Flat cloth cap of the steam works
     FlatCap,
+    /// Round felt bowler of the electric age
+    Bowler,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +247,9 @@ impl NpcProfile {
             "collier" => (HatStyle::FlatCap, NpcAccessory::Pickaxe),
             "engine_fitter" | "gas_stoker" => (HatStyle::FlatCap, NpcAccessory::Hammer),
             "mill_hand" | "canner" => (HatStyle::FlatCap, NpcAccessory::Apron),
+            "copper_miner" => (HatStyle::FlatCap, NpcAccessory::Pickaxe),
+            "lamp_maker" => (HatStyle::Bowler, NpcAccessory::Apron),
+            "wireless_fitter" => (HatStyle::Bowler, NpcAccessory::Hammer),
             "raider" => (HatStyle::CorsairBandana, NpcAccessory::Cutlass),
             _ if is_shopper => (
                 match h % 4 {
@@ -274,6 +279,9 @@ impl NpcProfile {
             "collier" => "Six hundred feet down, and the seam runs on.",
             "mill_hand" => "The looms never stop, so neither do we.",
             "engine_fitter" => "She runs true now. Listen to her.",
+            "copper_miner" => "Green in the rock means copper below.",
+            "lamp_maker" => "Every bulb I seal lights a window somewhere.",
+            "wireless_fitter" => "Tune it slowly. There, hear the music?",
             "raider" => "Waiting for a poorly guarded shore...",
             _ => "Checking the market stalls for fresh wares.",
         };

@@ -1,0 +1,27 @@
+[[stories]]
+id = "the_network"
+title = "The Network"
+from = "Ada Okonkwo, Broadcast & Data Tower"
+trigger = { kind = "tier_reached", tier = "innovators" }
+text = """
+Governor,
+
+The tower now joins every house on the isles to every other. A letter crosses the archipelago in a second.
+
+My great-grandmother read the charter on the air from the old Wireless Works. Today the whole chronicle could go on the network, from the first landing to this week, for anyone to read.
+
+The Harbour Watch asks for the tower's time instead, to watch every quay at once. This year we can give it to one of them.
+"""
+
+[[stories.choices]]
+label = "Open the chronicle to everyone"
+attitude = 10
+tax_bonus = 0.10
+tax_bonus_seconds = 360.0
+outcome = "The chronicle of the isles went onto the network, five centuries of it, open to all."
+
+[[stories.choices]]
+label = "Give the Watch its cameras"
+gain = { gold = 900 }
+attitude = -5
+outcome = "The Watch saw every quay at once. The smugglers paid their fines and moved to the outer isles."

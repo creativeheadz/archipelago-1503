@@ -57,7 +57,7 @@ description = "Agile tilt-rotor flying craft: glides directly over oceans, mount
 
 [[professions]]
 id = "cargo_airship"
-name = "Sky-Courier Airship"
+name = "Sky-Courier"
 role = "aircraft"
 move_speed = 5.6
 carry_capacity = 12
@@ -69,4 +69,4 @@ attack_cooldown = 1.5
 train_time = 13.0
 train_cost = { gold = 260, steel = 3, composite = 2, microchips = 2 }
 color = [0.82, 0.88, 0.96]
-description = "Heavy twin-rotor airship: crosses any terrain and defends the archipelago skies with long-range fire."
+description = "A heavy twin-rotor courier: crosses any terrain and defends the archipelago skies with long-range fire."

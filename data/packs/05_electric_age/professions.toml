@@ -1,0 +1,49 @@
+# Electric Age workers and the airship
+
+[[professions]]
+id = "copper_miner"
+name = "Copper Miner"
+role = "harvester"
+move_speed = 1.6
+carry_capacity = 1
+work_duration = 4.6
+target_terrain = "mountain"
+color = [0.56, 0.36, 0.24]
+description = "Follows the green-stained veins into the hill and brings out copper ore."
+
+[[professions]]
+id = "lamp_maker"
+name = "Lamp Maker"
+role = "crafter"
+move_speed = 1.9
+carry_capacity = 1
+work_duration = 4.2
+color = [0.86, 0.82, 0.70]
+description = "Blows the glass, seats the filament and seals each bulb by hand."
+
+[[professions]]
+id = "wireless_fitter"
+name = "Wireless Fitter"
+role = "crafter"
+move_speed = 1.8
+carry_capacity = 1
+work_duration = 5.0
+color = [0.38, 0.30, 0.24]
+description = "Winds the coils, solders the valves and tunes each set to the tower."
+
+[[professions]]
+id = "airship"
+name = "Airship"
+role = "aircraft"
+move_speed = 4.6
+carry_capacity = 16
+work_duration = 1.0
+max_hp = 240
+attack_damage = 10
+attack_range = 5.0
+attack_cooldown = 2.0
+train_time = 14.0
+train_cost = { gold = 280, cloth = 8, steel = 4, copper = 2 }
+unlock_tier = "engineers"
+color = [0.78, 0.78, 0.74]
+description = "A rigid airship of silver doped linen over a light frame, with a gondola and two humming propellers. Crosses sea and mountain and carries more than any cog."

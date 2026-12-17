@@ -1,0 +1,144 @@
+# The Electric Age: copper, power, light, trams, wireless and the airship mast
+
+[[buildings]]
+id = "copper_mine"
+name = "Copper Mine"
+max_hp = 700
+category = "gathering"
+footprint = [2, 2]
+placement = "land"
+required_nearby_terrain = "mountain"
+nearby_radius = 3.5
+gold_cost = 190
+resource_cost = { bricks = 6, steel = 2, tools = 3 }
+upkeep_per_min = 12.0
+profession = "copper_miner"
+cycle_seconds = 6.5
+outputs = { copper = 1 }
+unlock_tier = "machinists"
+archetype = "mine"
+color = [0.46, 0.62, 0.54]
+description = "A steel headframe over the shaft and green-stained spoil heaps: Copper for wire, lamps and wireless sets. Place it at the foot of a mountain."
+
+[[buildings]]
+id = "power_station"
+name = "Power Station"
+max_hp = 1100
+category = "infrastructure"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 380
+resource_cost = { bricks = 14, steel = 6, steam_engines = 2, copper = 4 }
+upkeep_per_min = 22.0
+influence_radius = 20.0
+service_tags = ["electricity"]
+unlock_tier = "machinists"
+archetype = "forge"
+color = [0.56, 0.34, 0.26]
+description = "A brick turbine hall with tall arched windows, two chimneys and a transformer yard. Puts electric light in every house in reach. Machinists need it before they become Engineers."
+
+[[buildings]]
+id = "lamp_works"
+name = "Lamp Works"
+max_hp = 800
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 260
+resource_cost = { bricks = 8, glass = 4, tools = 2 }
+upkeep_per_min = 13.0
+profession = "lamp_maker"
+cycle_seconds = 6.0
+inputs = { glass = 1, copper = 1 }
+outputs = { light_bulbs = 2 }
+unlock_tier = "machinists"
+archetype = "workshop"
+color = [0.80, 0.74, 0.56]
+description = "Glass and Copper become Light Bulbs under a great glowing bulb on the roof."
+
+[[buildings]]
+id = "wireless_works"
+name = "Wireless Works"
+max_hp = 800
+category = "processing"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 300
+resource_cost = { bricks = 8, steel = 4, glass = 2 }
+upkeep_per_min = 15.0
+profession = "wireless_fitter"
+cycle_seconds = 8.0
+inputs = { copper = 2, glass = 1, steel = 1 }
+outputs = { wireless_sets = 1 }
+unlock_tier = "machinists"
+archetype = "workshop"
+color = [0.42, 0.36, 0.30]
+description = "A workshop under a tall aerial mast where Copper, Glass and Steel become Wireless Sets."
+
+[[buildings]]
+id = "tram_depot"
+name = "Tram Depot"
+max_hp = 900
+category = "infrastructure"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 300
+resource_cost = { bricks = 10, steel = 8, copper = 2 }
+upkeep_per_min = 14.0
+influence_radius = 18.0
+service_tags = ["tram"]
+unlock_tier = "machinists"
+archetype = "stall"
+color = [0.30, 0.46, 0.36]
+description = "Three arched bays for the electric trams that run along the high street. Machinists need a tram in reach before they become Engineers."
+
+[[buildings]]
+id = "picture_house"
+name = "Picture House"
+max_hp = 800
+category = "civic"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 280
+resource_cost = { bricks = 8, glass = 4, copper = 2 }
+upkeep_per_min = 12.0
+influence_radius = 15.0
+service_tags = ["cinema"]
+unlock_tier = "machinists"
+archetype = "tavern"
+color = [0.72, 0.60, 0.44]
+description = "A stepped front with a lit canopy where the town watches moving pictures. Engineers want one in reach."
+
+[[buildings]]
+id = "department_store"
+name = "Department Store"
+max_hp = 1000
+category = "civic"
+footprint = [3, 2]
+placement = "land"
+gold_cost = 340
+resource_cost = { bricks = 12, glass = 8, steel = 4 }
+upkeep_per_min = 14.0
+influence_radius = 17.0
+service_tags = ["market"]
+sells_resources = ["light_bulbs", "wireless_sets", "clocks", "cloth"]
+unlock_tier = "machinists"
+archetype = "stall"
+color = [0.82, 0.70, 0.56]
+description = "Three floors of plate-glass windows under a corner dome, selling Light Bulbs, Wireless Sets, Clocks and Cloth. Counts as a market."
+
+[[buildings]]
+id = "airship_mast"
+name = "Airship Mast"
+max_hp = 700
+category = "military"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 360
+resource_cost = { steel = 12, bricks = 4, copper = 2 }
+upkeep_per_min = 12.0
+trainable_units = ["airship"]
+unlock_tier = "engineers"
+archetype = "barracks"
+color = [0.46, 0.46, 0.48]
+description = "A tall steel mooring mast with a lift to the top. Airships are built and moored here once the realm has Engineers."

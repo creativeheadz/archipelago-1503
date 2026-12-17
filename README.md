@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.14`)
+# Archipelago (`v0.2.15`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.14)
+## Screenshots (In-Game v0.2.15)
 
 ### Coastal Settlement, Harbor Shipyard & Living Logistics
 ![Settlement Overview](assets/screenshots/settlement_overview.png)
@@ -22,6 +22,9 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ### The Age of Steam: Machinists' Terraces, an Iron-and-Glass Market Hall and the Gasworks
 ![Age of Steam](assets/screenshots/age_of_steam.png)
+
+### The Electric Age: Engineers' Streets, a Lamp Works, Wireless Masts and an Airship at its Mooring Mast
+![Electric Age](assets/screenshots/electric_age.png)
 
 ### War: A Rival Town Under Siege, with Health Bars, Smoke and Rubble
 ![Siege at War](assets/screenshots/siege_at_war.png)
@@ -59,22 +62,22 @@ You can also build the AppImage locally from source anytime:
 
 - **Cohesive, Self-Explanatory Visual Language (`building_art.rs` + `ui_art.rs`):**
   - Every building has a distinct, readable 3D silhouette and matching 2D UI card icon—tell an **Iron Ore Mine** (timber headframe, pulley, ore cart) from a **Salt Mine** (crystalline salt dome, brine rocker pump, aqua trough) or **Salt Works** (evaporation pans & salt pyramids), a **Sheep Farm** (sheep that wander and graze in their fold) from a **Hop Plantation** (oast house & green trellises), and a **Coastal Contor** from a **Harbor Shipyard** (sloped slipway & ship hull ribs) at a glance.
-  - **Authentic Multi-Variant Housing:** Houses across all 7 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—slate-roofed brick, bay-windowed and shop-front **Notables' town houses**, soot-brick terraces, balconied tenements and conservatory villas for the **Machinists**, and solar-roofed **Digital Citizen** eco-homes).
-  - **Moving Parts:** The Paper Mill's water wheel, the Coffee Roastery's drum, the Coal Mine's winding wheel, the Engine Works' flywheel and the Paddle Steamer's wheels turn, and clock faces on the Clockmaker, the University and the Notables' shop-front houses keep moving hands.
+  - **Authentic Multi-Variant Housing:** Houses across all 8 tiers render with **3 distinct architectural variants per tier** (log cabins, plaster cottages, overhanging *Fachwerk* townhouses, Hanseatic stepped-gable & Renaissance **Guildfolk houses**—never castles—slate-roofed brick, bay-windowed and shop-front **Notables' town houses**, soot-brick terraces, balconied tenements and conservatory villas for the **Machinists**, bay-windowed semi-detached pairs, domed mansion blocks and half-timbered villas with a motor car for the **Engineers**, and solar-roofed **Digital Citizen** eco-homes).
+  - **Moving Parts:** The Paper Mill's water wheel, the Coffee Roastery's drum, the Coal Mine's winding wheel, the Engine Works' flywheel, the Paddle Steamer's wheels and the Airship's propellers turn, and clock faces on the Clockmaker, the University and the Notables' shop-front houses keep moving hands.
   - **256×256 Procedural PBR Surfaces:** Tileable normal-mapped *Fachwerk*, timber planks, clay/slate shingles, kiln brick, straw thatch, ashlar stone, photovoltaic solar cells, cleanroom panels, and cobblestone roads (all user-overridable via `assets/templates/`).
 - **The Chronicle (story, calendar & milestones):**
-  - The realm keeps a **calendar** from the spring of 1480. It waits at the end of an age and jumps ahead when your first houses reach the next: 1494 Homesteaders, 1512 Townsfolk, 1545 Guildfolk, 1688 Notables, 1834 Machinists, 1996 Digital Citizens.
-  - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a bursting boiler, the first broadcast. Choices trade goods and gold, lift taxes for a while or sway your neighbours; each letter has a choice that costs nothing.
-  - A **milestone chain** of 23 steps, from the first Fisher's Hut to the first airship, pays a reward at each step; the next one sits in the corner panel with its progress.
+  - The realm keeps a **calendar** from the spring of 1480. It waits at the end of an age and jumps ahead when your first houses reach the next: 1494 Homesteaders, 1512 Townsfolk, 1545 Guildfolk, 1688 Notables, 1834 Machinists, 1905 Engineers, 1996 Digital Citizens.
+  - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a bursting boiler, the first broadcast, a tram strike, the first picture show, the network. Choices trade goods and gold, lift taxes for a while or sway your neighbours; each letter has a choice that costs nothing.
+  - A **milestone chain** of 27 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
   - The **Chronicle** window (`C`, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.
 - **Island Economy & Naval Shipyard:**
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
   - **Harbor Shipyard & Coastal Contor Fleet:** Construct **Fishing Boats** (sail out to offshore fish shoals and haul fresh Fish back to harbor), **Trade Cogs** (goods transport & island exploration), and **Troop Transports** (embark up to 4 land units and disembark them onto distant islands).
-  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, Books, Coffee, Glass, Clocks, Tinned Food, Coal, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops. A slate-blue pause badge marks any building whose production you have paused.
+  - **Market Stall Economy & Strict Dirt Roads:** Residents buy Food, Cloth, Ale, Salt, Manuscripts, Books, Coffee, Glass, Clocks, Tinned Food, Coal, Light Bulbs, Wireless Sets, and Electronics from stalls in range; Market Carts follow your road network; floating 3D warning signs flag disconnected homes or workshops. A slate-blue pause badge marks any building whose production you have paused.
   - **Cobbled Roads:** Pave new roads, or existing Dirt Roads, with cobbles for 1 Stone a tile; carts and townsfolk move about a quarter faster on them. Roads are drawn by dragging: the run snaps to a straight line or a neat corner and shows its length and cost before you let go.
 - **Large Archipelagos, Autonomous Cultures & Diplomacy:**
   - Generate worlds across **5 map sizes**: `Standard (72×56 · 3 Islands)`, `Large (128×96 · 8 Islands)`, `Huge (192×144 · 14 Islands)`, `Grand (256×192 · 22 Islands)`, and `Continental (320×240 · 30 Islands)`, populated with hidden secrets & shipwrecks.
-  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Machinists in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
+  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Machinists → Engineers in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
   - **War That Matters:** Declare war and your soldiers can besiege a rival's buildings: health bars, smoke, flames and finally rubble. The rival's Watchtowers fire back and its Contor musters defenders while its treasury lasts. Take the Contor to force a **surrender**, then **demand tribute** (the culture becomes your vassal) or **annex the island** with its buildings and treasury. In Skirmish mode Corsair Raiders now damage your buildings too; undisturbed buildings are repaired over time. Battle, victory and defeat music accompany the fighting.
 - **The Age of Manufactories (`03_manufactories`):**
   - A new age between Guildfolk and Digital Citizens: the **Notables**, who read printed **Books**, drink **Coffee**, keep time by **Clocks**, glaze their windows and study at the **University**.
@@ -85,12 +88,16 @@ You can also build the AppImage locally from source anytime:
   - Notables' towns grow into the soot-brick streets of the **Machinists**, who want **Tinned Food**, **Coal** for the hearth and **gas light** in reach.
   - New chains: **Coal Mine** (at the foot of a mountain) → **Engine Works** (Steel + Coal + Tools → **Steam Engines**); **Textile Mill** (Wool + Coal → three bolts of Cloth); **Cannery** (Fish + Steel + Coal → Tinned Food); the **Gasworks** lights the streets; the iron-and-glass **Market Hall** sells Tinned Food, Coal and Cloth and counts as a market.
   - The **Paddle Steamer** is built at the Harbor Shipyard once the realm has Machinists: faster than sail, more cargo, heavier guns. Techs *Compound Engines*, *Power Looms* and *Horse Tramways*.
-- **Civilization Epochs & Flying Craft (`05_digital_age`):**
-  - Progress from **Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Machinists → Digital Citizens**!
+- **The Electric Age (`05_electric_age`):**
+  - Machinists' streets grow into the bay-windowed villas of the **Engineers** (from 1905), who want **Light Bulbs**, **Wireless Sets**, a **Power Station** and a **Tram Depot** in reach, and an evening at the **Picture House**.
+  - New chains: **Copper Mine** (by a mountain) → **Lamp Works** (Glass + Copper → Light Bulbs) and **Wireless Works** (Copper + Glass + Steel → Wireless Sets); the **Power Station** (a turbine hall with a pylon) brings electric light, and the **Department Store** sells bulbs, wireless sets, clocks and cloth.
+  - The **Airship** (a silver envelope with a gondola and two propellers) is built at the **Airship Mast** once the realm has Engineers. Techs *Tungsten Filaments*, *Thermionic Valves* and *Electric Trams*.
+- **Civilization Epochs & Flying Craft (`06_digital_age`):**
+  - Progress from **Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Machinists → Engineers → Digital Citizens**!
   - Slot in **Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Tech Exchange Hub**, **Broadcast & Data Tower**, and the **Skyport Aerodrome** to build **Recon Gyrocopters** and **Sky-Courier Airships** that fly smoothly over oceans, mountains, and islands.
 - **Directable Units, Formations & Living NPCs:**
   - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Musketeers**, **Naval Vessels** (including **Paddle Steamers**), and **Flying Craft** in neat **Box / Line / Wedge / Loose** formations; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
-  - **Training Backlogs & Meeting Points (Rally Points):** Queue up to 20 units per Barracks, Archery Range, Harbor Shipyard, or Skyport Aerodrome (`Shift+Click` queues 5; click any backlog chip to cancel with 100% refund), set a **3D Meeting Point flag** (button or Right-Click ground/water while selected), and watch newly trained units march straight into non-overlapping ranks.
+  - **Training Backlogs & Meeting Points (Rally Points):** Queue up to 20 units per Barracks, Archery Range, Harbor Shipyard, Airship Mast, or Skyport Aerodrome (`Shift+Click` queues 5; click any backlog chip to cancel with 100% refund), set a **3D Meeting Point flag** (button or Right-Click ground/water while selected), and watch newly trained units march straight into non-overlapping ranks.
   - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (`NPCs` panel).
 - **Camera, Readable Scaled UI, Soundscape & Named Saves:**
   - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel).
@@ -195,7 +202,8 @@ The corner panel always shows the next milestone, and each one pays a reward; th
 3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
 4. **Guildfolk & Notables:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**. Then dig **Quartz Sand** on a beach for the **Glassworks**, set a **Paper Mill** by the water to feed a **Printing House**, plant **Coffee** for a **Roastery** and **Coffee House**, and open an **Emporium**: Guildfolk with books, coffee and a coffee house in reach become **Notables**, who also want **Glass**, **Clocks** and a **University**.
 5. **Machinists:** Sink a **Coal Mine** by a mountain, build an **Engine Works** and a **Gasworks**, and feed your Notables **Tinned Food** from a **Cannery** through a **Market Hall**: they become **Machinists**, and the Harbor Shipyard can build **Paddle Steamers**.
-6. **Digital Citizens:** With Machinists in town, unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
+6. **Engineers:** Sink a **Copper Mine**, light the streets from a **Power Station**, open a **Tram Depot**, and sell **Light Bulbs** from a **Lamp Works** through a **Department Store**: Machinists become **Engineers**, and the **Airship Mast** can build **Airships**.
+7. **Digital Citizens:** With Engineers in town, unlock the **Digital Age** (**Solar Power Station**, **Silicon Foundry**, **Microchip Fab**, **Electronics Studio**, **Broadcast & Data Tower**, and **Skyport Aerodrome** for **Recon Gyrocopters** & **Sky-Courier Airships**)!
 
 ---
 
@@ -207,9 +215,10 @@ All content is loaded from `data/packs/` in ascending `load_order`:
 - `data/packs/02_forge_and_academy/` — Expansion pack adding `steel`, `manuscripts`, `master_smith`, `scholar`, `crossbowman`, `metal_forge`, `academy`, `archery_range`, Tier 4 `merchants` (**Guildfolk**), and `[[tier_patches]]`.
 - `data/packs/03_manufactories/` — *The Age of Manufactories*: `quartz_sand`, `glass`, `paper`, `books`, `clocks`, `coffee_beans`, `coffee`; `sand_pit`, `glassworks`, `paper_mill`, `printing_house`, `clockmaker`, `coffee_plantation`, `coffee_roastery`, `coffeehouse`, `emporium`, `university`; the `musketeer`; and Tier 5 `notables` (**Notables**). Needs `forge_academy`.
 - `data/packs/04_age_of_steam/` — *The Age of Steam*: `coal`, `steam_engines`, `canned_food`; `coal_mine`, `engine_works`, `textile_mill`, `gasworks`, `cannery`, `market_hall`; the `steamship` (Paddle Steamer); and Tier 6 `machinists` (**Machinists**). Needs `manufactories`.
-- `data/packs/05_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, the crowning tier `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`). Needs `steam`.
+- `data/packs/05_electric_age/` — *The Electric Age*: `copper`, `light_bulbs`, `wireless_sets`; `copper_mine`, `power_station`, `lamp_works`, `wireless_works`, `tram_depot`, `picture_house`, `department_store`, `airship_mast`; the `airship`; and Tier 7 `engineers` (**Engineers**). Needs `steam`.
+- `data/packs/06_digital_age/` — Modern & Aerospace epoch adding `silicon`, `microchips`, `electronics`, `composite`, `solar_plant`, `silicon_foundry`, `chip_fab`, `electronics_works`, `tech_stall`, `data_tower`, `aerodrome`, the crowning tier `innovators` (**Digital Citizens**), and flying craft (`scout_gyro`, `cargo_airship`). Needs `electric`.
 
-*Tier ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables`, `machinists` and `innovators` inside the pack files, so existing saves and custom packs keep working; players see the display names Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists and Digital Citizens. The ladder follows each tier's `order`, so a new age can slot in between two others without editing them. Older saves switch new ages on when loaded.*
+*Tier ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables`, `machinists`, `engineers` and `innovators` inside the pack files, so existing saves and custom packs keep working; players see the display names Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists, Engineers and Digital Citizens. The ladder follows each tier's `order`, so a new age can slot in between two others without editing them. Older saves switch new ages on when loaded.*
 
 ### Adding Your Own Pack
 1. Create a directory such as `data/packs/04_my_pack/` with a `pack.toml`:
@@ -253,7 +262,8 @@ archipelago-1503/
 │   ├── 02_forge_and_academy/          # Forge, Royal Academy & Tier 4 Guildfolk
 │   ├── 03_manufactories/              # Notables: glass, print, clocks, coffee & the University
 │   ├── 04_age_of_steam/               # Machinists: coal, engines, gas light, tins & steamers
-│   └── 05_digital_age/                # Digital Citizens, Solar/Chips & Flying Craft
+│   ├── 05_electric_age/               # Engineers: copper, electric light, wireless, trams & airships
+│   └── 06_digital_age/                # Digital Citizens, Solar/Chips & Flying Craft
 └── crates/
     ├── sim_core/                      # Headless deterministic simulation & pack registry
     │   └── src/

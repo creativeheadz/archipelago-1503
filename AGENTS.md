@@ -27,7 +27,7 @@
 
 ## Naming
 - The game is called **Archipelago**. Player-facing text, pack names, code comments and documentation never name other games.
-- Population tiers are displayed as **Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists, Digital Citizens**; their ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables`, `machinists`, `innovators` so saves and custom packs keep working. The dwelling is the **House**.
+- Population tiers are displayed as **Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists, Engineers, Digital Citizens**; their ids stay `pioneers`, `settlers`, `citizens`, `merchants`, `notables`, `machinists`, `engineers`, `innovators` so saves and custom packs keep working. The dwelling is the **House**.
 - Each release adds its entry at the top of `RELEASE_NOTES` in `crates/game_client/src/whats_new.rs` (a test fails if the current version has none) and writes `docs/release-notes/vX.Y.Z.md` (highlights and "Test it" steps), which CI publishes as the GitHub release text.
 - A new age brings its own story: give its tier an `era_year` (later than the tier below) and an `age_name`, add milestone steps in the pack's `milestones.toml`, and add a letter for its arrival (`trigger = { kind = "tier_reached", ... }`) plus a few deck letters in `stories.toml`. Every letter keeps a choice that costs nothing. `test_every_milestone_and_letter_names_loaded_content` checks the ids, the free choice and the rising years.
 - The repository, AppImage file name and data folder keep the technical slug `archipelago-1503` until a dedicated migration release (roadmap ID-03); do not rename them piecemeal.

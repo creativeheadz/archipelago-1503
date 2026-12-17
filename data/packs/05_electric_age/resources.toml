@@ -1,0 +1,25 @@
+# The Electric Age: copper, light bulbs and wireless sets
+
+[[resources]]
+id = "copper"
+name = "Copper"
+category = "raw"
+market_price = 10
+starting_amount = 0
+color = [0.74, 0.44, 0.26]
+
+[[resources]]
+id = "light_bulbs"
+name = "Light Bulbs"
+category = "consumer"
+market_price = 30
+starting_amount = 0
+color = [0.98, 0.90, 0.56]
+
+[[resources]]
+id = "wireless_sets"
+name = "Wireless Sets"
+category = "consumer"
+market_price = 48
+starting_amount = 0
+color = [0.50, 0.34, 0.22]

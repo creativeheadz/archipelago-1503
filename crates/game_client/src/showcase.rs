@@ -29,6 +29,9 @@ pub struct ShowcaseRunner {
     /// Centre of the staged Age of Steam quarter
     pub steam_x: f32,
     pub steam_z: f32,
+    /// Centre of the staged Electric Age quarter
+    pub elec_x: f32,
+    pub elec_z: f32,
 }
 
 impl ShowcaseRunner {
@@ -55,6 +58,8 @@ impl ShowcaseRunner {
             era_checks: Vec::new(),
             steam_x: 20.0,
             steam_z: 20.0,
+            elec_x: 20.0,
+            elec_z: 20.0,
             frame: 0,
             initialized: false,
             center_x: 24.0,
@@ -133,13 +138,14 @@ pub fn tick_showcase_screenshots(
         for b in &mut game.sim.buildings {
             if b.def_id == "pioneer_house" {
                 if let Some(h) = &mut b.house {
-                    h.tier_id = match h_idx % 7 {
+                    h.tier_id = match h_idx % 8 {
                         0 => "pioneers",
                         1 => "settlers",
                         2 => "citizens",
                         3 => "merchants",
                         4 => "notables",
                         5 => "machinists",
+                        6 => "engineers",
                         _ => "innovators",
                     }
                     .to_string();
@@ -216,6 +222,7 @@ pub fn tick_showcase_screenshots(
             .find_map(|(ox, oy)| try_place_fn(&mut game.sim, "market_hall", *ox, *oy, 5))
             .unwrap_or((hx as f32 + 8.0, hy as f32 + 6.0));
         let steam_tile = (steam.0 as i32 - hx as i32, steam.1 as i32 - hy as i32);
+        let mut coal_at: Option<(f32, f32)> = None;
         let houses_before = game.sim.buildings.len();
         for (k, (dx, dy)) in [(-3, 3), (0, 3), (3, 3), (4, -1), (-4, -1)].iter().enumerate() {
             let _ = try_place_fn(&mut game.sim, "pioneer_house", steam_tile.0 + dx, steam_tile.1 + dy, 2 + k as i32);
@@ -234,10 +241,101 @@ pub fn tick_showcase_screenshots(
             ("coal_mine", 0, -9),
         ] {
             let placed = try_place_fn(&mut game.sim, def, steam_tile.0 + dx, steam_tile.1 + dy, if def == "coal_mine" { 26 } else { 8 });
-            if let Some(pos) = placed {
-                r.era_checks.push((format!("check_{}", def), pos.0, pos.1));
+            if def == "coal_mine" {
+                coal_at = placed;
             }
         }
+        // The copper mine shares the coal mine's hillside: the showcase island has few
+        // mountain tiles, so stake it out before the newer quarters fill the ground.
+        let mut copper_early = coal_at.and_then(|(cx, cy)| {
+            try_place_fn(&mut game.sim, "copper_mine", cx as i32 - hx as i32, cy as i32 - hy as i32, 14)
+        });
+        if copper_early.is_none() {
+            // Hillside just past the borders: a marketplace beside it brings it in.
+            let (w, h) = (game.sim.map.width, game.sim.map.height);
+            let outside = (1..h.saturating_sub(4))
+                .flat_map(|ty| (1..w.saturating_sub(4)).map(move |tx| (tx, ty)))
+                .find(|&(tx, ty)| {
+                    game.sim.can_place_building("copper_mine", tx, ty) == sim_core::PlacementResult::OutOfMarketTerritory
+                });
+            if let Some((tx, ty)) = outside {
+                let (ox, oy) = (tx as i32 - hx as i32, ty as i32 - hy as i32);
+                if try_place_fn(&mut game.sim, "marketplace", ox, oy, 6).is_some() {
+                    copper_early = try_place_fn(&mut game.sim, "copper_mine", ox, oy, 6);
+                }
+            }
+        }
+
+        // An Electric Age quarter: Engineers' streets round a Department Store, with the power
+        // station, the tram depot, the picture house and an airship at its mast.
+        let elec = [(-11, -3), (12, 2), (-5, 11), (11, -14), (-13, -13), (14, 10)]
+            .iter()
+            .find_map(|(ox, oy)| try_place_fn(&mut game.sim, "department_store", *ox, *oy, 5))
+            .unwrap_or((hx as f32 - 9.0, hy as f32 - 2.0));
+        r.era_checks.push(("check_department_store".into(), elec.0, elec.1));
+        let elec_tile = (elec.0 as i32 - hx as i32, elec.1 as i32 - hy as i32);
+        let houses_before = game.sim.buildings.len();
+        for (k, (dx, dy)) in [(-3, 3), (0, 3), (3, 3), (4, -1), (-4, -1)].iter().enumerate() {
+            let _ = try_place_fn(&mut game.sim, "pioneer_house", elec_tile.0 + dx, elec_tile.1 + dy, 2 + k as i32);
+        }
+        for b in game.sim.buildings.iter_mut().skip(houses_before) {
+            if let Some(h) = &mut b.house {
+                h.tier_id = "engineers".to_string();
+                h.residents = 56.0;
+            }
+        }
+        let mut mast_at = None;
+        let mut quarter = vec![elec];
+        for (def, spots) in [
+            ("power_station", &[(-4, -5), (4, -6)][..]),
+            ("tram_depot", &[(3, -5), (-3, -7)][..]),
+            ("picture_house", &[(6, 2), (-6, 2)][..]),
+            ("lamp_works", &[(-7, 2), (2, -9), (-2, -10), (8, -2)][..]),
+            ("wireless_works", &[(0, -8), (5, -9)][..]),
+            ("airship_mast", &[(7, -6), (-8, -6)][..]),
+            ("copper_mine", &[(0, -10), (-10, -10), (10, -10), (0, -20)][..]),
+        ] {
+            let reach = if def == "copper_mine" { 30 } else { 7 };
+            let placed = if def == "copper_mine" && copper_early.is_some() {
+                copper_early
+            } else {
+                spots
+                    .iter()
+                    .find_map(|(dx, dy)| try_place_fn(&mut game.sim, def, elec_tile.0 + dx, elec_tile.1 + dy, reach))
+            };
+            if placed.is_none() {
+                eprintln!("showcase: could not place {}", def);
+            }
+            if let Some(pos) = placed {
+                r.era_checks.push((format!("check_{}", def), pos.0, pos.1));
+                if def == "airship_mast" {
+                    mast_at = Some(pos);
+                }
+                if def != "copper_mine" {
+                    quarter.push(pos);
+                }
+            }
+        }
+        for v in 0..3 {
+            if let Some(h) = game
+                .sim
+                .buildings
+                .iter()
+                .skip(houses_before)
+                .find(|b| b.id % 3 == v && b.house.as_ref().is_some_and(|h| h.tier_id == "engineers"))
+            {
+                let (x, z) = h.center();
+                r.era_checks.push((format!("check_engineers_house_{}", v), x, z));
+            }
+        }
+        let (ax, az) = mast_at.unwrap_or((elec.0 + 4.0, elec.1 - 4.0));
+        if game.sim.spawn_unit("airship", UnitFaction::Player, ax + 1.6, az + 1.2).is_some() {
+            r.era_checks.push(("check_airship".into(), ax + 1.6, az + 1.2));
+        }
+        // Frame the middle of the quarter, not the store at its edge.
+        let n = quarter.len() as f32;
+        r.elec_x = quarter.iter().map(|p| p.0).sum::<f32>() / n;
+        r.elec_z = quarter.iter().map(|p| p.1).sum::<f32>() / n;
         game.sim.refresh_economy_summary();
 
         // Spawn Naval ships & Flying craft for visual life!
@@ -267,7 +365,6 @@ pub fn tick_showcase_screenshots(
             .map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
             .unwrap_or((sx as f32 + 3.0, sy as f32 + 2.2));
         let _ = game.sim.spawn_unit("steamship", UnitFaction::Player, steamer_at.0, steamer_at.1);
-        r.era_checks.push(("check_steamship".into(), steamer_at.0, steamer_at.1));
         let _ = game.sim.spawn_unit("scout_gyro", UnitFaction::Player, mod_pt.0 + 1.0, mod_pt.1 + 1.0);
         let _ = game.sim.spawn_unit("cargo_airship", UnitFaction::Player, hx as f32 + 5.5, hy as f32 - 4.0);
 
@@ -353,9 +450,9 @@ pub fn tick_showcase_screenshots(
     // In siege-only and era-only mode the staging, capture and exit steps run straight away.
     let step = if r.siege_only {
         match r.frame {
-            12 => 160,
-            70 => 320,
-            78 => 357,
+            12 => 170,
+            70 => 330,
+            78 => 367,
             _ => 0,
         }
     } else if r.era_only {
@@ -366,9 +463,11 @@ pub fn tick_showcase_screenshots(
             40 => 150,
             44 => 153,
             80 => 158,
+            84 => 161,
+            110 => 166,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 0 => 151,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 30 => 152,
-            f if f == checks_end + 8 => 357,
+            f if f == checks_end + 8 => 367,
             _ => 0,
         }
     } else {
@@ -445,16 +544,33 @@ pub fn tick_showcase_screenshots(
             let path = r.out_dir.join("age_of_steam.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        // Era-only check: the works side of the steam quarter from close in
+        161 if !r.verify_ui => {
+            rig.focus = Vec3::new(r.elec_x, 0.0, r.elec_z);
+            rig.target_focus = rig.focus;
+            rig.distance = 16.0;
+            rig.target_distance = 16.0;
+            rig.yaw = 1.30;
+            rig.target_yaw = 1.30;
+            rig.pitch = 0.62;
+            rig.target_pitch = 0.62;
+        }
+        166 if !r.verify_ui => {
+            let path = r.out_dir.join("electric_age.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        // Era-only check: the newest age's buildings from close in
         151 if r.era_only => {
             let i = ((r.frame - 120) / 40) as usize;
-            let (_, cx, cz) = r.era_checks[i].clone();
-            rig.focus = Vec3::new(cx, 0.0, cz);
+            let (name, cx, cz) = r.era_checks[i].clone();
+            let fy = if name == "check_airship" { 2.6 } else { 0.6 };
+            rig.focus = Vec3::new(cx, fy, cz);
             rig.target_focus = rig.focus;
-            rig.distance = 9.0;
-            rig.target_distance = 9.0;
+            rig.distance = 6.0;
+            rig.target_distance = 6.0;
             rig.yaw = 0.2;
             rig.target_yaw = 0.2;
+            rig.pitch = 0.55;
+            rig.target_pitch = 0.55;
         }
         152 if r.era_only => {
             let i = ((r.frame - 120) / 40) as usize;
@@ -564,7 +680,7 @@ pub fn tick_showcase_screenshots(
         212 if r.verify_ui => {
             exit.write(AppExit::Success);
         }
-        160 if !r.verify_ui => {
+        170 if !r.verify_ui => {
             // Stage a siege of the rival culture's town so the war visuals can be checked and shown.
             let Some((cid, hub)) = game.sim.cultures.first().map(|c| (c.id, c.hub_tile)) else {
                 return;
@@ -649,11 +765,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.66;
             rig.target_pitch = 0.66;
         }
-        320 if !r.verify_ui => {
+        330 if !r.verify_ui => {
             let path = r.out_dir.join("siege_at_war.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        322 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        332 if !r.verify_ui && !r.siege_only && !r.era_only => {
             // A letter on the desk over the home town, with the milestone tracker in the corner.
             ui.status_banner = None;
             ui.selected_building_id = None;
@@ -663,7 +779,7 @@ pub fn tick_showcase_screenshots(
             ui.letter_set_aside = None;
             ui.suppress_letters = false;
             game.sim.chronicle.letter_queue.clear();
-            let id = ["a_voice_on_the_air", "smoke_over_the_harbour", "charter_of_the_isles"]
+            let id = ["the_network", "a_voice_on_the_air", "charter_of_the_isles"]
                 .into_iter()
                 .find(|id| game.sim.registry.stories.iter().any(|s| s.id == *id));
             game.sim.chronicle.open_letter = id.map(str::to_string);
@@ -676,11 +792,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.60;
             rig.target_pitch = 0.60;
         }
-        345 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        355 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("chronicle_letter.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        357 if !r.verify_ui => {
+        367 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

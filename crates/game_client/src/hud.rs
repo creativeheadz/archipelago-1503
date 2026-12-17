@@ -463,8 +463,11 @@ pub fn draw_hud(
                             ("clocks", "Clocks", "notables"),
                             ("coal", "Coal", "notables"),
                             ("canned_food", "Tinned Food", "notables"),
-                            ("silicon", "Silicon", "machinists"),
-                            ("electronics", "Tech", "machinists"),
+                            ("copper", "Copper", "machinists"),
+                            ("light_bulbs", "Light Bulbs", "machinists"),
+                            ("wireless_sets", "Wireless", "machinists"),
+                            ("silicon", "Silicon", "engineers"),
+                            ("electronics", "Tech", "engineers"),
                         ];
                         let realm_rank = game.sim.economy.highest_tier_order;
                         // Chips are framed groups that egui cannot measure up front, so the row

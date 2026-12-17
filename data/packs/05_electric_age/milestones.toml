@@ -1,0 +1,35 @@
+[[milestones]]
+id = "copper_from_the_hills"
+title = "Copper from the Hills"
+hint = "Sink a Copper Mine at the foot of a mountain."
+order = 202
+goal = { kind = "buildings", building = "copper_mine", count = 1 }
+reward = { gold = 500, copper = 10 }
+chronicle = "Green-stained ore came up from the new shaft, and the smiths called it copper."
+
+[[milestones]]
+id = "the_lights_come_on"
+title = "The Lights Come On"
+hint = "Build a Power Station. Every house in its reach gets electric light."
+order = 204
+goal = { kind = "buildings", building = "power_station", count = 1 }
+reward = { gold = 700, light_bulbs = 10 }
+chronicle = "The turbines turned over for the first time and the harbour street lit up at once."
+
+[[milestones]]
+id = "engineers"
+title = "Engineers"
+hint = "Machinists with electric light, a tram in reach and Light Bulbs become Engineers. Raise three houses."
+order = 206
+goal = { kind = "houses_at_tier", tier = "engineers", count = 3 }
+reward = { gold = 1500, wireless_sets = 4 }
+chronicle = "Engineers moved into the new streets, under electric lamps and along the tram line."
+
+[[milestones]]
+id = "above_the_clouds"
+title = "Above the Clouds"
+hint = "Build an Airship Mast and launch an Airship."
+order = 208
+goal = { kind = "units", profession = "airship", count = 1 }
+reward = { gold = 1200 }
+chronicle = "An airship slipped its mooring and turned for the outer isles, its propellers humming."

@@ -1,0 +1,91 @@
+[[stories]]
+id = "a_voice_on_the_air"
+title = "A Voice on the Air"
+from = "Mira Okonkwo, Wireless Works"
+trigger = { kind = "tier_reached", tier = "engineers" }
+text = """
+Governor,
+
+At eight this evening we made the realm's first broadcast from the mast above the Works. Every house with a set heard it, and some of the outer isles too.
+
+We have an hour on the air each evening still unspoken for. The merchants would pay well for it. I would rather read the old charter aloud, so the realm remembers where it began.
+"""
+
+[[stories.choices]]
+label = "Read the charter on the air"
+attitude = 10
+tax_bonus = 0.10
+tax_bonus_seconds = 360.0
+outcome = "The charter of the isles was read aloud on the air, four centuries after it was signed."
+
+[[stories.choices]]
+label = "Sell the evening hour"
+gain = { gold = 700 }
+outcome = "The evening hour was sold to the merchants, who filled it with prices and dance tunes."
+
+[[stories]]
+id = "the_tram_strike"
+title = "The Tram Strike"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "random", min_tier = "engineers", requires_building = "tram_depot" }
+text = """
+Governor,
+
+The tram crews have stopped work. They ask for a shorter shift and a shelter at the terminus, and the cars stand in the depot. The market is quiet and the stallholders blame the council.
+"""
+
+[[stories.choices]]
+label = "Meet the crews' terms"
+cost = { gold = 350 }
+tax_bonus = 0.10
+tax_bonus_seconds = 300.0
+outcome = "The crews won their shorter shift and a shelter at the terminus. The trams ran by noon."
+
+[[stories.choices]]
+label = "Wait them out"
+outcome = "The strike lasted nine days. The trams came back, and so did the grumbling."
+
+[[stories]]
+id = "the_first_picture_show"
+title = "The First Picture Show"
+from = "Josiah Penhallow, Printer"
+trigger = { kind = "random", min_tier = "engineers", requires_building = "picture_house" }
+text = """
+Governor,
+
+The Picture House would like to open with a film of our own: the founding of the isles, acted by townsfolk in borrowed costumes. They need cloth for the costumes and a little gold for the camera.
+"""
+
+[[stories.choices]]
+label = "Fund the founding film"
+cost = { cloth = 10, gold = 150 }
+tax_bonus = 0.12
+tax_bonus_seconds = 300.0
+outcome = "The founding film played to full houses for a month. Children reenacted it in the streets."
+
+[[stories.choices]]
+label = "Let them show foreign films"
+gain = { gold = 200 }
+outcome = "The Picture House opened with films from the mainland, and took good money at the door."
+
+[[stories]]
+id = "a_flight_over_the_isles"
+title = "A Flight over the Isles"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", min_tier = "engineers", requires_building = "airship_mast" }
+text = """
+Governor,
+
+The airship crew offer the council a flight over the whole archipelago, to see the realm as the gulls do. The neighbours would be invited too. The crew would rather carry paying passengers.
+"""
+
+[[stories.choices]]
+label = "Fly the council and the neighbours"
+cost = { gold = 200 }
+attitude = 12
+outcome = "The council and our neighbours' envoys saw every isle from the air, and came down friends."
+
+[[stories.choices]]
+label = "Sell tickets"
+gain = { gold = 450 }
+outcome = "Tickets for the airship sold out in an hour. The crew made the flight twice a day all summer."

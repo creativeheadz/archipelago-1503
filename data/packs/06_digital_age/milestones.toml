@@ -17,10 +17,10 @@ reward = { gold = 2000 }
 chronicle = "The realm's first Digital Citizens moved into the old streets."
 
 [[milestones]]
-id = "above_the_clouds"
-title = "Above the Clouds"
-hint = "Build a Sky-Courier Airship at the Skyport Aerodrome."
+id = "eyes_in_the_sky"
+title = "Eyes in the Sky"
+hint = "Build a Skyport Aerodrome and send up a Recon Gyrocopter."
 order = 230
-goal = { kind = "units", profession = "cargo_airship", count = 1 }
+goal = { kind = "units", profession = "scout_gyro", count = 1 }
 reward = { gold = 1500 }
-chronicle = "An airship rose over the harbour and turned for the outer isles."
+chronicle = "A gyrocopter climbed over the harbour and sent back pictures of every isle."

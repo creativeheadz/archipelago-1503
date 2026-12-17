@@ -5992,7 +5992,8 @@ impl Simulation {
                 c.population += 6;
                 c.treasury += c.population as f32 * 0.6;
                 // Rival towns climb the same ladder as the player, as far as the packs reach.
-                const RIVAL_LADDER: [(&str, i32); 5] = [
+                const RIVAL_LADDER: [(&str, i32); 6] = [
+                    ("engineers", 440),
                     ("machinists", 320),
                     ("notables", 220),
                     ("merchants", 130),

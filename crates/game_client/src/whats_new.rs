@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.15",
+        title: "The Electric Age",
+        highlights: &[
+            "A new age between the Machinists and the Digital Citizens: the Engineers, from 1905. They want electric light, a tram in reach, a wireless set in the parlour and an evening at the pictures.",
+            "Eight new buildings: Copper Mine with a lattice headframe, Power Station with its turbine hall and pylon, Lamp Works crowned with a great bulb, Wireless Works with a radio mast, Tram Depot with a green tram, Picture House with a lit marquee, Department Store with a domed corner, and the Airship Mast.",
+            "Three Engineers' houses: bay-windowed semi-detached pairs, a mansion block with a domed turret, and a half-timbered villa with a motor car at the door.",
+            "The Airship: a silver envelope with a gondola and two turning propellers, built at the Airship Mast once the realm has Engineers.",
+            "Four new letters (the first broadcast, a tram strike, the first picture show, a flight over the isles) and four new milestones. Copper miners wear flat caps; lamp makers and wireless fitters wear bowlers.",
+            "Saves from earlier versions pick up the Electric Age when loaded. The Digital Age now follows the Engineers.",
+        ],
+        test_it: &[
+            "Start a new game and open the build menu. Infra has the Power Station and Tram Depot, Gather the Copper Mine, Industry the Lamp Works and Wireless Works, Civic the Picture House and Department Store, Military the Airship Mast. Each says which tier it needs.",
+            "Press C and open Milestones: four new steps lead through the Electric Age, from 'Copper from the Hills' to 'Above the Clouds'.",
+            "Open Packs: The Electric Age sits between the Age of Steam and the Digital Age.",
+            "Load a save with Machinists: the Electric Age switches on. Click a Machinists' house to see what it needs to become Engineers.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.14",
         title: "The Chronicle",
         highlights: &[

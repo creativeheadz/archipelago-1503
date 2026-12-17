@@ -1,0 +1,29 @@
+[[techs]]
+id = "tungsten_filaments"
+name = "Tungsten Filaments"
+required_building = "lamp_works"
+gold_cost = 340
+resource_cost = { copper = 6, glass = 4 }
+research_seconds = 20.0
+effect = { kind = "production_speed", target_building = "lamp_works", multiplier = 1.40 }
+description = "A filament that burns brighter and lasts longer: Lamp Works make bulbs 40% faster."
+
+[[techs]]
+id = "thermionic_valves"
+name = "Thermionic Valves"
+required_building = "wireless_works"
+gold_cost = 380
+resource_cost = { copper = 6, light_bulbs = 4 }
+research_seconds = 22.0
+effect = { kind = "production_speed", target_building = "wireless_works", multiplier = 1.35 }
+description = "Glass valves in place of crystals and cat's whiskers: Wireless Works build sets 35% faster."
+
+[[techs]]
+id = "electric_trams"
+name = "Electric Trams"
+required_building = "tram_depot"
+gold_cost = 360
+resource_cost = { copper = 8, steel = 6 }
+research_seconds = 20.0
+effect = { kind = "carrier_speed", multiplier = 1.25 }
+description = "Overhead wires and electric motors on the high street: market carts move 25% faster."

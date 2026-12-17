@@ -237,6 +237,7 @@ dirt, canvas, and later iron plate, glass and solar slate.
 | Guildfolk | 2.5–3 | Brick or plaster, shaped street gable | Tile or slate | Shop front, hoist beam, leaded bay, weathervane |
 | Notables | 3 | Brick with stone bands, or smooth plaster | Slate, hipped | Sash windows, columned door case, glazed bay, iron railings, gable clock |
 | Machinists | 3–3.5 | Soot-dark brick, stone quoins | Dark slate | Shared chimney stacks with pots, roof lights, iron balconies, gas lamp, conservatory |
+| Engineers | 2.5–3 | Warm red brick, roughcast, faience | Red clay tile, hipped | Bay windows, hedges, domed corner turret, half-timbered gables, electric street lamp, wireless aerial, motor car |
 
 Later tiers are defined in section 10.
 
@@ -285,12 +286,13 @@ What changes with each age:
 | Founding | Logs, thatch | Hearth, torch | Handcart, small boat | Fences, patches |
 | Guilds | Stone, tile, brick | Lantern | Ox cart, cog | Signs, shop fronts, spires |
 | Manufactories | Larger glass, slate, copper | Street lanterns | Wagon, larger ships | Clock faces, mill wheels, brick workshops |
-| Steam | Cast iron, soot-dark brick | Gas lamps | Tram or rail, steamship, airship | Tall brick chimneys, sheds with roof lights |
-| Electric and digital | Steel, big glass, solar slate | Warm electric light | Quiet vehicles, drones | Glasshouses, cable masts, roof gardens |
+| Steam | Cast iron, soot-dark brick | Gas lamps | Horse tram, steamship | Tall brick chimneys, sheds with roof lights |
+| Electric | Copper, terracotta, faience, steel lattice | Warm electric light, lit marquees | Electric tram, motor car, airship | Pylons and radio masts, a great bulb on the lamp works, domed corner shops |
+| Digital | Steel, big glass, solar slate | Cool, even light | Quiet vehicles, drones, gyrocopters | Glasshouses, cable masts, roof gardens |
 
 The chronicle's calendar marks each age with a year (`era_year` in the pack's tiers):
 Founding 1480, Homesteads 1494, Market Town 1512, Guilds 1545, Manufactories 1688, Steam 1834,
-Digital 1996. The year never runs past the next age until the realm reaches it.
+Electric 1905, Digital 1996. The year never runs past the next age until the realm reaches it.
 
 The existing Digital Age is restyled as the same half-timbered town with solar slates on the
 same steep roofs, not white panel boxes with cyan glow.
@@ -378,15 +380,16 @@ Decided 2026-12-14, shipped in v0.2.9, tier names confirmed by Andrei the same d
 - The game is called **Archipelago**. The repository, AppImage file and data folder keep the
   technical slug `archipelago-1503` until a migration release (roadmap ID-03).
 - Player-facing text, pack names, code and documentation never name other games.
-- Population tiers are **Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists**
-  and **Digital Citizens**. Their internal ids (`pioneers`, `settlers`, `citizens`,
-  `merchants`, `notables`, `machinists`, `innovators`) are unchanged so saves and custom packs
-  keep working. Notables arrived with the Age of Manufactories in v0.2.12, Machinists with the
-  Age of Steam in v0.2.13. Working name for a later tier: Moderns.
+- Population tiers are **Founders, Homesteaders, Townsfolk, Guildfolk, Notables, Machinists,
+  Engineers** and **Digital Citizens**. Their internal ids (`pioneers`, `settlers`, `citizens`,
+  `merchants`, `notables`, `machinists`, `engineers`, `innovators`) are unchanged so saves and
+  custom packs keep working. Notables arrived with the Age of Manufactories in v0.2.12,
+  Machinists with the Age of Steam in v0.2.13, Engineers with the Electric Age in v0.2.15.
 - The basic dwelling is simply the **House**.
 - Packs are `dawn` (Dawn of the Archipelago), `forge_academy`, `manufactories` (The Age of
-  Manufactories), `steam` (The Age of Steam) and `digital_age`. Folder numbers follow the ages
-  (`03_manufactories`, `04_age_of_steam`, `05_digital_age`).
+  Manufactories), `steam` (The Age of Steam), `electric` (The Electric Age) and `digital_age`.
+  Folder numbers follow the ages (`03_manufactories`, `04_age_of_steam`, `05_electric_age`,
+  `06_digital_age`).
 
 ## 18. How assets get made
 
@@ -421,9 +424,9 @@ Before any new or changed asset ships:
 
 | Id | Decision | Recommendation |
 | :--- | :--- | :--- |
-| D1 | Tier display names | **Decided**: Founders, Homesteaders, Townsfolk, Guildfolk, Digital Citizens (section 17); Notables added in v0.2.12, Machinists in v0.2.13 |
+| D1 | Tier display names | **Decided**: Founders, Homesteaders, Townsfolk, Guildfolk, Digital Citizens (section 17); Notables added in v0.2.12, Machinists in v0.2.13, Engineers in v0.2.15 |
 | D2 | Direction name and pillars in section 1 | Accept "Lantern Diorama" as the working direction, revisit after R02–R04 screenshots |
 | D3 | Narrow field of view (model-village look) | Try 28 degrees in R02 with a menu toggle back to the current view |
 | D4 | Fonts | Pick from two OFL pairings shown in R13 |
 | D5 | Golden afternoon as the fixed default versus a running day cycle from the start | Fixed default until R11, then a cycle with a "hold afternoon" option |
-| D6 | How far the eras go | Founding, Guilds, Manufactories, Steam, then Electric and Digital merged into one capstone |
+| D6 | How far the eras go | **Decided**: Founding, Guilds, Manufactories, Steam, Electric, Digital. Andrei asked for the gap before the Digital Age to be filled, so the Electric Age became its own age in v0.2.15 |

@@ -32,6 +32,7 @@ ship as two halves, each still testable on its own.
 | R20a | Age of Manufactories, first half (v0.2.12, shipped; pulled forward by D8) | Era | L | — | Notables between Guildfolk and Digital Citizens; glass, print, clocks, coffee; University; Musketeers; What's New |
 | R23a | Age of Steam, first half (v0.2.13, shipped; pulled forward by D8) | Era | L | R20a | Machinists; coal, engines, power looms, gas light, tins; Market Hall; Paddle Steamer |
 | R18a | The Chronicle, first half (v0.2.14, shipped; pulled forward) | Goals, story | M | R23a | A calendar that moves with the ages; letters with choices; a 23-step milestone chain with rewards; the Chronicle window |
+| R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
 | R04 | Timber and Tile | Look | L | R02 | New surfaces; rebuilt houses for four tiers; yards instead of slabs |
@@ -57,7 +58,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -462,7 +463,8 @@ look releases R02 to R06 follow them.
 - [x] **ERA-04a** Framework so ages can slot in between others: the tier ladder follows
   `order`; `target_tier_before` patches; `requires` in `pack.toml`; `[[building_patches]]`;
   `unlock_tier` on units; saves auto-enable new default packs on load. The Digital Age folder
-  became `05_digital_age` and unlocks at Notables.
+  became `05_digital_age` and unlocks at Notables (since v0.2.15 it is `06_digital_age`, after
+  the Electric Age).
 - [x] **ERA-04b** Musketeers (tricorne and musket) at the Town Barracks once the realm has
   Notables; rivals can grow into Notables.
 - [x] **UI-13** House inspector says what is missing in plain words ("To become Notables:
@@ -504,7 +506,10 @@ houses, because growth is a timer (`sim.rs:5194`). Raiders are always two men on
   need gas light, Tinned Food and Coal; Coal Mine, Engine Works, Textile Mill, Gasworks,
   Cannery, Market Hall and the Paddle Steamer. Coke left out: Coal goes straight to the works.
   Three houses: terraced pair, balconied tenement, foreman's villa with a conservatory.*
-- [ ] **ERA-08** Airships move here from the Digital Age.
+- [x] **ERA-08** Airships move here from the Digital Age. *Shipped in v0.2.15, one age later
+  than planned: the Airship belongs to the Electric Age (R24a) and is built at the Airship
+  Mast once the realm has Engineers. The Digital Age keeps its faster cargo airship, renamed
+  the Sky-Courier.*
 - [ ] **ERA-09** Tram or light rail between districts (optional). *v0.2.13 adds the Horse
   Tramways tech (carts 20% faster) as a first step.*
 - [x] **UI-14** Top-bar goods wrap onto a second row instead of running off the screen.
@@ -517,12 +522,33 @@ Cannery by the water and a Market Hall near your Notables' houses. Click a Notab
 lists what it needs "to become Machinists". With Machinists in town, build a Paddle Steamer
 at the Harbor Shipyard.
 
-## R24 — Electric and Digital
+## R24 — Electric and Digital (first half v0.2.15, shipped 2026-12-17)
 
+**Why.** The ladder jumped from the gas-lit Machinists of 1834 straight to solar-roofed Digital
+Citizens in 1996: a century and a half with nothing in between.
+
+- [x] **ERA-12** A seventh tier between Machinists and Digital Citizens. *Shipped in v0.2.15:
+  **Engineers** (id `engineers`, order 7, from 1905) need electric light, a tram in reach,
+  Light Bulbs and Wireless Sets, and enjoy a Picture House. Copper Mine, Power Station, Lamp
+  Works, Wireless Works, Tram Depot, Picture House, Department Store and the Airship Mast.
+  Three houses: semi-detached pair with bays, mansion block with a domed turret, half-timbered
+  villa with a motor car. The Digital Age folder became `06_digital_age` and unlocks at
+  Engineers. Techs Tungsten Filaments, Thermionic Valves and Electric Trams.*
+- [x] **GOAL-03b** The Electric Age brings four letters (the first broadcast, a tram strike, the
+  first picture show, a flight over the isles) and four milestones; the Digital Age opens with
+  "The Network", written by the great-granddaughter of the first broadcaster.
 - [ ] **ERA-10** Power as a network service from wind, water and sun. Today the Solar Power
   Station is a workshop turning steel and charcoal into composites.
 - [ ] **ERA-11** Radio station (tied to the in-game radio), laboratories, drones; recipes made
-  consistent; needs and thresholds rebalanced across all ages.
+  consistent; needs and thresholds rebalanced across all ages. *v0.2.15 adds the Wireless
+  Works and its mast; the radio station proper is still to come.*
+
+**Test it.** Start a new game and open the build menu: the Power Station and Tram Depot are in
+Infra, the Copper Mine in Gather, the Lamp Works and Wireless Works in Industry, the Picture
+House and Department Store in Civic, and the Airship Mast in Military, each saying which tier it
+needs. Press C and open Milestones to find the four Electric Age steps. Open Packs: The Electric
+Age sits between the Age of Steam and the Digital Age. Load a save with Machinists and click a
+Machinists' house to see what it needs to become Engineers.
 
 ## R25 — Landfall 1.0
 
@@ -545,7 +571,7 @@ at the Harbor Shipyard.
 | Art and immersion | ART-01 to ART-35 | R01–R06, R10, R13, R14, R16, R21 |
 | World | WLD-01 to WLD-07 | R07, R12, R13 |
 | Economy | ECO-01 to ECO-18 | R08, R09, R12–R15, R19 |
-| Eras and content | ERA-01 to ERA-11 | R17, R20, R23, R24 |
+| Eras and content | ERA-01 to ERA-12 | R17, R20, R23, R24 |
 | Interface | UI-01 to UI-12 | R01, R08, R11, R25 |
 | Goals | GOAL-01 to GOAL-06 | R07, R18, R25 |
 | Audio | AUD-01a, AUD-01b, AUD-02 | R00, R01, R16 |
