@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.17",
+        title: "Storms and Drought",
+        highlights: &[
+            "Weather comes to the isles. Fair days are broken by spells of soft rain, storms off the sea and dry seasons, and the top bar shows the weather beside the wind. Hover over it to see what it does.",
+            "Rain greys the sky and helps the fields and pastures work a quarter faster. A drought warms and hazes the light and halves what they bring in.",
+            "A storm darkens the sea and sky, with rain slanting in the wind, lightning and thunder. Fishers stay ashore, and ships out at sea are battered down to a quarter of their strength, though never sunk.",
+            "Shelter from a storm: a ship at the Coastal Contor's or the Harbor Shipyard's quay rides it out and is mended there in calm weather. Within the Great Lighthouse's light, ships are safe far out from the shore.",
+            "Bad news comes in letters: a boat driven onto the bar, the market's awnings torn away, wells running low, hop gardens wilting, rats in the stores, a cargo lost, coal barges stove in, power lines down. Every age has its own, and one choice in each costs nothing.",
+            "Soft rain and thunder join the sea in the ambience, at the ambience volume.",
+        ],
+        test_it: &[
+            "Load any save, or start a new game and play for five minutes. The realm's first spell of weather is a storm, and in an older save it comes within a minute.",
+            "Watch the sky darken and the rain set in. The top bar reads Storm; hover over it to see what a storm does.",
+            "A letter arrives with bad news, most likely 'Driven onto the Bar'. Pay the shipwrights and every ship is mended.",
+            "Click a ship out at sea during the storm: its strength falls. Sail it back to the Coastal Contor and it is mended there once the storm passes.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.16",
         title: "The Charter",
         highlights: &[

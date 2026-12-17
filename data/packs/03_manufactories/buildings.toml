@@ -99,6 +99,7 @@ description = "Fits Steel wheels behind Glass faces. Notables want a Clock on ev
 id = "coffee_plantation"
 name = "Coffee Plantation"
 category = "gathering"
+exposure = "fields"
 footprint = [3, 2]
 placement = "land"
 gold_cost = 130

@@ -29,6 +29,8 @@ pub enum ChronicleKind {
     War,
     Discovery,
     Charter,
+    /// Storms and droughts.
+    Weather,
 }
 
 /// The terms the Crown set when the realm was founded: how the game is won.
@@ -443,7 +445,7 @@ impl Simulation {
             .map(|y| y - 1)
     }
 
-    fn queue_letter(&mut self, id: String) {
+    pub(crate) fn queue_letter(&mut self, id: String) {
         if self.chronicle.seen_stories.contains(&id)
             || self.chronicle.open_letter.as_deref() == Some(id.as_str())
             || self.chronicle.letter_queue.contains(&id)
@@ -665,15 +667,8 @@ impl Simulation {
         }
     }
 
-    fn story_is_eligible(&self, s: &StoryDef) -> bool {
-        let StoryTrigger::Random {
-            min_tier,
-            max_tier,
-            requires_building,
-        } = &s.trigger
-        else {
-            return false;
-        };
+    /// Whether the realm's highest tier lies between these two (either may be open).
+    pub(crate) fn tier_window_ok(&self, min_tier: Option<&str>, max_tier: Option<&str>) -> bool {
         let realm = self.economy.highest_tier_order;
         if let Some(t) = min_tier {
             match self.registry.tiers.get(t) {
@@ -687,6 +682,21 @@ impl Simulation {
                     return false;
                 }
             }
+        }
+        true
+    }
+
+    fn story_is_eligible(&self, s: &StoryDef) -> bool {
+        let StoryTrigger::Random {
+            min_tier,
+            max_tier,
+            requires_building,
+        } = &s.trigger
+        else {
+            return false;
+        };
+        if !self.tier_window_ok(min_tier.as_deref(), max_tier.as_deref()) {
+            return false;
         }
         if let Some(b) = requires_building {
             if !self
@@ -759,6 +769,21 @@ impl Simulation {
             } else if self.registry.resources.contains_key(id) {
                 *self.stockpile.entry(id.clone()).or_insert(0) += *amt;
             }
+        }
+        for (id, amt) in &c.loss {
+            if id == "gold" {
+                let floor = self.economy.gold.min(0.0);
+                self.economy.gold = (self.economy.gold - *amt as f32).max(floor);
+            } else {
+                let e = self.stockpile.entry(id.clone()).or_insert(0);
+                *e = (*e - *amt).max(0);
+            }
+        }
+        if c.repair_ships {
+            self.repair_all_ships();
+        }
+        if c.end_weather {
+            self.end_weather_now();
         }
         if c.attitude != 0 {
             for culture in self.cultures.iter_mut().filter(|x| x.discovered && !x.defeated) {

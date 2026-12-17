@@ -89,3 +89,51 @@ outcome = "The council and our neighbours' envoys saw every isle from the air, a
 label = "Sell tickets"
 gain = { gold = 450 }
 outcome = "Tickets for the airship sold out in an hour. The crew made the flight twice a day all summer."
+
+[[stories]]
+id = "storm_power_lines"
+title = "Lines Down in the Gale"
+from = "Harold Pike, Chief Linesman"
+trigger = { kind = "weather", weather = "storm", min_tier = "engineers", max_tier = "engineers" }
+text = """
+Governor,
+
+The gale brought down the lines along the shore road, and half the town is dark. The trams stopped where they stood. My gangs are ready to go out, but they will want danger money to climb in this wind.
+
+If we wait for the wind to drop, the lamp works will lose a day or two.
+"""
+
+[[stories.choices]]
+label = "Send the line gangs out now"
+cost = { gold = 600, copper = 10 }
+tax_bonus = 0.06
+tax_bonus_seconds = 180.0
+outcome = "The line gangs climbed in the wind, and the town was lit again by morning. The ratepayers took note."
+
+[[stories.choices]]
+label = "Wait for the wind to drop"
+loss = { light_bulbs = 10 }
+outcome = "The town stayed dark for two nights. The lamp works lost their batch in the cold furnaces."
+
+[[stories]]
+id = "drought_reservoir"
+title = "The Reservoir Falls"
+from = "Harold Pike, Chief Linesman"
+trigger = { kind = "weather", weather = "drought", min_tier = "engineers", max_tier = "engineers" }
+text = """
+Governor,
+
+The reservoir is lower than anyone has seen it. The power station takes its cooling water from it, and the engineers say they must cut the load or risk the turbines.
+
+They could cut the trams, or the lamps in the streets. Or the realm could pay to bring water by rail from the hills.
+"""
+
+[[stories.choices]]
+label = "Bring water by rail from the hills"
+cost = { gold = 800 }
+end_weather = true
+outcome = "Water came down from the hills in tank wagons, and the power station never missed a shift."
+
+[[stories.choices]]
+label = "Dim the street lamps"
+outcome = "The street lamps were dimmed until the rain. Courting couples thought it an improvement."

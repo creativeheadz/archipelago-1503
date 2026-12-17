@@ -8,7 +8,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,8 @@ pub enum SoundEffect {
     MarketSaleChime,
     TierUpgrade,
     RaidHorn,
+    /// A roll of thunder after a lightning flash (plays with the ambience settings).
+    Thunder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,7 +176,9 @@ struct MixerLevels {
 struct AudioSharedState {
     levels: Mutex<MixerLevels>,
     sfx_queue: Mutex<VecDeque<ActiveSfx>>,
-    sfx_banks: [Arc<Vec<i16>>; 6],
+    sfx_banks: [Arc<Vec<i16>>; 7],
+    /// How hard it is raining, 0 to 1, as f32 bits; the mixer plays a rain hiss to match.
+    rain_level: AtomicU32,
     last_market_chime: Mutex<Option<Instant>>,
     // Playlist & track state for built-in + custom folders
     builtin_playlist: Vec<TrackEntry>,
@@ -328,6 +332,7 @@ impl SoundSystem {
             Arc::new(synth_coin_chime()),
             Arc::new(synth_tier_upgrade()),
             Arc::new(synth_raid_horn()),
+            Arc::new(synth_thunder()),
         ];
 
         let levels = MixerLevels {
@@ -344,6 +349,7 @@ impl SoundSystem {
             levels: Mutex::new(levels),
             sfx_queue: Mutex::new(VecDeque::new()),
             sfx_banks,
+            rain_level: AtomicU32::new(0),
             last_market_chime: Mutex::new(None),
             builtin_playlist,
             custom_playlist: Mutex::new(initial_custom),
@@ -451,6 +457,12 @@ impl SoundSystem {
                 }
                 (5, 0.54 * self.settings.alerts_sfx_volume)
             }
+            SoundEffect::Thunder => {
+                if !self.settings.ocean_enabled {
+                    return;
+                }
+                (6, 0.62 * self.settings.ocean_volume)
+            }
         };
 
         let gain = (base_gain * master).clamp(0.0, 1.0);
@@ -466,6 +478,13 @@ impl SoundSystem {
                 });
             }
         }
+    }
+
+    /// How hard it is raining (0 to 1); the mixer blends in a rain hiss with the sea ambience.
+    pub fn set_rain(&self, level: f32) {
+        self.shared
+            .rain_level
+            .store(level.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
     }
 
     /// Tells the mixer whether the player is in a fight; battle music then replaces the playlist.
@@ -966,6 +985,8 @@ fn run_linux_pcm_stream_loop(
 
     let mut ocean_cursor: usize = 0;
     let mut ocean_fade: f32 = 0.0;
+    let mut rain_fade: f32 = 0.0;
+    let mut rain_noise = RainNoise::default();
     let mut music_fade: f32 = 0.0;
     let mut combat_pcm: Option<Arc<Vec<i16>>> = None;
     let mut combat_cursor: usize = 0;
@@ -1089,6 +1110,11 @@ fn run_linux_pcm_stream_loop(
         } else {
             0.0
         };
+        let target_rain = if levels.ocean_enabled {
+            0.34 * levels.ocean_vol * master * f32::from_bits(shared.rain_level.load(Ordering::Relaxed))
+        } else {
+            0.0
+        };
         let target_music = if levels.music_enabled {
             0.48 * levels.music_vol * master
         } else {
@@ -1176,6 +1202,14 @@ fn run_linux_pcm_stream_loop(
                 }
             } else if combat_target == 0.0 {
                 combat_cursor = 0;
+            }
+
+            // 2b. Rain hiss over the sea, when it rains
+            rain_fade += (target_rain - rain_fade) * 0.0004;
+            if rain_fade > 0.0005 {
+                let (rl, rr) = rain_noise.next();
+                l += rl * 24000.0 * rain_fade;
+                r += rr * 24000.0 * rain_fade;
             }
 
             // 3. Categorised SFX (already weighted by category toggle & volume on enqueue)
@@ -1496,6 +1530,72 @@ fn write_pcm_wav(path: &Path, sample_rate: u32, stereo_i16: &[i16]) {
         buf.extend_from_slice(&s.to_le_bytes());
     }
     let _ = fs::write(path, buf);
+}
+
+/// Soft rain: two channels of noise, filtered to a hiss, with the odd heavier drop.
+#[derive(Default)]
+struct RainNoise {
+    rng: u32,
+    lp_l: f32,
+    lp_r: f32,
+    lo_l: f32,
+    lo_r: f32,
+    drop: f32,
+}
+
+impl RainNoise {
+    fn white(&mut self) -> f32 {
+        if self.rng == 0 {
+            self.rng = 0x1234_5679;
+        }
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        (x >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+    }
+
+    fn next(&mut self) -> (f32, f32) {
+        let (a, b) = (self.white(), self.white());
+        self.lp_l += (a - self.lp_l) * 0.30;
+        self.lp_r += (b - self.lp_r) * 0.30;
+        self.lo_l += (self.lp_l - self.lo_l) * 0.04;
+        self.lo_r += (self.lp_r - self.lo_r) * 0.04;
+        if self.white() > 0.9994 {
+            self.drop = 0.6;
+        }
+        self.drop *= 0.996;
+        let d = self.drop * self.white();
+        (
+            (self.lp_l - self.lo_l) * 0.8 + d * 0.3,
+            (self.lp_r - self.lo_r) * 0.8 + d * 0.3,
+        )
+    }
+}
+
+/// A roll of thunder: a crack, then a long low rumble that swells and dies away.
+fn synth_thunder() -> Vec<i16> {
+    let secs = 3.2_f32;
+    let n = (SAMPLE_RATE as f32 * secs) as usize;
+    let mut out = Vec::with_capacity(n * 2);
+    let mut noise = RainNoise::default();
+    let (mut lp1, mut lp2, mut crack) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for i in 0..n {
+        let t = i as f32 / SAMPLE_RATE as f32;
+        let w = noise.white();
+        lp1 += (w - lp1) * 0.020;
+        lp2 += (lp1 - lp2) * 0.020;
+        crack += (w - crack) * 0.35;
+        let swell = (t * 3.0).min(1.0) * (-(t - 0.3).max(0.0) * 1.15).exp();
+        let rolls = 0.75 + 0.25 * (t * 5.3).sin() * (t * 2.1).cos();
+        let crack_env = (-t * 22.0).exp();
+        let s = lp2 * 9.0 * swell * rolls + crack * crack_env * 0.35;
+        let v = (s.clamp(-1.0, 1.0) * 30000.0) as i16;
+        out.push(v);
+        out.push(v);
+    }
+    out
 }
 
 fn synth_stereo<F: Fn(f32) -> f32>(duration_secs: f32, f: F) -> Vec<i16> {

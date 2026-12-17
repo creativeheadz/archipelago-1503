@@ -181,6 +181,18 @@ Rules:
 - A real sky with a horizon. The clear colour is never visible.
 - Engine values that achieve these keys are recorded in an appendix when R02 lands.
 
+**Weather** lays over the keys (v0.2.17, `sky.rs`). It shifts the same three lights, the fog and
+the sea's tint, and always eases in over a few seconds rather than snapping:
+
+| Weather | Sky and fog | Sun | Sea | Extras |
+| :--- | :--- | :--- | :--- | :--- |
+| Rain | Grey-blue, fog nearer | Dimmed to half, cooler | A little greyer | Light rain streaks |
+| Storm | Slate, fog close in | A quarter, blue-white | Dark grey-green | Dense slanting rain, lightning, thunder |
+| Drought | Warm sand haze | Stronger, amber | Slightly paler | None; the light does the work |
+
+A storm stays readable: the town is darker, never black, and the lit windows and the
+lighthouse's lantern carry the picture.
+
 ## 7. Camera
 
 - Narrow field of view (about 28 degrees) from further away: flatter perspective gives the
@@ -378,6 +390,8 @@ same steep roofs, not white panel boxes with cyan glow.
 - Music stays acoustic and period: lute, recorder, fiddle, hand drum. Combat, victory and defeat
   have their own cues; dusk and night get quieter pieces.
 - Ambience is layered by place and time: surf, gulls, market murmur, forge hammer, crickets.
+  Rain adds a soft hiss and storms a distant roll of thunder after each flash, both at the
+  ambience volume.
 - Interface sounds are wood, paper and brass, never synthetic beeps.
 
 ## 17. Naming and identity

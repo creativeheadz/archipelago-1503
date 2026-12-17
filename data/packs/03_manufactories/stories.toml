@@ -90,3 +90,74 @@ outcome = "Every clock in the realm was set by the University's, and the market 
 label = "Let each street keep its own time"
 gain = { clocks = 4 }
 outcome = "Each street kept its own time, and the clockmakers sold a great many clocks."
+
+[[stories]]
+id = "storm_off_the_point"
+title = "A Brig Off the Point"
+from = "Elias Penrose, Keeper of the Light"
+trigger = { kind = "weather", weather = "storm", min_tier = "notables", max_tier = "notables" }
+text = """
+Governor,
+
+A brig from the south went onto the rocks off the point last night. We saw her lights go out one by one. The town's boatmen put out and took off eleven men, but the cargo is lost and two of ours came back hurt.
+
+A proper lifeboat, with a house to keep it in, would save the next crew and the men who go out to them.
+"""
+
+[[stories.choices]]
+label = "Build a lifeboat house"
+cost = { gold = 400, wood = 20 }
+attitude = 6
+repair_ships = true
+outcome = "A lifeboat house was built on the point. The realm's own ships were refitted at the same yard, and the brig's owners sent their thanks."
+
+[[stories.choices]]
+label = "Thank the boatmen"
+outcome = "The boatmen were thanked in the chronicle. The wreck broke up in the next tide."
+
+[[stories]]
+id = "drought_coffee_walks"
+title = "The Coffee Walks Wither"
+from = "Josiah Penhallow, Printer"
+trigger = { kind = "weather", weather = "drought", min_tier = "notables", max_tier = "notables" }
+text = """
+Governor,
+
+The coffee bushes on the hill are dropping their berries green. The planters want a channel dug from the upper spring to water them, and they would like the realm to pay for it.
+
+I print what the coffee houses say, and the coffee houses say a great deal when the coffee runs short.
+"""
+
+[[stories.choices]]
+label = "Dig the channel from the spring"
+cost = { gold = 500, tools = 10 }
+end_weather = true
+outcome = "A channel was dug from the upper spring. The coffee walks were green again before the season turned."
+
+[[stories.choices]]
+label = "Print a notice asking for patience"
+outcome = "A notice asking for patience went up in every coffee house. Some of them read it."
+
+[[stories]]
+id = "a_cargo_lost"
+title = "A Cargo Lost"
+from = "Josiah Penhallow, Printer"
+trigger = { kind = "random", min_tier = "notables" }
+text = """
+Governor,
+
+A ship carrying our glass to the southern isles has gone down with all her cargo. The underwriters in the coffee house say the realm insured her, and the realm must pay its share of the loss.
+
+The clerks think we could dispute it in court. It would take years, and the southern merchants would hear of it.
+"""
+
+[[stories.choices]]
+label = "Pay the realm's share"
+cost = { gold = 400 }
+attitude = 4
+outcome = "The realm paid its share of the lost cargo. Merchants on every shore heard that its word was good."
+
+[[stories.choices]]
+label = "Dispute it in court"
+attitude = -4
+outcome = "The realm took the underwriters to court. The case was still being heard years later."

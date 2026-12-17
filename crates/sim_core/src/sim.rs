@@ -16,6 +16,7 @@ use crate::registry::{
     TechEffect, canonical_pack_id,
 };
 use crate::units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
+use crate::weather::Weather;
 use crate::world::{MapSecret, SecretKind, TerrainKind, WorldMap};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -191,6 +192,9 @@ pub struct Simulation {
     /// Calendar, milestones and letters (older saves begin a chronicle on load).
     #[serde(default)]
     pub chronicle: Chronicle,
+    /// Rain, storms and drought (older saves start in fair weather).
+    #[serde(default)]
+    pub weather: Weather,
     #[serde(default)]
     pub cultures: Vec<AiCulture>,
     #[serde(default)]
@@ -267,6 +271,7 @@ impl Simulation {
             raider_wave_timer: 140.0,
             random_event_timer: 110.0,
             chronicle: Chronicle::default(),
+            weather: Weather::new_realm(),
             cultures: Vec::new(),
             unit_formation: FormationKind::Box,
             pending_events: Vec::new(),
@@ -1786,6 +1791,9 @@ impl Simulation {
         // 5e. The chronicle: calendar, milestones and letters
         self.step_chronicle(dt);
 
+        // 5f. Weather: rain, storms and drought
+        self.step_weather(dt);
+
         // 5d. Gradually shift maritime wind direction & strength across the archipelago
         self.wind_shift_timer -= dt;
         if self.wind_shift_timer <= 0.0 {
@@ -1914,6 +1922,18 @@ impl Simulation {
                             b.speed_multiplier *= *multiplier;
                         }
                     }
+                }
+            }
+        }
+
+        // Weather: drought, rain and storms speed or slow the trades that work outdoors.
+        if self.weather.kind != crate::weather::WeatherKind::Fair {
+            for b in &mut self.buildings {
+                if b.owner_culture_id.is_some() {
+                    continue;
+                }
+                if let Some(def) = self.registry.buildings.get(&b.def_id) {
+                    b.speed_multiplier *= self.weather.kind.work_factor(def.exposure);
                 }
             }
         }

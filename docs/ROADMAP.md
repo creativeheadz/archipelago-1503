@@ -33,6 +33,7 @@ ship as two halves, each still testable on its own.
 | R23a | Age of Steam, first half (v0.2.13, shipped; pulled forward by D8) | Era | L | R20a | Machinists; coal, engines, power looms, gas light, tins; Market Hall; Paddle Steamer |
 | R18a | The Chronicle, first half (v0.2.14, shipped; pulled forward) | Goals, story | M | R23a | A calendar that moves with the ages; letters with choices; a 23-step milestone chain with rewards; the Chronicle window |
 | R18b | The Charter, second half (v0.2.16, shipped) | Goals | M | R18a | A title screen; charters (ways to win) with progress and the Crown's verdict; the Great Lighthouse wonder |
+| R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
@@ -59,7 +60,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -451,13 +452,30 @@ open the Chronicle, then switch to Milestones. Load a save with Townsfolk or hig
 jumps to that age and letters arrive every few minutes. Set a letter aside and find it under
 Letter in the top bar.
 
-## R19 — Fire and Fever (v0.5.0)
+## R19 — Fire and Fever (v0.5.0; storms and drought shipped early in v0.2.17)
+
+**Why (R19a).** Andrei asked on 2026-12-17 for storms, drought and letters that bring bad news.
+Until then every random event was a windfall, and the letters only ever offered good things.
 
 - [ ] **ECO-16** Fire that spreads between timber houses; fire watch and wells.
 - [ ] **ECO-17** Illness; physician and bathhouse coverage.
-- [ ] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
-  Today all five random events are windfalls (`sim.rs:4881`). *v0.2.14 adds the letter deck
-  with choices (GOAL-03a); storms, drought and bad news are still open.*
+- [x] **ECO-18** An event deck with choices and trade-offs, storms that damage ships, drought.
+  *v0.2.14 added the letter deck with choices (GOAL-03a). v0.2.17 adds the weather
+  (`weather.rs`): fair days broken by rain (fields +25%), drought (fields half) and storms
+  (fishers ashore, ships at sea battered down to a quarter, never sunk). Buildings say how
+  they feel it with `exposure` (fields, sea); quays shelter and mend ships within
+  `haven_radius`, and the Great Lighthouse shelters ships within its light. The sky, haze
+  and sea follow the weather (`sky.rs`), with rain streaks, lightning, thunder and a rain
+  hiss. Fourteen bad-news letters, triggered by weather or drawn from the deck, can take
+  goods (`loss`), mend the fleet (`repair_ships`) or end a drought (`end_weather`).*
+- [ ] **ECO-18a** More bad news without weather: a fire in the ropewalk, a fever on the
+  waterfront, pirates off the point. These wait for fire and illness (ECO-16, ECO-17).
+
+**Test it (v0.2.17).** Load any save: within a minute the realm's first storm comes in. The sky
+darkens, rain slants in the wind and the top bar reads Storm. A letter arrives, most likely
+"Driven onto the Bar"; pay the shipwrights and every ship is mended. Click a ship out at sea
+during the storm and watch its strength fall; bring it to the Contor's quay and it is mended
+once the storm passes.
 
 ## R20 — Age of Manufactories (first half v0.2.12, shipped 2026-12-17)
 

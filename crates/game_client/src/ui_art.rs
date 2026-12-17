@@ -87,6 +87,8 @@ pub struct UiIconBank {
     pub initialized: bool,
     pub resources: HashMap<String, TextureHandle>,
     pub buildings: HashMap<String, TextureHandle>,
+    /// Small pictures for the top bar's weather: fair, rain, storm, drought.
+    pub weather: HashMap<String, TextureHandle>,
 }
 
 impl UiIconBank {
@@ -196,6 +198,12 @@ impl UiIconBank {
             let tex = ctx.load_texture(format!("bld_{}", id), img, TextureOptions::LINEAR);
             self.buildings.insert(id.to_string(), tex);
         }
+
+        for id in ["fair", "rain", "storm", "drought"] {
+            let img = paint_weather_icon(id);
+            let tex = ctx.load_texture(format!("wx_{}", id), img, TextureOptions::LINEAR);
+            self.weather.insert(id.to_string(), tex);
+        }
     }
 }
 
@@ -271,6 +279,73 @@ impl Canvas {
     fn into_image(self) -> ColorImage {
         ColorImage::new([self.w, self.h], self.pixels)
     }
+}
+
+/// A sun, a rain cloud, a storm cloud with a bolt, or a hot sun over cracked earth.
+fn paint_weather_icon(id: &str) -> ColorImage {
+    let mut c = Canvas::new(36, 36, Color32::TRANSPARENT);
+    let outline = Color32::from_rgb(28, 22, 16);
+    let sun = |c: &mut Canvas, cx: i32, cy: i32, r: i32, core: Color32, ray: Color32| {
+        for i in 0..8 {
+            let a = i as f32 * std::f32::consts::FRAC_PI_4;
+            let (dx, dy) = (a.cos(), a.sin());
+            let x0 = cx + (dx * (r as f32 + 2.0)) as i32;
+            let y0 = cy + (dy * (r as f32 + 2.0)) as i32;
+            let x1 = cx + (dx * (r as f32 + 6.0)) as i32;
+            let y1 = cy + (dy * (r as f32 + 6.0)) as i32;
+            c.line(x0, y0, x1, y1, ray);
+            c.line(x0 + 1, y0, x1 + 1, y1, ray);
+        }
+        c.circle(cx, cy, r + 1, outline);
+        c.circle(cx, cy, r, core);
+    };
+    let cloud = |c: &mut Canvas, y: i32, body: Color32, top: Color32| {
+        c.circle(12, y, 7, outline);
+        c.circle(21, y - 4, 9, outline);
+        c.circle(28, y + 1, 6, outline);
+        c.rect(6, y, 33, y + 6, outline);
+        c.circle(12, y, 6, body);
+        c.circle(21, y - 4, 8, body);
+        c.circle(28, y + 1, 5, body);
+        c.rect(7, y, 32, y + 5, body);
+        c.circle(20, y - 6, 4, top);
+    };
+    match id {
+        "rain" => {
+            cloud(&mut c, 13, Color32::from_rgb(176, 186, 198), Color32::from_rgb(214, 222, 230));
+            let drop = Color32::from_rgb(120, 176, 232);
+            for (x, y) in [(9, 23), (16, 25), (23, 23), (30, 25), (12, 30), (26, 30)] {
+                c.line(x, y, x - 2, y + 4, drop);
+            }
+        }
+        "storm" => {
+            cloud(&mut c, 12, Color32::from_rgb(92, 100, 114), Color32::from_rgb(130, 138, 150));
+            c.tri(20, 18, 13, 27, 18, 27, outline);
+            c.tri(18, 25, 22, 25, 14, 35, outline);
+            c.tri(20, 19, 15, 26, 19, 26, Color32::from_rgb(252, 226, 96));
+            c.tri(18, 25, 21, 25, 15, 33, Color32::from_rgb(252, 226, 96));
+            let drop = Color32::from_rgb(120, 176, 232);
+            for (x, y) in [(9, 22), (28, 22), (31, 28), (7, 29)] {
+                c.line(x, y, x - 2, y + 4, drop);
+            }
+        }
+        "drought" => {
+            sun(&mut c, 18, 13, 7, Color32::from_rgb(246, 150, 60), Color32::from_rgb(236, 120, 48));
+            c.rect(3, 27, 32, 33, outline);
+            c.rect(4, 28, 31, 32, Color32::from_rgb(176, 128, 74));
+            let crack = Color32::from_rgb(92, 62, 34);
+            c.line(8, 28, 11, 32, crack);
+            c.line(11, 32, 14, 29, crack);
+            c.line(19, 28, 21, 31, crack);
+            c.line(21, 31, 25, 30, crack);
+            c.line(27, 28, 29, 32, crack);
+        }
+        _ => {
+            sun(&mut c, 18, 18, 8, Color32::from_rgb(252, 214, 84), Color32::from_rgb(246, 186, 60));
+            c.circle(16, 16, 3, Color32::from_rgb(255, 238, 160));
+        }
+    }
+    c.into_image()
 }
 
 fn paint_resource_icon(id: &str) -> ColorImage {

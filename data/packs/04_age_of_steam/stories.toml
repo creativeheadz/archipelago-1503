@@ -72,3 +72,53 @@ outcome = "A lamp-lighting festival ran until midnight, and the night market bec
 label = "Charge the stalls for the light"
 gain = { gold = 400 }
 outcome = "The night stalls paid for their light. The gasworks paid for itself that year."
+
+[[stories]]
+id = "storm_coal_barges"
+title = "The Coal Barges Stove In"
+from = "Hannah Briggs, Colliery Agent"
+trigger = { kind = "weather", weather = "storm", min_tier = "machinists", max_tier = "machinists" }
+text = """
+Governor,
+
+The gale stove in three coal barges at their moorings. The coal is at the bottom of the harbour, and the colliers have lost a week's pay with it.
+
+They ask for an advance on their wages until the barges are raised. Without it, they say, they will stay at home until the weather is better.
+"""
+
+[[stories.choices]]
+label = "Advance the colliers their wages"
+cost = { gold = 500 }
+gain = { coal = 30 }
+repair_ships = true
+outcome = "The colliers had their advance. The barges were raised, the realm's ships patched at the same slip, and the coal came up again."
+
+[[stories.choices]]
+label = "Let the barges wait"
+loss = { coal = 20 }
+outcome = "The barges stayed on the bottom until the spring. So did a good deal of the realm's coal."
+
+[[stories]]
+id = "drought_boiler_water"
+title = "Water for the Boilers"
+from = "Hannah Briggs, Colliery Agent"
+trigger = { kind = "weather", weather = "drought", min_tier = "machinists", max_tier = "machinists" }
+text = """
+Governor,
+
+The mill pond is down to mud, and the boilers want clean water or they scale and burst. The engine-men are drawing water from the harbour, which is worse.
+
+A steam pump at the upper reservoir and a pipe down the hill would see us through this summer and every one after.
+"""
+
+[[stories.choices]]
+label = "Lay a pipe from the reservoir"
+cost = { gold = 700, steam_engines = 2 }
+end_weather = true
+tax_bonus = 0.08
+tax_bonus_seconds = 240.0
+outcome = "A steam pump was set at the upper reservoir. The mills ran through the dry weather, and the town paid its rates without complaint."
+
+[[stories.choices]]
+label = "Run the mills half the day"
+outcome = "The mills ran half the day until the rain came. The engine-men were glad of the rest."

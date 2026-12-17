@@ -195,3 +195,121 @@ label = "Accept it with thanks"
 gain = { gold = 100 }
 attitude = -4
 outcome = "The gift was kept and thanks were sent. Some thought the thanks a little thin."
+
+# --- Bad news: letters that come with the weather, and a few that come without it ---
+
+[[stories]]
+id = "storm_on_the_bar"
+title = "Driven onto the Bar"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "weather", weather = "storm", max_tier = "merchants" }
+text = """
+Governor,
+
+The storm caught two of our boats outside the harbour mouth. One was driven onto the bar and lay there till the tide turned. Her seams are sprung and her mast is gone over the side.
+
+The shipwrights will go out to her now, in the wet, if the realm pays them for the risk. Or the crews can patch her themselves and bring her in slowly.
+"""
+
+[[stories.choices]]
+label = "Pay the shipwrights to refit the fleet"
+cost = { gold = 150, wood = 10 }
+repair_ships = true
+outcome = "The shipwrights worked through the storm. Every hull in the realm came out of it sound."
+
+[[stories.choices]]
+label = "Let the crews patch them"
+outcome = "The crews patched what they could, and the boats limped home to the quay to mend."
+
+[[stories]]
+id = "storm_market_awnings"
+title = "The Awnings Torn Away"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "weather", weather = "storm", min_tier = "settlers", max_tier = "merchants" }
+text = """
+Governor,
+
+The wind took every awning off the market in one night. The stalls stood open to the rain, and the salt fish and the wool bales are soaked through.
+
+Some of it can be dried and sold cheap. The rest is spoiled. If the realm buys dry stores off the next ship, the stallholders need not go short.
+"""
+
+[[stories.choices]]
+label = "Buy dry stores off the next ship"
+cost = { gold = 180 }
+outcome = "Dry stores came in on the next ship. The market opened again as if nothing had happened."
+
+[[stories.choices]]
+label = "Dry what can be saved"
+loss = { fish = 15, wool = 10 }
+outcome = "The fish and the wool were spread out to dry. Much of it was lost all the same."
+
+[[stories]]
+id = "drought_low_wells"
+title = "The Wells Run Low"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "weather", weather = "drought", max_tier = "merchants" }
+text = """
+Governor,
+
+There has been no rain since the spring. The wells are low, the pastures are brown, and the shepherds bring the flocks down to the shore to drink at the springs there.
+
+The well-diggers say they can go deeper, for a fee, and that there is water under the hill. Others say we should wait for the weather to turn.
+"""
+
+[[stories.choices]]
+label = "Pay the well-diggers to go deeper"
+cost = { gold = 220, tools = 6 }
+end_weather = true
+outcome = "The well-diggers struck water under the hill, and the farms were watered again before the rain came."
+
+[[stories.choices]]
+label = "Wait for the rain"
+outcome = "The realm waited for the rain. The farms brought in half until it came."
+
+[[stories]]
+id = "drought_hop_gardens"
+title = "The Hop Gardens Wilt"
+from = "Agnes Harrow, Mistress of the Market"
+trigger = { kind = "weather", weather = "drought", min_tier = "settlers", max_tier = "merchants" }
+text = """
+Governor,
+
+The hop bines are wilting on their poles, and the brewers say they will have to put up the price of ale. The Homesteaders will not like it.
+
+A trader in the harbour has dried hops from the mainland. He knows how things stand and asks a stiff price.
+"""
+
+[[stories.choices]]
+label = "Buy the trader's hops"
+cost = { gold = 160 }
+gain = { hops = 20 }
+outcome = "The trader's hops went to the brewers, and the ale was the same price as ever."
+
+[[stories.choices]]
+label = "Let the brewers manage"
+loss = { alcohol = 8 }
+outcome = "The brewers watered the ale to make it last. Nobody was fooled."
+
+[[stories]]
+id = "rats_in_the_stores"
+title = "Rats in the Stores"
+from = "Tobias Wren, Harbour Clerk"
+trigger = { kind = "random", min_tier = "settlers", max_tier = "citizens" }
+text = """
+Governor,
+
+Rats came ashore with the last grain ship, and they have found the Contor's stores. The fish and the meat have been got at, and the clerks are setting traps between the barrels.
+
+There is a ratcatcher in the next town who brings his own dogs. He does not come cheap.
+"""
+
+[[stories.choices]]
+label = "Send for the ratcatcher"
+cost = { gold = 120 }
+outcome = "The ratcatcher and his dogs cleared the stores in a week. The clerks were glad to see him go."
+
+[[stories.choices]]
+label = "Leave it to the cats"
+loss = { fish = 18, meat = 10 }
+outcome = "The harbour cats grew fat, and the rats took their share of the stores all the same."

@@ -472,6 +472,35 @@ pub fn draw_hud(
                         .on_hover_text(
                             "Live Ocean Wind — ships sail up to 40% faster downwind and slower into headwinds; chimney smoke drifts with the breeze.",
                         );
+                        {
+                            let w = &game.sim.weather;
+                            let mut tip = w.kind.effects().to_string();
+                            if w.kind != sim_core::WeatherKind::Fair {
+                                tip.push_str(if w.spell_progress() > 0.75 {
+                                    "\nIt is easing."
+                                } else {
+                                    "\nIt has some way to run yet."
+                                });
+                            }
+                            if w.kind == sim_core::WeatherKind::Storm && !w.battered.is_empty() {
+                                tip.push_str(&format!(
+                                    "\n{} of the realm's ships {} taking a beating at sea.",
+                                    w.battered.len(),
+                                    if w.battered.len() == 1 { "is" } else { "are" }
+                                ));
+                            }
+                            let col = match w.kind {
+                                sim_core::WeatherKind::Fair => PARCHMENT_DIM,
+                                sim_core::WeatherKind::Rain => egui::Color32::from_rgb(150, 196, 236),
+                                sim_core::WeatherKind::Storm => egui::Color32::from_rgb(236, 214, 120),
+                                sim_core::WeatherKind::Drought => egui::Color32::from_rgb(240, 160, 90),
+                            };
+                            if let Some(tex) = icons.weather.get(w.kind.id()) {
+                                ui.image((tex.id(), egui::vec2(20.0, 20.0))).on_hover_text(&tip);
+                            }
+                            ui.label(egui::RichText::new(w.kind.label()).size(12.5).color(col))
+                                .on_hover_text(&tip);
+                        }
                         if ui
                             .button(
                                 egui::RichText::new(crate::chronicle_ui::date_label(&game.sim.chronicle))

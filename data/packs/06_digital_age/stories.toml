@@ -25,3 +25,27 @@ label = "Give the Watch its cameras"
 gain = { gold = 900 }
 attitude = -5
 outcome = "The Watch saw every quay at once. The smugglers paid their fines and moved to the outer isles."
+
+[[stories]]
+id = "storm_relay_masts"
+title = "The Relay Masts"
+from = "Ada Okonkwo, Broadcast & Data Tower"
+trigger = { kind = "weather", weather = "storm", min_tier = "innovators" }
+text = """
+Governor,
+
+The storm took two relay masts off the outer islands, and the network there has gone quiet. The Sky-Couriers are grounded until the wind drops, and the harbour has gone back to signal lamps.
+
+The engineers can fly out replacement masts as soon as the wind allows, at some cost. Or the outer islands can wait.
+"""
+
+[[stories.choices]]
+label = "Fly out new masts"
+cost = { gold = 900, electronics = 4 }
+repair_ships = true
+outcome = "New masts went up on the outer islands, and the fleet was checked over while the crews were out. The network came back a day later."
+
+[[stories.choices]]
+label = "Let the outer islands wait"
+attitude = -3
+outcome = "The outer islands waited a week for their network. Their neighbours across the water noticed."

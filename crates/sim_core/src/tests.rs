@@ -2343,7 +2343,7 @@ fn test_every_milestone_and_letter_names_loaded_content() {
             s.id
         );
         for c in &s.choices {
-            for id in c.cost.keys().chain(c.gain.keys()) {
+            for id in c.cost.keys().chain(c.gain.keys()).chain(c.loss.keys()) {
                 assert!(good(id), "letter {} trades unknown '{}'", s.id, id);
             }
             assert!(!c.outcome.is_empty(), "letter {} choice '{}' has no outcome", s.id, c.label);
@@ -2362,6 +2362,21 @@ fn test_every_milestone_and_letter_names_loaded_content() {
                 }
                 if let Some(b) = requires_building {
                     assert!(reg.buildings.contains_key(b), "letter {} needs '{}'", s.id, b);
+                }
+            }
+            crate::registry::StoryTrigger::Weather {
+                weather,
+                min_tier,
+                max_tier,
+            } => {
+                assert!(
+                    ["rain", "storm", "drought"].contains(&weather.as_str()),
+                    "letter {} waits for unknown weather '{}'",
+                    s.id,
+                    weather
+                );
+                for t in min_tier.iter().chain(max_tier.iter()) {
+                    assert!(reg.tiers.contains_key(t), "letter {} names '{}'", s.id, t);
                 }
             }
             _ => {}
@@ -2606,4 +2621,195 @@ fn test_lord_of_the_isles_counts_vassals_and_annexed_islands() {
     let old = Simulation::load_json(&value.to_string()).unwrap();
     assert_eq!(old.chronicle.charter, CharterKind::Free);
     assert!(!old.chronicle.verdict_pending);
+}
+
+/// A water tile at least `min_dist` from every building of the realm.
+fn open_water_far_from_buildings(sim: &Simulation, min_dist: f32) -> (f32, f32) {
+    for t in &sim.map.tiles {
+        if !t.terrain.is_water() {
+            continue;
+        }
+        let (x, y) = (t.x as f32 + 0.5, t.y as f32 + 0.5);
+        if sim
+            .buildings
+            .iter()
+            .all(|b| b.distance_to_footprint(x, y) >= min_dist)
+        {
+            return (x, y);
+        }
+    }
+    panic!("no open water on this map");
+}
+
+#[test]
+fn test_drought_slows_the_fields_rain_helps_and_storms_keep_fishers_ashore() {
+    use crate::weather::WeatherKind;
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    assert_eq!(sim.weather.kind, WeatherKind::Fair);
+    assert!(sim.weather.next_in >= 200.0, "a new realm has a calm start");
+    let (hx, hy) = sim.map.starter_hub_tile;
+    sim.economy.gold = 5_000.0;
+    for (id, amt) in [("wood", 200), ("tools", 60), ("stone", 100)] {
+        sim.stockpile.insert(id.into(), amt);
+    }
+    sim.economy.total_population = 40;
+    let farm = place_closest(&mut sim, "sheep_farm", hx, hy, 18).expect("a sheep farm");
+    let fisher = sim
+        .buildings
+        .iter()
+        .find(|b| b.def_id == "fisher")
+        .map(|b| b.id)
+        .or_else(|| place_closest(&mut sim, "fisher", hx, hy, 18))
+        .expect("a fisher's hut");
+    let speed = |sim: &Simulation, id: u32| sim.buildings.iter().find(|b| b.id == id).unwrap().speed_multiplier;
+
+    sim.step(0.1);
+    let (farm0, fish0) = (speed(&sim, farm), speed(&sim, fisher));
+    assert!(farm0 > 0.0 && fish0 > 0.0);
+
+    sim.set_weather(WeatherKind::Drought, 100.0);
+    sim.step(0.1);
+    assert!((speed(&sim, farm) - farm0 * 0.5).abs() < 1e-4, "drought halves the pasture");
+    assert!((speed(&sim, fisher) - fish0).abs() < 1e-4, "the sea does not mind a drought");
+    assert!(sim.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Weather));
+
+    sim.set_weather(WeatherKind::Rain, 60.0);
+    sim.step(0.1);
+    assert!((speed(&sim, farm) - farm0 * 1.25).abs() < 1e-4, "rain helps the pasture");
+
+    sim.set_weather(WeatherKind::Storm, 60.0);
+    sim.step(0.1);
+    assert!((speed(&sim, fisher) - fish0 * 0.35).abs() < 1e-4, "fishers stay ashore in a storm");
+
+    sim.set_weather(WeatherKind::Fair, 0.0);
+    sim.step(0.1);
+    assert_eq!(sim.weather.kind, WeatherKind::Fair);
+    assert!((speed(&sim, farm) - farm0).abs() < 1e-4);
+    assert!(sim.weather.next_in > 100.0, "fair weather holds a while after a spell");
+
+    // Spells come and go on their own; a realm's first spell is a storm.
+    let mut fresh = Simulation::new(packs_path(), None, 12, true).unwrap();
+    fresh.weather.next_in = 0.1;
+    fresh.step_weather(0.5);
+    assert_eq!(fresh.weather.kind, WeatherKind::Storm);
+    let mut kinds = std::collections::BTreeSet::new();
+    for _ in 0..4000 {
+        sim.sim_time += 0.5;
+        sim.step_weather(0.5);
+        kinds.insert(sim.weather.kind.id());
+    }
+    assert!(kinds.len() >= 3, "fair weather and at least two kinds of spell: {kinds:?}");
+}
+
+#[test]
+fn test_storm_batters_ships_at_sea_but_spares_the_quay_and_the_lighthouse() {
+    use crate::weather::{STORM_SHIP_FLOOR, WeatherKind};
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    let at_quay = sim.units.iter().position(|u| u.is_ship).expect("the starter trade ship");
+    let (qx, qy) = (sim.units[at_quay].x, sim.units[at_quay].y);
+    assert!(sim.ship_is_sheltered(qx, qy), "the starter ship lies at the Contor's quay");
+    let (ox, oy) = open_water_far_from_buildings(&sim, 30.0);
+    assert!(!sim.ship_is_sheltered(ox, oy));
+    let at_sea = sim.units.len();
+    sim.spawn_unit("trade_ship", crate::units::UnitFaction::Player, ox, oy);
+    let max = sim.units[at_sea].max_hp;
+
+    sim.set_weather(WeatherKind::Storm, 400.0);
+    for _ in 0..20 {
+        sim.step_weather(0.5);
+    }
+    assert!(sim.units[at_sea].hp < max, "a ship at sea is battered");
+    assert_eq!(sim.units[at_quay].hp, sim.units[at_quay].max_hp, "a ship at the quay rides it out");
+    for _ in 0..400 {
+        sim.step_weather(0.5);
+    }
+    let floor = (max as f32 * STORM_SHIP_FLOOR).ceil() as i32;
+    assert_eq!(sim.units[at_sea].hp, floor, "a storm never sinks a ship");
+    assert!(sim.weather.battered.contains(&sim.units[at_sea].id));
+
+    // Bring her into the quay: she is mended there once the storm passes.
+    sim.set_weather(WeatherKind::Fair, 0.0);
+    sim.units[at_sea].x = qx;
+    sim.units[at_sea].y = qy;
+    for _ in 0..200 {
+        sim.step_weather(0.5);
+    }
+    assert_eq!(sim.units[at_sea].hp, max, "the quay mends her");
+
+    // The Great Lighthouse's light shelters ships well out from the shore.
+    let def = sim.registry.buildings.get("great_lighthouse").unwrap();
+    assert!(def.influence_radius > 20.0 && def.haven_radius == 0.0);
+}
+
+#[test]
+fn test_a_storm_brings_bad_news_and_the_shipwrights_mend_the_fleet() {
+    use crate::weather::WeatherKind;
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    sim.step(0.1);
+    sim.chronicle.open_letter = None;
+    sim.chronicle.letter_queue.clear();
+    let ship = sim.units.iter().position(|u| u.is_ship).unwrap();
+    sim.units[ship].hp = sim.units[ship].max_hp / 3;
+
+    sim.set_weather(WeatherKind::Storm, 60.0);
+    assert_eq!(sim.chronicle.open_letter.as_deref(), Some("storm_on_the_bar"));
+    let story = sim.open_story().unwrap().clone();
+    let refit = story.choices.iter().position(|c| c.repair_ships).expect("a refit choice");
+    let free = story.choices.iter().position(|c| c.cost.is_empty()).expect("a free choice");
+    assert_ne!(refit, free);
+    sim.economy.gold = 1_000.0;
+    sim.stockpile.insert("wood".into(), 50);
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: story.id.clone(),
+        choice: refit,
+    })
+    .unwrap();
+    assert_eq!(sim.units[ship].hp, sim.units[ship].max_hp, "the shipwrights refit her");
+    assert!(sim.chronicle.seen_stories.contains("storm_on_the_bar"));
+
+    // A second storm finds no unread letter for a Founders' realm, and opens none.
+    sim.set_weather(WeatherKind::Fair, 0.0);
+    sim.set_weather(WeatherKind::Storm, 60.0);
+    assert!(sim.chronicle.open_letter.is_none());
+
+    // A drought letter can end the drought; a loss takes what the stores hold, and no more.
+    sim.set_weather(WeatherKind::Fair, 0.0);
+    sim.set_weather(WeatherKind::Drought, 120.0);
+    assert_eq!(sim.chronicle.open_letter.as_deref(), Some("drought_low_wells"));
+    let story = sim.open_story().unwrap().clone();
+    let dig = story.choices.iter().position(|c| c.end_weather).unwrap();
+    sim.stockpile.insert("tools".into(), 50);
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: story.id.clone(),
+        choice: dig,
+    })
+    .unwrap();
+    assert_eq!(sim.weather.kind, WeatherKind::Fair, "the well-diggers end the drought");
+
+    // An older save has no weather and sees its first spell soon after loading.
+    let mut value: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("weather");
+    let old = Simulation::load_json(&value.to_string()).unwrap();
+    assert_eq!(old.weather.kind, WeatherKind::Fair);
+    assert!(old.weather.next_in <= crate::weather::OLD_SAVE_SPELL_DELAY);
+}
+
+#[test]
+fn test_a_letter_loss_never_takes_more_than_the_stores_hold() {
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    sim.step(0.1);
+    sim.chronicle.open_letter = None;
+    sim.chronicle.letter_queue.clear();
+    sim.chronicle.open_letter = Some("rats_in_the_stores".into());
+    let story = sim.open_story().unwrap().clone();
+    let cats = story.choices.iter().position(|c| !c.loss.is_empty()).unwrap();
+    sim.stockpile.insert("fish".into(), 5);
+    sim.stockpile.insert("meat".into(), 0);
+    sim.issue_command(SimCommand::ChooseStoryOption {
+        story_id: story.id.clone(),
+        choice: cats,
+    })
+    .unwrap();
+    assert_eq!(sim.stockpile.get("fish").copied(), Some(0));
+    assert_eq!(sim.stockpile.get("meat").copied(), Some(0));
 }

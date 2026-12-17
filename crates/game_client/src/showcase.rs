@@ -78,6 +78,7 @@ pub fn tick_showcase_screenshots(
     mut game: ResMut<GameSim>,
     mut rig: ResMut<CameraRig>,
     mut ui: ResMut<UiState>,
+    mut sky: ResMut<crate::sky::SkyState>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(mut r) = runner else {
@@ -464,7 +465,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 377,
+            78 => 395,
             _ => 0,
         }
     } else if r.era_only {
@@ -479,7 +480,9 @@ pub fn tick_showcase_screenshots(
             110 => 166,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 0 => 151,
             f if (120..checks_end).contains(&f) && (f - 120) % 40 == 30 => 152,
-            f if f == checks_end + 8 => 377,
+            f if f == checks_end + 8 => 358,
+            f if f == checks_end + 30 => 372,
+            f if f == checks_end + 36 => 395,
             _ => 0,
         }
     } else {
@@ -812,8 +815,75 @@ pub fn tick_showcase_screenshots(
             let path = r.out_dir.join("chronicle_letter.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
+        // A storm at sea, over the Great Lighthouse with ships in its light
+        358 if !r.verify_ui && !r.siege_only => {
+            ui.suppress_letters = true;
+            ui.selected_building_id = None;
+            ui.selected_unit_ids.clear();
+            ui.show_chronicle = false;
+            let (lx, lz) = r
+                .era_checks
+                .iter()
+                .find(|c| c.0 == "check_great_lighthouse")
+                .map(|c| (c.1, c.2))
+                .unwrap_or((r.ind_x, r.ind_z));
+            // Which way the sea lies from the tower.
+            let (mut sx, mut sz) = (0.0_f32, 0.0_f32);
+            for t in &game.sim.map.tiles {
+                let (tx, tz) = (t.x as f32 + 0.5, t.y as f32 + 0.5);
+                if t.terrain.is_water() && (tx - lx).powi(2) + (tz - lz).powi(2) < 100.0 {
+                    sx += tx - lx;
+                    sz += tz - lz;
+                }
+            }
+            let d = Vec2::new(sx, sz).normalize_or(Vec2::new(0.0, 1.0));
+            let perp = Vec2::new(-d.y, d.x);
+            for (ahead, side) in [(8.0, 4.0), (12.0, -3.0), (6.0, -6.5)] {
+                let want = Vec2::new(lx, lz) + d * ahead + perp * side;
+                let spot = game
+                    .sim
+                    .map
+                    .tiles
+                    .iter()
+                    .filter(|t| t.terrain.is_water())
+                    .map(|t| Vec2::new(t.x as f32 + 0.5, t.y as f32 + 0.5))
+                    .min_by(|a, b| a.distance_squared(want).total_cmp(&b.distance_squared(want)));
+                if let Some(p) = spot {
+                    game.sim.spawn_unit("trade_ship", sim_core::UnitFaction::Player, p.x, p.y);
+                }
+            }
+            game.sim.set_weather(sim_core::WeatherKind::Storm, 9_000.0);
+            game.sim.chronicle.open_letter = None;
+            game.sim.chronicle.letter_queue.clear();
+            sky.settle_on(sim_core::WeatherKind::Storm);
+            sky.hold_lightning(60.0);
+            let focus = Vec2::new(lx, lz) + d * 5.5;
+            let yaw = (-d.x).atan2(-d.y) + 0.55;
+            rig.focus = Vec3::new(focus.x, 0.8, focus.y);
+            rig.target_focus = rig.focus;
+            rig.distance = 19.0;
+            rig.target_distance = 19.0;
+            rig.yaw = yaw;
+            rig.target_yaw = yaw;
+            rig.pitch = 0.36;
+            rig.target_pitch = 0.36;
+        }
+        362 if !r.verify_ui && !r.siege_only => {
+            ui.status_banner = Some((
+                "A storm comes in off the sea. Fishers stay ashore; ships out at sea will be battered unless they lie at a quay or in a lighthouse's light."
+                    .to_string(),
+                30.0,
+            ));
+        }
+        372 if !r.verify_ui && !r.siege_only => {
+            let path = r.out_dir.join("storm_at_sea.png");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
         // The title screen, on its page for founding a new realm under a charter
-        358 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        375 if !r.verify_ui && !r.siege_only && !r.era_only => {
+            ui.status_banner = None;
+            game.sim.set_weather(sim_core::WeatherKind::Fair, 0.0);
+            sky.settle_on(sim_core::WeatherKind::Fair);
             ui.show_title = true;
             ui.title_from_game = false;
             ui.title_page = crate::title::PAGE_FOUND;
@@ -828,11 +898,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        372 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        390 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        377 if !r.verify_ui => {
+        395 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

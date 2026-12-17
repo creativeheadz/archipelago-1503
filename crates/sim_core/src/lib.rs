@@ -7,6 +7,7 @@ pub mod plugin;
 pub mod registry;
 pub mod sim;
 pub mod units;
+pub mod weather;
 pub mod world;
 
 #[cfg(test)]
@@ -18,7 +19,7 @@ pub use logistics::{ActorKind, ActorTask, WuselActor};
 pub use npc::{FreewillIntent, HairStyle, HatStyle, NpcAccessory, NpcAppearance, NpcProfile};
 pub use plugin::{BehaviorRegistry, BuildingBehavior, SimEvent};
 pub use registry::{
-    BuildingCategory, BuildingDef, CitizenTierDef, ContentRegistry, PackManifest, PlacementRule,
+    BuildingCategory, BuildingDef, Exposure, CitizenTierDef, ContentRegistry, PackManifest, PlacementRule,
     ProductionChainStep, ProfessionDef, ProfessionRole, RegistryError, ResourceCategory,
     MilestoneDef, MilestoneGoal, ResourceDef, StoryChoiceDef, StoryDef, StoryTrigger, TechDef,
     TechEffect,
@@ -26,4 +27,5 @@ pub use registry::{
 pub use chronicle::{CHARTER_KINDS, CharterKind, Chronicle, ChronicleEntry, ChronicleKind, group_thousands};
 pub use sim::{MAX_TRAIN_QUEUE, PlacementResult, SimCommand, Simulation};
 pub use units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
+pub use weather::{Weather, WeatherKind};
 pub use world::{MapSecret, MapSizePreset, SecretKind, TerrainKind, Tile, WorldMap};

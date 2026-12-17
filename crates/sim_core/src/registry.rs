@@ -191,6 +191,19 @@ pub enum PlacementRule {
     Coast,
 }
 
+/// How a building's work feels the weather.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exposure {
+    /// Indoor work: the weather makes no difference.
+    #[default]
+    Sheltered,
+    /// Fields and pastures: drought slows them, rain helps.
+    Fields,
+    /// Boats and nets: a storm keeps them ashore.
+    Sea,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildingDef {
     pub id: String,
@@ -264,6 +277,12 @@ pub struct BuildingDef {
     pub color: [f32; 3],
     #[serde(default)]
     pub description: String,
+    /// How its work feels drought, rain and storms.
+    #[serde(default)]
+    pub exposure: Exposure,
+    /// Ships within this many tiles ride out storms at its quay and are mended there.
+    #[serde(default)]
+    pub haven_radius: f32,
 }
 
 fn default_footprint() -> [u8; 2] {
@@ -501,6 +520,14 @@ pub enum StoryTrigger {
         #[serde(default)]
         requires_building: Option<String>,
     },
+    /// Opens when a spell of this weather ("storm", "drought", "rain") sets in.
+    Weather {
+        weather: String,
+        #[serde(default)]
+        min_tier: Option<String>,
+        #[serde(default)]
+        max_tier: Option<String>,
+    },
 }
 
 impl Default for StoryTrigger {
@@ -530,6 +557,15 @@ pub struct StoryChoiceDef {
     pub tax_bonus: f32,
     #[serde(default)]
     pub tax_bonus_seconds: f32,
+    /// Taken when chosen, as far as the stores allow; unlike a cost it never refuses the choice.
+    #[serde(default)]
+    pub loss: BTreeMap<String, i32>,
+    /// Shipwrights mend every ship of the realm to full strength.
+    #[serde(default)]
+    pub repair_ships: bool,
+    /// The weather that brought the letter passes.
+    #[serde(default)]
+    pub end_weather: bool,
     /// What the chronicle records once this choice is made.
     #[serde(default)]
     pub outcome: String,

@@ -6,6 +6,7 @@ mod hud;
 mod input;
 mod npc_mind;
 mod showcase;
+mod sky;
 mod title;
 mod sound;
 mod state;
@@ -183,6 +184,7 @@ fn main() {
         .insert_resource(EntityVisualMap::default())
         .insert_resource(AutosaveState::default())
         .insert_resource(UiIconBank::default())
+        .insert_resource(sky::SkyState::default())
         .insert_resource(NpcMindManager::default())
         .insert_resource(sound)
         .insert_resource(updater)
@@ -197,6 +199,8 @@ fn main() {
                 tick_sound_system,
                 autosave_system,
                 sync_world_visuals,
+                sky::update_sky,
+                sky::update_rain,
                 sync_entities_and_fx,
                 spin_rotors,
                 building_art::animate_grazers,
@@ -249,6 +253,7 @@ fn setup_scene(
             shadow_maps_enabled: true,
             ..default()
         },
+        sky::SunLight,
         Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.72, -0.78, 0.0)),
     ));
 }
