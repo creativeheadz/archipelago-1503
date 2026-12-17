@@ -5739,6 +5739,19 @@ impl Simulation {
         }
     }
 
+    /// How much the realm's merchant fleet multiplies trade-pact income: each ship with a
+    /// `trade_dividend_bonus` (the East Indiaman) adds its share, up to two and a half times.
+    pub fn fleet_trade_multiplier(&self) -> f32 {
+        let bonus: f32 = self
+            .units
+            .iter()
+            .filter(|u| u.faction == UnitFaction::Player && u.hp > 0)
+            .filter_map(|u| self.registry.professions.get(&u.profession_id))
+            .map(|p| p.trade_dividend_bonus)
+            .sum();
+        1.0 + bonus.clamp(0.0, 1.5)
+    }
+
     fn find_nearest_walkable_land(&self, sx: u16, sy: u16) -> Option<(u16, u16)> {
         let mut best: Option<(f32, u16, u16)> = None;
         let x0 = sx.saturating_sub(6);
@@ -5957,6 +5970,7 @@ impl Simulation {
         let mut newly_discovered: Vec<String> = Vec::new();
         let mut grow_actions: Vec<(u32, u16, (u16, u16), String)> = Vec::new();
         let mut trade_gold = 0.0_f32;
+        let fleet = self.fleet_trade_multiplier();
         // (culture id, Contor tile, colour, already standing) for defenders mustered this tick
         let mut musters: Vec<(u32, (u16, u16), [f32; 3], usize)> = Vec::new();
 
@@ -6043,9 +6057,9 @@ impl Simulation {
                 if c.trade_income_timer <= 0.0 {
                     c.trade_income_timer = 15.0;
                     trade_gold += match c.relation {
-                        DiplomaticRelation::Alliance => 22.0,
+                        DiplomaticRelation::Alliance => 22.0 * fleet,
                         DiplomaticRelation::Vassal => c.tribute_per_min / 4.0,
-                        _ => 12.0,
+                        _ => 12.0 * fleet,
                     };
                 }
             }

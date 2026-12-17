@@ -17,6 +17,8 @@ use crate::units::UnitFaction;
 pub const FIRST_SPELL_DELAY: f32 = 300.0;
 /// An older save sees its first spell (always a storm) this soon after loading.
 pub const OLD_SAVE_SPELL_DELAY: f32 = 60.0;
+/// An observatory warns of the coming spell this many seconds before it breaks.
+pub const FORECAST_SECS: f32 = 45.0;
 /// A storm wears a ship down to this share of its strength and no further.
 pub const STORM_SHIP_FLOOR: f32 = 0.25;
 
@@ -99,6 +101,12 @@ pub struct Weather {
     /// Spells since the realm was founded.
     #[serde(default)]
     pub spells: u32,
+    /// The next spell, decided when the last one ended (an observatory can read it).
+    #[serde(default)]
+    pub next_kind: Option<WeatherKind>,
+    /// The observatory has already warned of the coming spell.
+    #[serde(default)]
+    pub forecast_given: bool,
 }
 
 impl Default for Weather {
@@ -111,6 +119,8 @@ impl Default for Weather {
             tick: 0.0,
             battered: Vec::new(),
             spells: 0,
+            next_kind: None,
+            forecast_given: false,
         }
     }
 }
@@ -136,6 +146,27 @@ impl Simulation {
     /// How fast this building works in today's weather.
     pub fn weather_work_factor(&self, def: &BuildingDef) -> f32 {
         self.weather.kind.work_factor(def.exposure)
+    }
+
+    /// Whether the realm has an observatory to read the weather.
+    pub fn has_observatory(&self) -> bool {
+        self.buildings.iter().any(|b| {
+            b.owner_culture_id.is_none()
+                && !b.paused
+                && self
+                    .registry
+                    .buildings
+                    .get(&b.def_id)
+                    .is_some_and(|d| d.service_tags.iter().any(|t| t == "observatory"))
+        })
+    }
+
+    /// The coming spell and the seconds until it breaks, when an observatory can see it.
+    pub fn weather_forecast(&self) -> Option<(WeatherKind, f32)> {
+        if self.weather.kind != WeatherKind::Fair || !self.has_observatory() {
+            return None;
+        }
+        Some((self.weather.next_kind?, self.weather.next_in.max(0.0)))
     }
 
     /// Whether a ship at this spot rides out a storm: at a quay, or within a lighthouse's light.
@@ -200,6 +231,8 @@ impl Simulation {
         self.weather.tick = 0.0;
         self.weather.battered.clear();
         self.weather.spells += 1;
+        self.weather.next_kind = None;
+        self.weather.forecast_given = false;
         if was == kind {
             return;
         }
@@ -245,6 +278,8 @@ impl Simulation {
         self.weather.spell_len = 0.0;
         self.weather.battered.clear();
         self.weather.next_in = 150.0 + (h % 120) as f32;
+        self.weather.next_kind = None;
+        self.weather.forecast_given = false;
         let text = match kind {
             WeatherKind::Storm => {
                 self.wind_strength = self.wind_strength.min(0.9);
@@ -304,19 +339,43 @@ impl Simulation {
 
     pub(crate) fn step_weather(&mut self, dt: f32) {
         if self.weather.kind == WeatherKind::Fair {
-            self.weather.next_in -= dt;
-            if self.weather.next_in <= 0.0 {
-                let h = self.weather_hash(1 + self.weather.spells as u64);
-                let roll = (h >> 9) % 100;
+            let h = self.weather_hash(1 + self.weather.spells as u64);
+            if self.weather.next_kind.is_none() {
                 // The realm's first spell is always a storm, so its effects are learnt early.
-                let (kind, secs) = if self.weather.spells == 0 {
-                    (WeatherKind::Storm, 45.0)
+                let roll = (h >> 9) % 100;
+                self.weather.next_kind = Some(if self.weather.spells == 0 || (42..72).contains(&roll) {
+                    WeatherKind::Storm
                 } else if roll < 42 {
-                    (WeatherKind::Rain, 50.0 + ((h >> 3) % 30) as f32)
-                } else if roll < 72 {
-                    (WeatherKind::Storm, 36.0 + ((h >> 3) % 20) as f32)
+                    WeatherKind::Rain
                 } else {
-                    (WeatherKind::Drought, 90.0 + ((h >> 3) % 40) as f32)
+                    WeatherKind::Drought
+                });
+            }
+            self.weather.next_in -= dt;
+            if !self.weather.forecast_given && self.weather.next_in <= FORECAST_SECS {
+                if let Some((kind, _)) = self.weather_forecast() {
+                    self.weather.forecast_given = true;
+                    let text = match kind {
+                        WeatherKind::Storm => {
+                            "The observatory's glass is falling fast: a storm will break within \
+                             the minute. Bring the ships in to a quay."
+                        }
+                        WeatherKind::Drought => {
+                            "The astronomers see no rain in the sky for weeks: a dry season is \
+                             coming."
+                        }
+                        _ => "The observatory expects rain within the minute.",
+                    };
+                    self.pending_events.push(SimEvent::BannerNotice { text: text.into() });
+                }
+            }
+            if self.weather.next_in <= 0.0 {
+                let kind = self.weather.next_kind.take().unwrap_or(WeatherKind::Rain);
+                let secs = match kind {
+                    WeatherKind::Storm if self.weather.spells == 0 => 45.0,
+                    WeatherKind::Storm => 36.0 + ((h >> 3) % 20) as f32,
+                    WeatherKind::Drought => 90.0 + ((h >> 3) % 40) as f32,
+                    _ => 50.0 + ((h >> 3) % 30) as f32,
                 };
                 self.begin_spell(kind, secs);
             }

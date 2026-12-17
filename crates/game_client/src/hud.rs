@@ -504,9 +504,40 @@ pub fn draw_hud(
                             if let Some(tex) = icons.weather.get(icon_id) {
                                 ui.image((tex.id(), egui::vec2(20.0, 20.0))).on_hover_text(&tip);
                             }
-                            let label = if w.kind == sim_core::WeatherKind::Fair { phase } else { w.kind.label() };
-                            ui.label(egui::RichText::new(label).size(12.5).color(col))
-                                .on_hover_text(&tip);
+                            // With an observatory the astronomers name the coming spell and when;
+                            // the forecast takes the hour's place so the bar keeps its width.
+                            let forecast = game.sim.weather_forecast().filter(|(_, secs)| *secs <= 120.0);
+                            if let Some((next, secs)) = forecast {
+                                let fcol = match next {
+                                    sim_core::WeatherKind::Storm => egui::Color32::from_rgb(236, 214, 120),
+                                    sim_core::WeatherKind::Drought => egui::Color32::from_rgb(240, 160, 90),
+                                    _ => egui::Color32::from_rgb(150, 196, 236),
+                                };
+                                let mins = (secs / 60.0).floor() as i32;
+                                let when = if mins >= 1 {
+                                    format!("{}m {:02}s", mins, secs as i32 % 60)
+                                } else {
+                                    format!("{}s", secs.ceil() as i32)
+                                };
+                                let ftip = format!(
+                                    "{}\n\nThe Observatory's forecast: {} in about {}.\n{}",
+                                    tip,
+                                    next.label().to_lowercase(),
+                                    when,
+                                    next.effects()
+                                );
+                                ui.label(
+                                    egui::RichText::new(format!("{} in {}", next.label(), when))
+                                        .size(12.0)
+                                        .italics()
+                                        .color(fcol),
+                                )
+                                .on_hover_text(ftip);
+                            } else {
+                                let label = if w.kind == sim_core::WeatherKind::Fair { phase } else { w.kind.label() };
+                                ui.label(egui::RichText::new(label).size(12.5).color(col))
+                                    .on_hover_text(&tip);
+                            }
                         }
                         if ui
                             .button(
@@ -4129,6 +4160,23 @@ fn draw_diplomacy_window(
                                     ))
                                     .small()
                                     .color(egui::Color32::from_rgb(245, 150, 135)),
+                                );
+                            } else if matches!(c.relation, DiplomaticRelation::TradePact | DiplomaticRelation::Alliance) {
+                                let fleet = game.sim.fleet_trade_multiplier();
+                                let base = if c.relation == DiplomaticRelation::Alliance { 88.0 } else { 48.0 };
+                                let note = if fleet > 1.001 {
+                                    format!(" Your East Indiamen raise it {:.1} times.", fleet)
+                                } else {
+                                    " East Indiamen in your fleet would raise it.".to_string()
+                                };
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Trade brings {}g a minute.{}",
+                                        (base * fleet).round() as i32,
+                                        note
+                                    ))
+                                    .small()
+                                    .color(BRASS_BRIGHT),
                                 );
                             } else if c.relation == DiplomaticRelation::Vassal {
                                 ui.label(

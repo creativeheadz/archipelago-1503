@@ -201,7 +201,30 @@ archetype = "watchtower"
 color = [0.92, 0.90, 0.84]
 description = "A great banded tower on the shore with a turning lamp in a glass lantern room. Every ship can steer by it, and the Crown counts it a wonder of the isles."
 
+[[buildings]]
+id = "observatory"
+name = "Observatory"
+max_hp = 1200
+category = "civic"
+footprint = [2, 2]
+placement = "land"
+gold_cost = 900
+resource_cost = { stone = 30, bricks = 20, glass = 12, clocks = 4, tools = 6 }
+upkeep_per_min = 14.0
+influence_radius = 14.0
+service_tags = ["observatory"]
+unlock_tier = "notables"
+behavior_id = "academy_research"
+archetype = "academy"
+color = [0.80, 0.78, 0.72]
+description = "A stone tower under a turning copper dome, with a great telescope looking out of its slit. It speeds research by a third, and its astronomers read the weather a minute before it breaks."
+
 # Drilled musketeers train at the Town Barracks once the realm has Notables.
 [[building_patches]]
 target_building_id = "barracks"
 add_trainable_units = ["musketeer"]
+
+# The East Indiaman is built at the Harbor Shipyard once the realm has Notables.
+[[building_patches]]
+target_building_id = "harbor"
+add_trainable_units = ["indiaman"]

@@ -33,3 +33,21 @@ order = 160
 goal = { kind = "buildings", building = "university", count = 1 }
 reward = { gold = 600, books = 8 }
 chronicle = "The University opened its gates round a quiet quadrangle."
+
+[[milestones]]
+id = "charting_the_heavens"
+title = "Charting the Heavens"
+hint = "Build an Observatory. Its astronomers speed research and warn of the weather."
+order = 162
+goal = { kind = "buildings", building = "observatory", count = 1 }
+reward = { gold = 500, glass = 6 }
+chronicle = "The Observatory's dome turned for the first time, and the astronomers began their charts."
+
+[[milestones]]
+id = "the_india_trade"
+title = "The India Trade"
+hint = "Launch an East Indiaman from the Harbor Shipyard."
+order = 164
+goal = { kind = "units", profession = "indiaman", count = 1 }
+reward = { gold = 700, cloth = 10 }
+chronicle = "The first East Indiaman slid down the slipway with the whole town on the quay."

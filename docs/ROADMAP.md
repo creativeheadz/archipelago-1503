@@ -35,6 +35,7 @@ ship as two halves, each still testable on its own.
 | R18b | The Charter, second half (v0.2.16, shipped) | Goals | M | R18a | A title screen; charters (ways to win) with progress and the Crown's verdict; the Great Lighthouse wonder |
 | R19a | Storms and Drought (v0.2.17, shipped; pulled forward) | Stakes, story | M | R18a | Weather spells: rain, storms, drought; battered ships, havens and the lighthouse's light; bad-news letters for every age |
 | R16a | Dusk, first half (v0.2.18, shipped; pulled forward) | Immersion | M | R19a | A ten-minute day and night; lit windows; the Great Lighthouse's beams at night; hold-afternoon option |
+| R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
 | R03 | Own Greens | Look | M | R02 | Our own trees, rocks and reeds swaying in the wind; no downloaded models left |
@@ -61,7 +62,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -489,7 +490,7 @@ darkens, rain slants in the wind and the top bar reads Storm. A letter arrives, 
 during the storm and watch its strength fall; bring it to the Contor's quay and it is mended
 once the storm passes.
 
-## R20 — Age of Manufactories (first half v0.2.12, shipped 2026-12-17)
+## R20 — Age of Manufactories (v0.2.12 and v0.2.19, shipped 2026-12-17)
 
 **Why.** Guildfolk currently advance straight to Digital Citizens. This is the first of the
 missing ages (decision D6). Andrei asked on 2026-12-17 for the missing ages between Guildfolk
@@ -501,11 +502,23 @@ look releases R02 to R06 follow them.
   and Coffee to be reached and also want Glass, Clocks, a Coffee House and the University.
   Three houses: brick town house with a columned door case, plastered villa with a glazed bay,
   shop-front house with a working clock in the gable.*
-- [ ] **ERA-05** Glassworks, paper mill, printing house, clockmaker, plantation and roastery,
+- [x] **ERA-05** Glassworks, paper mill, printing house, clockmaker, plantation and roastery,
   lighthouse, observatory, university. *v0.2.12 ships all but the lighthouse and observatory,
   plus a Quartz Sand Pit, Coffee House and Emporium. v0.2.16 adds the Great Lighthouse as the
-  age's wonder; the observatory is still to come.*
-- [ ] **ERA-06** A larger merchant ship.
+  age's wonder. v0.2.19 adds the Observatory: a stone drum under a turning copper dome with a
+  telescope, +35% research, and a weather forecast (the next spell is decided when the last
+  one ends; with an Observatory the top bar names it up to two minutes ahead, and a notice
+  warns 45 seconds before).*
+- [x] **ERA-06** A larger merchant ship. *Shipped in v0.2.19: the **East Indiaman** (id
+  `indiaman`, Notables, Harbor Shipyard): forty loads, 460 strength, three masts, gun ports
+  and a lit stern gallery. A new `trade_dividend_bonus` on professions lets each one raise
+  trade-pact and alliance income by half, capped at two and a half times
+  (`Simulation::fleet_trade_multiplier`); the Diplomacy window shows the income.*
+
+**Test it (v0.2.19).** In a save with Notables, build an Observatory and set 4x: before the
+next weather spell the top bar reads, say, "Storm in 1m 40s" and counts down. Build an East
+Indiaman at the Harbor Shipyard, and with a trade pact open Diplomacy: trade brings half as
+much again for each Indiaman.
 - [x] **ERA-04a** Framework so ages can slot in between others: the tier ladder follows
   `order`; `target_tier_before` patches; `requires` in `pack.toml`; `[[building_patches]]`;
   `unlock_tier` on units; saves auto-enable new default packs on load. The Digital Age folder

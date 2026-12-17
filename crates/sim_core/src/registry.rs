@@ -128,6 +128,9 @@ pub struct ProfessionDef {
     /// A trainable unit stays locked until the realm has reached this tier.
     #[serde(default)]
     pub unlock_tier: Option<String>,
+    /// For merchant ships: each one in the realm's fleet raises trade-pact income by this share.
+    #[serde(default)]
+    pub trade_dividend_bonus: f32,
     #[serde(default = "default_color")]
     pub color: [f32; 3],
     #[serde(default)]

@@ -200,6 +200,10 @@ the sea's tint, and always eases in over a few seconds rather than snapping:
 A storm stays readable: the town is darker, never black, and the lit windows and the
 lighthouse's lantern carry the picture.
 
+A forecast speaks like the clerk, never like an alarm: "Storm in 1m 40s" in italics in place of
+the hour's name, in the colour of the coming spell, and one notice from the Observatory shortly before
+it breaks.
+
 ## 7. Camera
 
 - Narrow field of view (about 28 degrees) from further away: flatter perspective gives the

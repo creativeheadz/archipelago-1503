@@ -83,6 +83,7 @@ pub fn tick_showcase_screenshots(
     parent_q: Query<&ChildOf>,
     global_q: Query<&GlobalTransform>,
     mut tf_q: Query<&mut Transform, Without<crate::sky::LighthouseBeam>>,
+    dome_q: Query<Entity, With<crate::building_art::ObservatoryDome>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(mut r) = runner else {
@@ -221,6 +222,16 @@ pub fn tick_showcase_screenshots(
             ("sand_pit", -8, 3),
         ] {
             let _ = try_place_fn(&mut game.sim, def, era_tile.0 + dx, era_tile.1 + dy, 9);
+        }
+
+        // The Observatory at the quarter's edge, where its dome has a clear sky
+        if let Some(pos) = [(-4, 7), (6, -6), (-8, -7), (7, 3)]
+            .iter()
+            .find_map(|(dx, dy)| try_place_fn(&mut game.sim, "observatory", era_tile.0 + dx, era_tile.1 + dy, 6))
+        {
+            r.era_checks.push(("check_observatory".into(), pos.0, pos.1));
+        } else {
+            eprintln!("showcase: could not place observatory");
         }
 
         // The Great Lighthouse on the nearest shore, a wonder for the Manufactories age
@@ -383,6 +394,24 @@ pub fn tick_showcase_screenshots(
             .map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
             .unwrap_or((sx as f32 + 3.0, sy as f32 + 2.2));
         let _ = game.sim.spawn_unit("steamship", UnitFaction::Player, steamer_at.0, steamer_at.1);
+        // An East Indiaman a little further out
+        if let Some((ix, iy)) = (5..12)
+            .flat_map(|rad: i32| {
+                (0..16).map(move |k| {
+                    let a = (k as f32 + 0.5) * std::f32::consts::TAU / 16.0;
+                    (sx as i32 + (a.cos() * rad as f32) as i32, sy as i32 + (a.sin() * rad as f32) as i32)
+                })
+            })
+            .find(|&(x, y)| {
+                open_water(&game.sim, x, y)
+                    && (x as f32 + 0.5 - steamer_at.0).powi(2) + (y as f32 + 0.5 - steamer_at.1).powi(2) > 9.0
+            })
+            .map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5))
+        {
+            if game.sim.spawn_unit("indiaman", UnitFaction::Player, ix, iy).is_some() {
+                r.era_checks.push(("check_indiaman".into(), ix, iy));
+            }
+        }
         let _ = game.sim.spawn_unit("scout_gyro", UnitFaction::Player, mod_pt.0 + 1.0, mod_pt.1 + 1.0);
         let _ = game.sim.spawn_unit("cargo_airship", UnitFaction::Player, hx as f32 + 5.5, hy as f32 - 4.0);
 
@@ -470,7 +499,7 @@ pub fn tick_showcase_screenshots(
         match r.frame {
             12 => 170,
             70 => 330,
-            78 => 410,
+            78 => 420,
             _ => 0,
         }
     } else if r.era_only {
@@ -491,7 +520,10 @@ pub fn tick_showcase_screenshots(
             f if f == checks_end + 40 => 378,
             f if f == checks_end + 54 => 384,
             f if f == checks_end + 56 => 386,
-            f if f == checks_end + 62 => 410,
+            f if f == checks_end + 66 => 388,
+            f if f == checks_end + 80 => 396,
+            f if f == checks_end + 82 => 398,
+            f if f == checks_end + 88 => 420,
             _ => 0,
         }
     } else {
@@ -589,6 +621,8 @@ pub fn tick_showcase_screenshots(
             let (fy, dist) = match name.as_str() {
                 "check_airship" => (2.6, 6.0),
                 "check_great_lighthouse" => (2.3, 8.5),
+                "check_observatory" => (1.2, 7.0),
+                "check_indiaman" => (1.0, 6.5),
                 _ => (0.6, 6.0),
             };
             rig.focus = Vec3::new(cx, fy, cz);
@@ -847,7 +881,7 @@ pub fn tick_showcase_screenshots(
             }
             let d = Vec2::new(sx, sz).normalize_or(Vec2::new(0.0, 1.0));
             let perp = Vec2::new(-d.y, d.x);
-            for (ahead, side) in [(8.0, 4.0), (12.0, -3.0), (6.0, -6.5)] {
+            for (k, (ahead, side)) in [(8.0, 4.0), (12.0, -3.0), (6.0, -6.5)].into_iter().enumerate() {
                 let want = Vec2::new(lx, lz) + d * ahead + perp * side;
                 let spot = game
                     .sim
@@ -858,7 +892,9 @@ pub fn tick_showcase_screenshots(
                     .map(|t| Vec2::new(t.x as f32 + 0.5, t.y as f32 + 0.5))
                     .min_by(|a, b| a.distance_squared(want).total_cmp(&b.distance_squared(want)));
                 if let Some(p) = spot {
-                    game.sim.spawn_unit("trade_ship", sim_core::UnitFaction::Player, p.x, p.y);
+                    // The nearest is an East Indiaman, the realm's great merchantman.
+                    let kind = if k == 0 { "indiaman" } else { "trade_ship" };
+                    game.sim.spawn_unit(kind, sim_core::UnitFaction::Player, p.x, p.y);
                 }
             }
             game.sim.set_weather(sim_core::WeatherKind::Storm, 9_000.0);
@@ -927,8 +963,52 @@ pub fn tick_showcase_screenshots(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
             }
         }
+        // The Observatory at dusk, its astronomers forecasting a storm in the top bar
+        388 if !r.verify_ui && !r.siege_only => {
+            ui.status_banner = None;
+            ui.popups.clear();
+            sky.fixed_time = Some(0.70);
+            let (ox, oz) = r
+                .era_checks
+                .iter()
+                .find(|c| c.0 == "check_observatory")
+                .map(|c| (c.1, c.2))
+                .unwrap_or((r.ind_x, r.ind_z));
+            game.sim.weather.next_kind = Some(sim_core::WeatherKind::Storm);
+            game.sim.weather.next_in = 38.0;
+            game.sim.weather.forecast_given = true;
+            rig.focus = Vec3::new(ox, 1.1, oz);
+            rig.target_focus = rig.focus;
+            rig.distance = 8.5;
+            rig.target_distance = 8.5;
+            rig.yaw = 0.15;
+            rig.target_yaw = 0.15;
+            rig.pitch = 0.40;
+            rig.target_pitch = 0.40;
+        }
+        396 | 398 if !r.verify_ui && !r.siege_only => {
+            // Turn the dome so the telescope looks out past the camera's shoulder.
+            for dome in dome_q.iter() {
+                let parent_rot = parent_q
+                    .get(dome)
+                    .ok()
+                    .and_then(|c| global_q.get(c.parent()).ok())
+                    .map(|g| g.compute_transform().rotation)
+                    .unwrap_or(Quat::IDENTITY);
+                if let Ok(mut tf) = tf_q.get_mut(dome) {
+                    tf.rotation = parent_rot.inverse() * Quat::from_rotation_y(rig.yaw - 1.05);
+                }
+            }
+            ui.popups.clear();
+            ui.status_banner = None;
+            game.sim.weather.next_in = 38.0;
+            if step == 398 {
+                let path = r.out_dir.join("observatory_forecast.png");
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            }
+        }
         // The title screen, on its page for founding a new realm under a charter
-        390 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        400 if !r.verify_ui && !r.siege_only && !r.era_only => {
             ui.status_banner = None;
             sky.fixed_time = Some(crate::sky::AFTERNOON);
             ui.show_title = true;
@@ -945,11 +1025,11 @@ pub fn tick_showcase_screenshots(
             rig.pitch = 0.50;
             rig.target_pitch = 0.50;
         }
-        405 if !r.verify_ui && !r.siege_only && !r.era_only => {
+        415 if !r.verify_ui && !r.siege_only && !r.era_only => {
             let path = r.out_dir.join("title_screen.png");
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
         }
-        410 if !r.verify_ui => {
+        420 if !r.verify_ui => {
             exit.write(AppExit::Success);
         }
         _ => {}

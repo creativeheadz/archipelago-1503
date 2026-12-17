@@ -14,6 +14,24 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.19",
+        title: "The Observatory and the East Indiaman",
+        highlights: &[
+            "Notables can raise an Observatory: a stone tower under a turning copper dome, with a brass telescope looking out of its slit and the astronomer's house beside it. It speeds research by a third.",
+            "Its astronomers read the weather. With an Observatory the top bar names the coming storm, rain or drought up to two minutes before it comes, and a notice warns of it shortly before it breaks, time enough to bring the ships in.",
+            "The Harbor Shipyard builds the East Indiaman once the realm has Notables: a great three-masted merchantman with a gilded strake, gun ports and a stern gallery that lights up at dusk.",
+            "She carries forty loads, more than twice a cog, and has two and a half times its strength. Every Indiaman in the fleet raises the income from trade pacts and alliances by half, up to two and a half times.",
+            "The Diplomacy window now says what each trade pact brings in a minute.",
+            "Two new milestones, Charting the Heavens and The India Trade, and a letter from the astronomer about a comet.",
+        ],
+        test_it: &[
+            "In a save with Notables, build an Observatory (Civic) and set the speed to 4x.",
+            "Watch the top bar beside the weather: before the next spell it reads, say, 'Storm in 1m 40s', counting down.",
+            "Select the Harbor Shipyard and build an East Indiaman. Look for her three masts and her lit stern gallery at dusk.",
+            "Open Diplomacy with a trade pact signed: trade now brings half as much again for each Indiaman.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.18",
         title: "Day and Night",
         highlights: &[

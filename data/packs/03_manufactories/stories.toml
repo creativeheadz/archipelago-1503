@@ -161,3 +161,27 @@ outcome = "The realm paid its share of the lost cargo. Merchants on every shore 
 label = "Dispute it in court"
 attitude = -4
 outcome = "The realm took the underwriters to court. The case was still being heard years later."
+
+[[stories]]
+id = "the_comet"
+title = "The Comet"
+from = "Dr Isaac Fenwick, Astronomer"
+trigger = { kind = "random", min_tier = "notables", requires_building = "observatory" }
+text = """
+Governor,
+
+There is a comet coming. I have watched it for three weeks, a smudge low in the east, and by my reckoning it will stand over the isles at midsummer with a tail across half the sky.
+
+The people will take it for an omen whatever we say. A larger glass would let us measure its path and print the figures before it arrives, so the town knows it for a visitor and not a judgement.
+"""
+
+[[stories.choices]]
+label = "Grind a larger glass"
+cost = { gold = 400, glass = 10 }
+tax_bonus = 0.10
+tax_bonus_seconds = 240.0
+outcome = "The new glass measured the comet's path, and the figures were printed a month before it came. Visitors crowded the observatory, and the town paid its dues in good humour."
+
+[[stories.choices]]
+label = "Let the old glass serve"
+outcome = "The comet came and went at midsummer. Some called it an omen, and the astronomer wrote that it was not."

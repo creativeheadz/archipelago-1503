@@ -1917,6 +1917,97 @@ pub fn sync_entities_and_fx(
                                     ));
                                 }
                             }
+                            "indiaman" => {
+                                // East Indiaman: a long dark hull with a gilded strake and gun ports,
+                                // a high stern castle with a lit stern gallery, three masts of
+                                // square sail, a bowsprit and a long pennant at the main top
+                                use std::f32::consts::FRAC_PI_2;
+                                let gilt = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.84, 0.66, 0.28],
+                                );
+                                let port = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.10, 0.09, 0.08],
+                                );
+                                let window = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::WarmWindow,
+                                    [1.0, 0.80, 0.45],
+                                );
+                                let pennant = get_or_make_pbr_mat(
+                                    &mut vis_map.mat_cache,
+                                    &mut materials,
+                                    &tex,
+                                    MatKind::Plain,
+                                    [0.74, 0.18, 0.16],
+                                );
+                                let part = |p: &mut ChildSpawnerCommands, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, t: Transform| {
+                                    p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), t));
+                                };
+                                let at = |x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32| {
+                                    Transform::from_xyz(x, y, z).with_scale(Vec3::new(sx, sy, sz))
+                                };
+                                // Hull, waterline, gilded strake and deck
+                                part(p, &bank.cube, &dark_trim, at(0.0, 0.06, 0.0, 0.80, 0.08, 1.76));
+                                part(p, &bank.cube, &hull_mat, at(0.0, 0.20, 0.0, 0.84, 0.28, 1.80));
+                                part(p, &bank.cone, &hull_mat, Transform::from_xyz(0.0, 0.21, 1.06)
+                                    .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
+                                    .with_scale(Vec3::new(0.82, 0.44, 0.30)));
+                                part(p, &bank.cube, &gilt, at(0.0, 0.31, 0.0, 0.85, 0.045, 1.72));
+                                part(p, &bank.cube, &deck_mat, at(0.0, 0.345, 0.04, 0.76, 0.02, 1.66));
+                                // A row of gun ports down each side
+                                for side in [-0.425_f32, 0.425] {
+                                    for z in [-0.42_f32, -0.16, 0.10, 0.36, 0.62] {
+                                        part(p, &bank.cube, &port, at(side, 0.215, z, 0.02, 0.07, 0.09));
+                                    }
+                                }
+                                // Forecastle and the high stern castle with its gilded gallery
+                                part(p, &bank.cube, &hull_mat, at(0.0, 0.42, 0.80, 0.74, 0.16, 0.34));
+                                part(p, &bank.cube, &hull_mat, at(0.0, 0.47, -0.66, 0.82, 0.30, 0.50));
+                                part(p, &bank.cube, &gilt, at(0.0, 0.635, -0.66, 0.84, 0.03, 0.52));
+                                part(p, &bank.cube, &gilt, at(0.0, 0.42, -0.915, 0.72, 0.40, 0.02));
+                                for (wy, xs) in [(0.50_f32, [-0.22_f32, 0.0, 0.22]), (0.33, [-0.22, 0.0, 0.22])] {
+                                    for wx in xs {
+                                        part(p, &bank.cube, &window, at(wx, wy, -0.928, 0.12, 0.09, 0.01));
+                                    }
+                                }
+                                // Stern lantern
+                                part(p, &bank.cylinder, &dark_trim, at(0.0, 0.72, -0.86, 0.03, 0.16, 0.03));
+                                part(p, &bank.sphere, &window, at(0.0, 0.82, -0.86, 0.09, 0.11, 0.09));
+                                // Bowsprit
+                                part(p, &bank.cylinder, &dark_trim, Transform::from_xyz(0.0, 0.50, 1.32)
+                                    .with_rotation(Quat::from_rotation_x(1.22))
+                                    .with_scale(Vec3::new(0.05, 0.72, 0.05)));
+                                // Three masts: fore and main carry a course and a topsail, the
+                                // mizzen a fore-and-aft sail
+                                let deck = 0.35;
+                                for (mz, mh, wide, square) in
+                                    [(0.48_f32, 1.70_f32, 0.80_f32, true), (-0.04, 2.05, 0.94, true), (-0.56, 1.42, 0.0, false)]
+                                {
+                                    part(p, &bank.cylinder, &dark_trim, at(0.0, deck + mh * 0.5, mz, 0.075, mh, 0.075));
+                                    if square {
+                                        for (fy, fw, fh) in [(0.36_f32, 1.0_f32, 0.50_f32), (0.70, 0.78, 0.40)] {
+                                            let sy = deck + mh * fy;
+                                            part(p, &bank.cube, &sail_mat, at(0.0, sy, mz + 0.05, wide * fw, mh * fh * 0.52, 0.05));
+                                            part(p, &bank.cube, &dark_trim, at(0.0, sy + mh * fh * 0.27, mz + 0.03, wide * fw + 0.08, 0.035, 0.035));
+                                        }
+                                    } else {
+                                        part(p, &bank.cube, &sail_mat, at(0.0, deck + mh * 0.46, mz - 0.22, 0.04, mh * 0.48, 0.46));
+                                        part(p, &bank.cube, &dark_trim, at(0.0, deck + mh * 0.71, mz - 0.22, 0.03, 0.03, 0.50));
+                                    }
+                                }
+                                // A long red pennant streams from the main top
+                                part(p, &bank.cube, &pennant, at(0.0, deck + 2.02, -0.24, 0.02, 0.07, 0.42));
+                            }
                             "troop_transport" => {
                                 // Twin-masted Caravel War/Troop Transport with gunwale shields & raised castles
                                 p.spawn((

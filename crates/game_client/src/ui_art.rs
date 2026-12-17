@@ -1187,6 +1187,29 @@ fn paint_building_icon(id: &str) -> ColorImage {
             c.circle(24, 29, 2, Color32::from_rgb(236, 198, 108));
             c.rect(31, 28, 32, 33, Color32::from_rgb(80, 150, 140));
         }
+        "observatory" => {
+            let night = Color32::from_rgb(40, 52, 84);
+            let star = Color32::from_rgb(250, 236, 170);
+            c.rect(3, 2, 45, 24, night);
+            for (x, y) in [(8, 6), (40, 5), (35, 13), (12, 15), (20, 4)] {
+                c.rect(x, y, x + 1, y + 1, star);
+            }
+            // House to the left, drum tower with a copper dome and a telescope
+            c.rect(4, 27, 17, 40, Color32::from_rgb(232, 224, 204));
+            c.tri(3, 27, 10, 21, 18, 27, roof_slate);
+            c.rect(7, 31, 10, 34, Color32::from_rgb(250, 206, 96));
+            c.circle(30, 19, 11, Color32::from_rgb(98, 160, 138));
+            c.rect(19, 19, 41, 42, stone);
+            c.rect(18, 19, 42, 21, Color32::from_rgb(120, 116, 108));
+            c.rect(28, 8, 31, 18, Color32::from_rgb(34, 36, 40));
+            c.line(30, 14, 41, 5, Color32::from_rgb(212, 172, 72));
+            c.line(30, 15, 41, 6, Color32::from_rgb(212, 172, 72));
+            c.line(31, 15, 42, 6, Color32::from_rgb(180, 140, 56));
+            c.rect(27, 33, 32, 42, Color32::from_rgb(60, 48, 36));
+            c.rect(23, 26, 25, 30, Color32::from_rgb(250, 206, 96));
+            c.rect(35, 26, 37, 30, Color32::from_rgb(250, 206, 96));
+            c.rect(2, 42, 46, 45, Color32::from_rgb(150, 146, 136));
+        }
         "university" => {
             c.rect(4, 20, 44, 37, stone);
             c.tri(3, 20, 12, 14, 21, 20, roof_slate);

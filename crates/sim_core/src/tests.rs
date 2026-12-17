@@ -2813,3 +2813,64 @@ fn test_a_letter_loss_never_takes_more_than_the_stores_hold() {
     assert_eq!(sim.stockpile.get("fish").copied(), Some(0));
     assert_eq!(sim.stockpile.get("meat").copied(), Some(0));
 }
+
+#[test]
+fn test_observatory_forecasts_the_weather_and_indiamen_raise_trade_income() {
+    use crate::weather::{FORECAST_SECS, WeatherKind};
+    let mut sim = Simulation::new(packs_path(), None, 11, true).unwrap();
+    // Notables may raise the Observatory and launch an East Indiaman.
+    let obs = sim.registry.buildings.get("observatory").expect("the Observatory").clone();
+    assert_eq!(obs.unlock_tier.as_deref(), Some("notables"));
+    assert!(obs.service_tags.iter().any(|t| t == "observatory"));
+    let harbor = sim.registry.buildings.get("harbor").unwrap();
+    assert!(harbor.trainable_units.iter().any(|u| u == "indiaman"), "the Shipyard builds Indiamen");
+    let ship = sim.registry.professions.get("indiaman").expect("the East Indiaman");
+    let cog = sim.registry.professions.get("trade_ship").unwrap();
+    assert!(ship.carry_capacity > cog.carry_capacity * 2 && ship.max_hp > cog.max_hp * 2);
+    assert_eq!(ship.unlock_tier.as_deref(), Some("notables"));
+
+    // Without an observatory there is no forecast.
+    sim.weather.next_in = FORECAST_SECS + 5.0;
+    sim.step_weather(0.1);
+    assert!(sim.weather.next_kind.is_some(), "the next spell is decided ahead of time");
+    assert!(sim.weather_forecast().is_none());
+
+    let house = sim
+        .buildings
+        .iter_mut()
+        .find(|b| b.house.is_some() && b.owner_culture_id.is_none())
+        .unwrap();
+    house.house.as_mut().unwrap().tier_id = "notables".into();
+    sim.refresh_economy_summary();
+    sim.economy.gold = 20_000.0;
+    for (id, amt) in &obs.resource_cost {
+        sim.stockpile.insert(id.clone(), amt + 5);
+    }
+    let (hx, hy) = sim.map.starter_hub_tile;
+    place_closest(&mut sim, "observatory", hx, hy, 20).expect("room for an Observatory");
+    let (kind, secs) = sim.weather_forecast().expect("the astronomers read the sky");
+    assert_eq!(kind, WeatherKind::Storm, "a realm's first spell is a storm");
+    assert!(secs > FORECAST_SECS);
+    sim.pending_events.clear();
+    sim.step_weather(6.0);
+    assert!(sim.weather.forecast_given);
+    let warned = sim.pending_events.iter().any(|e| {
+        matches!(e, crate::plugin::SimEvent::BannerNotice { text } if text.contains("observatory") && text.contains("storm"))
+    });
+    assert!(warned, "the observatory warns of the storm");
+    for _ in 0..200 {
+        if sim.weather.kind != WeatherKind::Fair {
+            break;
+        }
+        sim.step_weather(0.5);
+    }
+    assert_eq!(sim.weather.kind, WeatherKind::Storm, "the storm it foresaw has come");
+
+    // Each Indiaman raises trade-pact income by half, up to two and a half times.
+    assert_eq!(sim.fleet_trade_multiplier(), 1.0);
+    let (wx, wy) = sim.map.find_water_near(hx, hy);
+    for _ in 0..5 {
+        sim.spawn_unit("indiaman", crate::units::UnitFaction::Player, wx as f32 + 0.5, wy as f32 + 0.5);
+    }
+    assert!((sim.fleet_trade_multiplier() - 2.5).abs() < 1e-5);
+}

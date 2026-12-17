@@ -479,6 +479,7 @@ pub fn building_warning_height(b: &BuildingEntity, def: &BuildingDef) -> f32 {
         "data_tower" => 4.20,
         "glassworks" => 2.75,
         "university" => 3.40,
+        "observatory" => 2.85,
         "great_lighthouse" => 4.60,
         "clockmaker" => 2.55,
         "engine_works" => 2.70,
@@ -638,6 +639,7 @@ pub fn spawn_building_visual(
                 "emporium" => spawn_emporium(p, bank, &pal, w, d),
                 "university" => spawn_university(p, bank, &pal, w, d),
                 "great_lighthouse" => spawn_great_lighthouse(p, bank, &pal, w, d),
+                "observatory" => spawn_observatory(p, bank, &pal, w, d),
                 // Age of Steam pack buildings
                 "coal_mine" => spawn_coal_mine(p, bank, &pal, w, d),
                 "engine_works" => spawn_engine_works(p, bank, &pal, w, d),
@@ -3199,6 +3201,100 @@ fn spawn_generic_archetype(
     };
     box_part(p, &bank.cube, wall, [0.0, 0.46, 0.0], [w * 0.78, 0.68, d * 0.74]);
     gable_part(p, bank, &pal.roof, [0.0, 0.80, 0.0], [w * 0.84, 0.48, d * 0.80], 0.0);
+}
+
+/// The Observatory's turning dome (the showcase turns its slit toward the camera).
+#[derive(Component)]
+pub struct ObservatoryDome;
+
+fn spawn_observatory(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {
+    // A stone terrace with the round tower at the back and the astronomer's house beside it
+    box_part(p, &bank.cube, &pal.stone, [0.0, 0.10, 0.0], [w * 0.92, 0.20, d * 0.92]);
+    let (tx, tz) = (w * 0.14, -d * 0.12);
+    cyl_part(p, &bank.cylinder, &pal.stone, [tx, 0.80, tz], [1.12, 1.20, 1.12]);
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [tx, 0.24, tz], [1.18, 0.08, 1.18]);
+    cyl_part(p, &bank.cylinder, &pal.dark_stone, [tx, 1.40, tz], [1.22, 0.07, 1.22]);
+    // Door and narrow lit windows round the drum
+    box_part(p, &bank.cube, &pal.dark_oak, [tx, 0.48, tz + 0.555], [0.20, 0.34, 0.03]);
+    for (a, y) in [(0.55_f32, 0.98_f32), (-0.55, 0.98), (1.25, 0.70), (-1.25, 0.70), (0.0, 1.14)] {
+        box_part(p, &bank.cube, &pal.window, [tx + a.sin() * 0.565, y, tz + a.cos() * 0.565], [0.09, 0.18, 0.03]);
+    }
+    // The copper dome turns slowly; its shutter slit and the telescope turn with it
+    p.spawn((Transform::from_xyz(tx, 1.43, tz), Visibility::default(), RotorSpin { speed: 0.10 }, ObservatoryDome))
+        .with_children(|dome| {
+            dome.spawn((
+                Mesh3d(bank.dome.clone()),
+                MeshMaterial3d(pal.verdigris.clone()),
+                Transform::from_scale(Vec3::new(1.14, 0.95, 1.14)),
+            ));
+            // A copper ring where the dome sits on its rail
+            dome.spawn((
+                Mesh3d(bank.cylinder.clone()),
+                MeshMaterial3d(pal.copper.clone()),
+                Transform::from_xyz(0.0, 0.01, 0.0).with_scale(Vec3::new(1.19, 0.05, 1.19)),
+            ));
+            // The open shutter: a dark slit from the dome's crown down its seaward face,
+            // with the two shutter leaves standing proud on either side
+            dome.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(pal.coal_black.clone()),
+                Transform::from_xyz(0.0, 0.40, 0.40)
+                    .with_rotation(Quat::from_rotation_x(0.61))
+                    .with_scale(Vec3::new(0.21, 0.05, 0.58)),
+            ));
+            dome.spawn((
+                Mesh3d(bank.cube.clone()),
+                MeshMaterial3d(pal.coal_black.clone()),
+                Transform::from_xyz(0.0, 0.48, 0.08).with_scale(Vec3::new(0.21, 0.04, 0.32)),
+            ));
+            for side in [-1.0_f32, 1.0] {
+                dome.spawn((
+                    Mesh3d(bank.cube.clone()),
+                    MeshMaterial3d(pal.copper.clone()),
+                    Transform::from_xyz(side * 0.13, 0.41, 0.40)
+                        .with_rotation(Quat::from_rotation_x(0.61))
+                        .with_scale(Vec3::new(0.04, 0.07, 0.58)),
+                ));
+            }
+            // The great telescope looks out of the slit
+            let tilt = Quat::from_rotation_x(0.87);
+            dome.spawn((
+                Mesh3d(bank.cylinder.clone()),
+                MeshMaterial3d(pal.gold_brass.clone()),
+                Transform::from_xyz(0.0, 0.44, 0.40).with_rotation(tilt).with_scale(Vec3::new(0.12, 0.96, 0.12)),
+            ));
+            dome.spawn((
+                Mesh3d(bank.cylinder.clone()),
+                MeshMaterial3d(pal.cast_iron.clone()),
+                Transform::from_xyz(0.0, 0.75, 0.77).with_rotation(tilt).with_scale(Vec3::new(0.15, 0.08, 0.15)),
+            ));
+            dome.spawn((
+                Mesh3d(bank.sphere.clone()),
+                MeshMaterial3d(pal.copper.clone()),
+                Transform::from_xyz(0.0, 0.50, 0.0).with_scale(Vec3::splat(0.09)),
+            ));
+        });
+    // The astronomer's house: two storeys of plaster under slate, lit windows and a chimney
+    let (hx, hz) = (-w * 0.27, d * 0.16);
+    box_part(p, &bank.cube, &pal.plaster, [hx, 0.54, hz], [0.66, 0.68, 0.74]);
+    gable_part(p, bank, &pal.slate, [hx, 0.88, hz], [0.72, 0.34, 0.80], 0.0);
+    box_part(p, &bank.cube, &pal.dark_oak, [hx + 0.335, 0.40, hz + 0.12], [0.02, 0.28, 0.16]);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_stone, hz + 0.375, 0.68, &[hx - 0.16, hx + 0.16], 0.13, 0.16);
+    spawn_window_grid(p, bank, &pal.window, &pal.dark_stone, hz + 0.375, 0.38, &[hx - 0.16], 0.13, 0.16);
+    spawn_chimney(p, bank, &pal.brick, &pal.dark_stone, hx - 0.20, 0.90, hz - 0.22, 0.34, 0.10);
+    // An armillary sphere on a stone post in the front corner
+    let (ax, az) = (w * 0.34, d * 0.32);
+    cyl_part(p, &bank.cylinder, &pal.stone, [ax, 0.34, az], [0.12, 0.28, 0.12]);
+    p.spawn((Mesh3d(bank.sphere.clone()), MeshMaterial3d(pal.gold_brass.clone()), Transform::from_xyz(ax, 0.60, az).with_scale(Vec3::splat(0.08))));
+    for (rx, rz) in [(0.0_f32, 0.0_f32), (1.2, 0.0), (0.0, 1.2)] {
+        p.spawn((
+            Mesh3d(bank.cylinder.clone()),
+            MeshMaterial3d(pal.gold_brass.clone()),
+            Transform::from_xyz(ax, 0.60, az)
+                .with_rotation(Quat::from_euler(EulerRot::XYZ, rx, 0.0, rz + 0.4))
+                .with_scale(Vec3::new(0.26, 0.012, 0.26)),
+        ));
+    }
 }
 
 fn spawn_great_lighthouse(p: &mut ChildSpawnerCommands, bank: &AssetBank, pal: &Palette, w: f32, d: f32) {

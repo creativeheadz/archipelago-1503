@@ -86,3 +86,22 @@ train_cost = { gold = 110, steel = 1, tools = 1 }
 unlock_tier = "notables"
 color = [0.30, 0.34, 0.52]
 description = "A drilled soldier with a matchlock musket: slow to reload, hard-hitting, and good against walls."
+
+[[professions]]
+id = "indiaman"
+name = "East Indiaman"
+role = "ship"
+move_speed = 4.6
+carry_capacity = 40
+work_duration = 1.0
+max_hp = 460
+attack_damage = 18
+attack_range = 5.0
+attack_cooldown = 2.2
+building_damage_mult = 0.6
+train_time = 16.0
+train_cost = { gold = 480, wood = 30, cloth = 8, tools = 4 }
+unlock_tier = "notables"
+trade_dividend_bonus = 0.5
+color = [0.30, 0.22, 0.16]
+description = "A great three-masted merchantman with a gilded stern gallery. She carries forty loads, has two and a half times a cog's strength, and every Indiaman in the fleet raises the income from trade pacts by half, up to two and a half times."
