@@ -2117,6 +2117,8 @@ pub fn draw_hud(
             .resizable(false)
             .default_width(400.0)
             .show(ctx, |ui| {
+                ui.set_max_width(400.0);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.vertical_centered_justified(|ui| {
                     if ui
                         .button(

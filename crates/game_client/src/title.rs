@@ -52,8 +52,38 @@ pub fn save_line(entry: &SaveEntry) -> String {
 }
 
 fn big_button(ui: &mut egui::Ui, label: &str, sub: Option<&str>, enabled: bool) -> egui::Response {
-    let h = if sub.is_some() { 54.0 } else { 40.0 };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(PANEL_W - 40.0, h), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    const PAD_X: f32 = 16.0;
+    const PAD_Y: f32 = 8.5;
+    const LINE_GAP: f32 = 3.0;
+
+    let btn_w = ui.available_width().min(PANEL_W - 40.0).max(160.0);
+    let text_w = (btn_w - PAD_X * 2.0).max(60.0);
+    let title_galley = ui.painter().layout(
+        label.to_owned(),
+        egui::FontId::proportional(18.0),
+        Color32::PLACEHOLDER,
+        text_w,
+    );
+    let sub_galley = sub.map(|s| {
+        ui.painter().layout(
+            s.to_owned(),
+            egui::FontId::proportional(13.0),
+            Color32::PLACEHOLDER,
+            text_w,
+        )
+    });
+    let title_h = title_galley.size().y;
+    let content_h = match &sub_galley {
+        Some(sg) => title_h + LINE_GAP + sg.size().y,
+        None => title_h,
+    };
+    let min_h = if sub_galley.is_some() { 54.0 } else { 40.0 };
+    let h = (content_h + PAD_Y * 2.0).ceil().max(min_h);
+
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(btn_w, h),
+        if enabled { egui::Sense::click() } else { egui::Sense::hover() },
+    );
     let hovered = enabled && resp.hovered();
     let fill = if hovered { OAK_CARD_HOVER } else { OAK_CARD };
     let p = ui.painter();
@@ -65,21 +95,19 @@ fn big_button(ui: &mut egui::Ui, label: &str, sub: Option<&str>, enabled: bool) 
         egui::StrokeKind::Inside,
     );
     let text_col = if enabled { PARCHMENT } else { PARCHMENT_DIM.gamma_multiply(0.7) };
-    let title_y = if sub.is_some() { rect.top() + 17.0 } else { rect.center().y };
-    p.text(
-        egui::pos2(rect.left() + 16.0, title_y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(18.0),
+    let top_y = (rect.center().y - content_h * 0.5).max(rect.top() + 4.0);
+    let cp = ui.painter_at(rect.shrink(2.0));
+    cp.galley(
+        egui::pos2(rect.left() + PAD_X, top_y),
+        title_galley,
         if hovered { BRASS_BRIGHT } else { text_col },
     );
-    if let Some(sub) = sub {
-        p.text(
-            egui::pos2(rect.left() + 16.0, rect.top() + 38.0),
-            egui::Align2::LEFT_CENTER,
-            sub,
-            egui::FontId::proportional(13.0),
-            PARCHMENT_DIM,
+    if let Some(sg) = sub_galley {
+        let sub_col = if enabled { PARCHMENT_DIM } else { PARCHMENT_DIM.gamma_multiply(0.7) };
+        cp.galley(
+            egui::pos2(rect.left() + PAD_X, top_y + title_h + LINE_GAP),
+            sg,
+            sub_col,
         );
     }
     if hovered {
@@ -137,6 +165,7 @@ pub fn draw_title(ctx: &egui::Context, ui_state: &mut UiState, sim: &Simulation,
                 .inner_margin(egui::Margin::same(20))
                 .show(ui, |ui| {
                     ui.set_width(PANEL_W - 40.0);
+                    ui.set_max_width(PANEL_W - 40.0);
                     ui.set_max_height(max_h);
                     heading(ui);
                     match ui_state.title_page {
@@ -337,5 +366,44 @@ mod tests {
             }),
         };
         assert_eq!(save_line(&entry), "Guildfolk · Summer 1551 · Large · 212 people · autosave");
+    }
+
+    #[test]
+    fn long_save_subtitles_wrap_inside_menu_buttons() {
+        let ctx = egui::Context::default();
+        let mut short_rect = egui::Rect::NOTHING;
+        let mut long_rect = egui::Rect::NOTHING;
+        let long_sub = "Autosave #3 · Digital Citizens · Autumn 2025 · Continental (320×240) · 364 people · autosave";
+        let mut long_galley_w = 0.0_f32;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_width(PANEL_W - 40.0);
+            ui.set_max_width(PANEL_W - 40.0);
+            short_rect = big_button(ui, "Load a Saved Realm", Some("6 saved realms"), true).rect;
+            long_rect = big_button(ui, "Continue", Some(long_sub), true).rect;
+            long_galley_w = ui
+                .painter()
+                .layout(
+                    long_sub.to_owned(),
+                    egui::FontId::proportional(13.0),
+                    Color32::PLACEHOLDER,
+                    (PANEL_W - 40.0) - 32.0,
+                )
+                .size()
+                .x;
+        });
+        out.textures_delta.clear();
+        assert!((short_rect.width() - (PANEL_W - 40.0)).abs() < 1.0);
+        assert!((long_rect.width() - (PANEL_W - 40.0)).abs() < 1.0);
+        assert!(
+            long_galley_w <= (PANEL_W - 40.0) - 32.0 + 0.5,
+            "wrapped subtitle width {} exceeded button inner width",
+            long_galley_w
+        );
+        assert!(
+            long_rect.height() > short_rect.height(),
+            "wrapped subtitle should grow button height ({} vs {})",
+            long_rect.height(),
+            short_rect.height()
+        );
     }
 }

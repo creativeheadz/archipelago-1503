@@ -249,6 +249,7 @@ struct DayKey {
 }
 
 const SUN_YAW: f32 = 0.72;
+const SUN_ELEV: f32 = 0.78;
 const MOON_YAW: f32 = SUN_YAW + 1.4;
 
 const DAY_KEYS: [DayKey; 8] = [
@@ -382,10 +383,21 @@ pub fn update_sky(
     clear.0 = rgb(look.clear + Vec3::new(0.40, 0.42, 0.48) * f);
     ambient.color = rgb(look.ambient_color.lerp(Vec3::ONE, f));
     ambient.brightness = look.ambient + 2400.0 * f;
+    // Keep the shadow-casting directional light on a steady bearing during live play so
+    // origin-pivoted shadow cascades stay texel-locked across large maps instead of sweeping
+    // across shadow texels every frame. Fixed-time showcase shots still use their posed angle.
+    let (want_yaw, want_elev) = if sky.fixed_time.is_some() {
+        (sun_yaw, sun_elev)
+    } else {
+        (SUN_YAW, SUN_ELEV)
+    };
+    let want_rot = Quat::from_euler(EulerRot::YXZ, want_yaw, -want_elev, 0.0);
     for (mut sun, mut tf) in &mut sun_q {
         sun.color = rgb(look.sun_color.lerp(Vec3::new(0.92, 0.95, 1.0), f));
         sun.illuminance = look.sun + 9000.0 * f;
-        tf.rotation = Quat::from_euler(EulerRot::YXZ, sun_yaw, -sun_elev, 0.0);
+        if tf.rotation.angle_between(want_rot) > 1e-5 {
+            tf.rotation = want_rot;
+        }
     }
     for mut fog in &mut fog_q {
         fog.color = rgb(look.fog_color + Vec3::splat(0.25) * f).with_alpha(1.0);

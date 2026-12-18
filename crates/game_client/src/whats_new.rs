@@ -14,6 +14,20 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.25",
+        title: "Steady Shadows and Wrapped Menu Cards",
+        highlights: &[
+            "Title screen and load-realm buttons now word-wrap long save lines and realm names cleanly inside their brass borders, expanding in height instead of spilling out across the map.",
+            "Shadows stay rock-steady across every map size and game speed: the directional sun light holds a steady south-west bearing during live play while the sky, sunlight warmth, dusk glow, moonlight, windows and Great Lighthouse beams run through the ten-minute day and night.",
+            "Shadow cascades are upgraded to 4096-texel resolution and tuned for the orbital city-builder camera, keeping the whole town inside a crisp near cascade without a cascade seam running through default zoom.",
+            "Flat ground roads, coastal shoals and the breathing sea plane no longer cast self-shadowing depth noise across the shore.",
+        ],
+        test_it: &[
+            "Open the Title Screen with a late-age Continental save in the list: verify the Continue and Load a Saved Realm subtitles wrap neatly inside their brass button boxes.",
+            "Load a Continental or Large save and watch building, tree and townsfolk shadows at 1x and 4x speed while still, panning and rotating the camera: shadows stay crisp and completely free of high-frequency twitching.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.24",
         title: "The Cathedral and the Guildhall",
         highlights: &[

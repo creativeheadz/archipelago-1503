@@ -22,6 +22,7 @@ use autosave::{
 };
 use bevy::app::AppExit;
 use bevy::camera::{CameraOutputMode, visibility::RenderLayers};
+use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::render::render_resource::BlendState;
@@ -173,6 +174,7 @@ fn main() {
             brightness: 520.0,
             ..default()
         })
+        .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(GameSim {
             sim,
             packs_dir,
@@ -255,8 +257,18 @@ fn setup_scene(
             color: Color::srgb(1.0, 0.93, 0.80),
             illuminance: 16500.0,
             shadow_maps_enabled: true,
+            shadow_depth_bias: 0.025,
+            shadow_normal_bias: 1.6,
             ..default()
         },
+        CascadeShadowConfigBuilder {
+            num_cascades: 4,
+            minimum_distance: 3.0,
+            first_cascade_far_bound: 36.0,
+            maximum_distance: 160.0,
+            overlap_proportion: 0.25,
+        }
+        .build(),
         sky::SunLight,
         Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.72, -0.78, 0.0)),
     ));

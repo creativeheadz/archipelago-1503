@@ -173,6 +173,7 @@ pub fn init_asset_bank(
         Mesh3d(bank.plane.clone()),
         MeshMaterial3d(bank.mat_water.clone()),
         Transform::from_xyz(w * 0.5, 0.0, h * 0.5).with_scale(Vec3::new(w + 120.0, 1.0, h + 120.0)),
+        NotShadowCaster,
         WaterPlaneMarker,
     ));
 
@@ -492,6 +493,7 @@ pub fn sync_world_visuals(
                         MeshMaterial3d(bank.mat_dirt_road.clone()),
                         Transform::from_xyz(wx, wy + 0.02, wz)
                             .with_scale(Vec3::new(1.0, 0.04, 1.0)),
+                        NotShadowCaster,
                         TileProp,
                     ))
                     .id()
@@ -504,6 +506,7 @@ pub fn sync_world_visuals(
                         MeshMaterial3d(bank.mat_road.clone()),
                         Transform::from_xyz(wx, wy + 0.035, wz)
                             .with_scale(Vec3::new(0.97, 0.07, 0.97)),
+                        NotShadowCaster,
                         TileProp,
                     ))
                     .id()
@@ -826,6 +829,7 @@ pub fn sync_world_visuals(
                         Mesh3d(bank.cylinder.clone()),
                         MeshMaterial3d(bank.mat_fish.clone()),
                         Transform::from_xyz(wx, 0.01, wz).with_scale(Vec3::new(0.42, 0.015, 0.42)),
+                        NotShadowCaster,
                         TileProp,
                     ))
                     .id()

@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.24`)
+# Archipelago (`v0.2.25`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.24)
+## Screenshots (In-Game v0.2.25)
 
 ### The Cathedral Rising: the Spire Going Up in Scaffolding, with Its Four Stages in the Inspector
 ![The Cathedral Rising](assets/screenshots/the_cathedral_rising.png)
@@ -95,7 +95,7 @@ You can also build the AppImage locally from source anytime:
 - **The Chronicle (story, calendar & milestones):**
   - The realm keeps a **calendar** from the spring of 1480. It waits at the end of an age and jumps ahead when your first houses reach the next: 1494 Homesteaders, 1512 Townsfolk, 1545 Guildfolk, 1688 Notables, 1834 Machinists, 1905 Engineers, 1996 Digital Citizens.
   - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a comet over the isles, a bursting boiler, the first broadcast, a tram strike, the first picture show, the network. Choices trade goods and gold, lift taxes for a while, sway your neighbours, mend the fleet or end a drought; each letter has a choice that costs nothing.
-  - **Day and night:** a ten-minute day runs from a misty morning through the golden afternoon to a peach dusk and a deep blue night. The sun crosses the sky and shadows swing with it; after dark the windows glow, and the **Great Lighthouse** sweeps two beams over the sea. The top bar names the hour beside the weather. **Hold the afternoon light** in the Game Menu keeps the golden afternoon.
+  - **Day and night:** a ten-minute day runs from a misty morning through the golden afternoon to a peach dusk and a deep blue night, with crisp, steady 4096-texel cascaded shadows across every map size; after dark the windows glow, and the **Great Lighthouse** sweeps two beams over the sea. The top bar names the hour beside the weather. **Hold the afternoon light** in the Game Menu keeps the golden afternoon.
   - **Weather and bad news:** fair days are broken by **rain** (fields and pastures work faster), **drought** (they bring in half) and **storms** (dark skies, slanting rain, lightning and thunder; fishers stay ashore and ships out at sea are battered, though never sunk). Ships at a Contor's or Shipyard's quay ride a storm out and are mended there; the **Great Lighthouse's** light keeps ships safe far out. Storms and droughts bring letters with bad news for every age, from a boat on the bar to power lines down in the gale. The weather sits in the top bar beside the wind, and an **Observatory** forecasts what comes next.
   - **Fire:** now and then a spark catches in a timber house or a hot workshop (charcoal, smelting, brewing, glass, gas). The bell rings, the building burns with flames and smoke and does no work, and with nobody to fight it the fire leaps to its neighbours. Buildings lose strength but never burn down. A **Fire Watch** (bell tower, pump cart, ladders) puts out any fire in its reach in moments; a **Well** halves a fire's time and reach. Drought makes fires likelier, rain puts them out, and an orange alert under the top bar takes you to each fire.
   - **Fever:** now and then a household falls ill. A yellow flag goes up by its door, it pays no taxes until it is well, and the fever can pass along a crowded street. Nobody dies of it. Early timber homes and the factory terraces of the Machinists catch it most. A **Physician's House** (green door, herb beds, a mortar and pestle sign) has a household in its reach well in moments and stops the fever passing on; a **Bathhouse** (dome, columned porch, plunge pool) keeps most fevers away; clean water from a **Well** helps a little. Drought makes fever likelier, and a yellow alert under the top bar takes you to each sick house.
