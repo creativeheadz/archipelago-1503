@@ -1221,8 +1221,17 @@ pub fn tick_showcase_screenshots(
                     b.burning = 500.0;
                 }
             }
+            let covered = r
+                .fire_houses
+                .first()
+                .and_then(|id| game.sim.buildings.iter().find(|b| b.id == *id))
+                .is_some_and(|b| game.sim.fire_cover(b, "fire_watch"));
             ui.status_banner = Some((
-                "Fire in a Founders' house, out of the Fire Watch's reach.".to_string(),
+                if covered {
+                    "Fire in a Founders' house. The Fire Watch is on its way.".to_string()
+                } else {
+                    "Fire in a Founders' house, out of the Fire Watch's reach.".to_string()
+                },
                 30.0,
             ));
             if step == 410 {

@@ -14,6 +14,20 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.26",
+        title: "Masons at the Cathedral and the Fire Brigade in Action",
+        highlights: &[
+            "The Cathedral worksite is now alive throughout every stage: three stonemasons in leather aprons hammer with mallets and chisels at a banker bench, in the trenches and up on the scaffolding walks, while a carrier hauls dressed stone blocks from the yard to the crane.",
+            "The treadwheel crane now has a six-spoked wooden wheel that turns in time with the hoist as its mast and jib slew over the church, lifting and lowering a slung ashlar block while each stage's stonework rises smoothly from start to finish (with zero foundation Z-fighting).",
+            "Fire Watches now visibly fight fires in their 11-tile reach: the tower bell swings, the yard pump works, and a two-man brigade in crimson coats and brass helmets rolls a hand-pump up to the burning building, throwing an arcing stream of water onto the roof until the fire is out.",
+            "Selecting a Fire Watch now counts how many flammable buildings it guards and how many fires its brigade is dousing, and town buildings stop throwing up flames and dark smoke the moment their fire is extinguished.",
+        ],
+        test_it: &[
+            "Load a save with Guildfolk, lay out the Cathedral (Civic tab) and zoom in: watch the spoked treadwheel turn, the crane slew and hoist stone, a carrier haul blocks, three masons hammer, and the foundation courses & crypt piers rise smoothly without slab twitching.",
+            "Wait for a town fire (or build a Fire Watch within 11 tiles of a burning building): watch the Fire Watch bell swing, two firefighters pump a hand-engine outside the burning house and arc a stream of water onto the roof until the flames go out cleanly, and click the Fire Watch to read its coverage count.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.25",
         title: "Steady Shadows and Wrapped Menu Cards",
         highlights: &[

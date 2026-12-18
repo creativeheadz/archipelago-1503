@@ -1380,6 +1380,67 @@ pub fn draw_hud(
                                                 .color(egui::Color32::from_rgb(150, 206, 132)),
                                             );
                                         }
+                                        if def.service_tags.iter().any(|t| t == "fire_watch") {
+                                            let (wx, wy) = b.center();
+                                            let r2 = def.influence_radius.powi(2);
+                                            let mut guarded = 0usize;
+                                            let mut fighting = 0usize;
+                                            for o in &game.sim.buildings {
+                                                if o.id == b.id || o.owner_culture_id.is_some() {
+                                                    continue;
+                                                }
+                                                let (ox, oy) = o.center();
+                                                if (ox - wx).powi(2) + (oy - wy).powi(2) <= r2 {
+                                                    if game.sim.fire_risk(o) > 0.0 {
+                                                        guarded += 1;
+                                                    }
+                                                    if o.burning > 0.0 {
+                                                        fighting += 1;
+                                                    }
+                                                }
+                                            }
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "Puts out fires within {:.0} tiles in moments and stops them spreading.",
+                                                    def.influence_radius
+                                                ))
+                                                .size(12.5)
+                                                .color(egui::Color32::from_rgb(214, 186, 150)),
+                                            );
+                                            let (status, col) = if b.paused {
+                                                (
+                                                    "Watch paused — brigade off duty.".to_string(),
+                                                    egui::Color32::from_rgb(236, 150, 110),
+                                                )
+                                            } else if fighting > 0 {
+                                                (
+                                                    format!(
+                                                        "Brigade in action: dousing {} {} in reach!",
+                                                        fighting,
+                                                        if fighting == 1 { "fire" } else { "fires" }
+                                                    ),
+                                                    egui::Color32::from_rgb(246, 150, 82),
+                                                )
+                                            } else if guarded > 0 {
+                                                (
+                                                    format!(
+                                                        "Guarding {} flammable {} in reach.",
+                                                        guarded,
+                                                        if guarded == 1 { "building" } else { "buildings" }
+                                                    ),
+                                                    egui::Color32::from_rgb(150, 206, 132),
+                                                )
+                                            } else {
+                                                (
+                                                    format!(
+                                                        "No flammable buildings within {:.0} tiles — build closer to houses or workshops.",
+                                                        def.influence_radius
+                                                    ),
+                                                    PARCHMENT_DIM,
+                                                )
+                                            };
+                                            ui.label(egui::RichText::new(status).size(12.0).color(col));
+                                        }
                                     }
                                 }
 

@@ -1279,7 +1279,11 @@ pub fn sync_entities_and_fx(
             let ratio = b.hp_ratio();
             let t = game.sim.map.get(b.tile_x, b.tile_y);
             let burning = b.burning > 0.0;
-            if (ratio >= 0.6 && !burning) || !t.explored {
+            // Siege smoke and flames only belong on buildings damaged in combat; a town building
+            // whose fire was just put out by the Fire Watch stops burning at once even if its
+            // timbers are still charred below 60% strength.
+            let siege_damaged = (b.owner_culture_id.is_some() || game.sim.combat_heat > 0.0) && ratio < 0.6;
+            if (!siege_damaged && !burning) || !t.explored {
                 continue;
             }
             let (cx, cz) = b.center();
@@ -1332,7 +1336,7 @@ pub fn sync_entities_and_fx(
                     ));
                 }
             }
-            if ratio < 0.3 {
+            if siege_damaged && ratio < 0.3 {
                 commands.spawn((
                     Mesh3d(bank.sphere.clone()),
                     MeshMaterial3d(flame_mat.clone()),
@@ -3123,6 +3127,294 @@ pub fn update_fire_glow(
                 seed: b.id as f32 * 1.37,
             },
         ));
+    }
+}
+
+/// A Fire Watch brigade crew pitched outside a burning building, working a hand-pump and
+/// throwing an arcing stream of water onto the flames until the fire is out.
+#[derive(Component)]
+pub struct FireBrigadeCrew {
+    building_id: u32,
+}
+
+#[derive(Component)]
+pub struct BrigadePumpRocker {
+    seed: f32,
+    clock: f32,
+}
+
+#[derive(Component)]
+pub struct BrigadeWaterParcel {
+    phase: f32,
+    seed: f32,
+    clock: f32,
+    nozzle: Vec3,
+    target: Vec3,
+}
+
+pub struct BrigadeKit {
+    cube: Handle<Mesh>,
+    cylinder: Handle<Mesh>,
+    sphere: Handle<Mesh>,
+    crimson: Handle<StandardMaterial>,
+    dark_oak: Handle<StandardMaterial>,
+    brass: Handle<StandardMaterial>,
+    trouser: Handle<StandardMaterial>,
+    skin: Handle<StandardMaterial>,
+    water: Handle<StandardMaterial>,
+    spray: Handle<StandardMaterial>,
+}
+
+#[allow(clippy::type_complexity)]
+pub fn update_fire_brigades(
+    mut commands: Commands,
+    game: Res<GameSim>,
+    crew_q: Query<(Entity, &FireBrigadeCrew)>,
+    mut anim_set: ParamSet<(
+        Query<(&mut Transform, &mut BrigadePumpRocker)>,
+        Query<(&mut Transform, &mut BrigadeWaterParcel)>,
+    )>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut kit: Local<Option<BrigadeKit>>,
+    time: Res<Time>,
+) {
+    let dt = if game.sim.paused { 0.0 } else { time.delta_secs().min(0.1) };
+    for (mut tf, mut rocker) in &mut anim_set.p0() {
+        rocker.clock += dt;
+        let tilt = (rocker.clock * 12.5 + rocker.seed).sin() * 0.38;
+        tf.rotation = Quat::from_rotation_x(tilt);
+    }
+    for (mut tf, mut p) in &mut anim_set.p1() {
+        p.clock += dt;
+        let u = (p.clock * 2.5 + p.phase).fract();
+        let arc = 4.0 * u * (1.0 - u) * 0.78;
+        let sway = (u * 10.0 + p.seed + p.clock * 6.0).sin() * 0.035 * u;
+        let pos = p.nozzle.lerp(p.target, u) + Vec3::new(sway, arc, 0.0);
+        let s = 0.07 + 0.13 * u * u;
+        tf.translation = pos;
+        tf.scale = Vec3::new(s, s, s * (1.35 - 0.35 * u));
+    }
+
+    let mut active = std::collections::HashSet::new();
+    for (e, crew) in &crew_q {
+        let still = game
+            .sim
+            .buildings
+            .iter()
+            .any(|b| b.id == crew.building_id && b.burning > 0.0 && game.sim.fire_cover(b, "fire_watch"));
+        if still {
+            active.insert(crew.building_id);
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+
+    let fighting: Vec<_> = game
+        .sim
+        .buildings
+        .iter()
+        .filter(|b| b.burning > 0.0 && !active.contains(&b.id) && game.sim.fire_cover(b, "fire_watch"))
+        .collect();
+    if fighting.is_empty() {
+        return;
+    }
+
+    let k = kit.get_or_insert_with(|| BrigadeKit {
+        cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+        cylinder: meshes.add(Cylinder::new(0.5, 1.0)),
+        sphere: meshes.add(Sphere::new(0.5)),
+        crimson: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.80, 0.20, 0.18),
+            perceptual_roughness: 0.75,
+            ..default()
+        }),
+        dark_oak: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.32, 0.21, 0.13),
+            perceptual_roughness: 0.88,
+            ..default()
+        }),
+        brass: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.90, 0.74, 0.28),
+            metallic: 0.55,
+            perceptual_roughness: 0.35,
+            ..default()
+        }),
+        trouser: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.18, 0.18, 0.22),
+            perceptual_roughness: 0.90,
+            ..default()
+        }),
+        skin: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.91, 0.76, 0.62),
+            perceptual_roughness: 0.85,
+            ..default()
+        }),
+        water: materials.add(StandardMaterial {
+            base_color: Color::srgba(0.62, 0.90, 1.0, 0.90),
+            emissive: LinearRgba::new(0.55, 1.25, 1.85, 1.0),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        }),
+        spray: materials.add(StandardMaterial {
+            base_color: Color::srgba(0.88, 0.96, 1.0, 0.72),
+            emissive: LinearRgba::new(0.75, 1.10, 1.40, 1.0),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        }),
+    });
+
+    for b in fighting {
+        let tile = game.sim.map.get(b.tile_x, b.tile_y);
+        if !tile.explored {
+            continue;
+        }
+        let (cx, cz) = b.center();
+        let ground = crate::world_render::tile_surface_y(tile.terrain, tile.elevation);
+        // Pitch the pump crew on the side facing the nearest Fire Watch covering this building
+        let watch_pos = game
+            .sim
+            .buildings
+            .iter()
+            .filter(|o| {
+                o.owner_culture_id.is_none()
+                    && !o.paused
+                    && game
+                        .sim
+                        .registry
+                        .buildings
+                        .get(&o.def_id)
+                        .is_some_and(|d| d.service_tags.iter().any(|t| t == "fire_watch"))
+            })
+            .map(|o| o.center())
+            .min_by(|a, c| {
+                let da = (a.0 - cx).powi(2) + (a.1 - cz).powi(2);
+                let dc = (c.0 - cx).powi(2) + (c.1 - cz).powi(2);
+                da.total_cmp(&dc)
+            })
+            .unwrap_or((cx, cz + 3.0));
+        let away = Vec2::new(watch_pos.0 - cx, watch_pos.1 - cz).try_normalize().unwrap_or(Vec2::Y);
+        let stand_dist = (b.width.max(b.height) as f32) * 0.5 + 0.55;
+        let crew_pos = Vec3::new(cx + away.x * stand_dist, ground, cz + away.y * stand_dist);
+        // Local +Z aims straight at the burning building
+        let yaw = (-away.x).atan2(-away.y);
+        let seed = b.id as f32 * 0.91;
+
+        commands
+            .spawn((
+                Transform::from_translation(crew_pos).with_rotation(Quat::from_rotation_y(yaw)),
+                Visibility::default(),
+                FireBrigadeCrew { building_id: b.id },
+            ))
+            .with_children(|p| {
+                // Red hand-pump engine rolled up to the street
+                let px = -0.22_f32;
+                let pz = -0.06_f32;
+                p.spawn((
+                    Mesh3d(k.cube.clone()),
+                    MeshMaterial3d(k.crimson.clone()),
+                    Transform::from_xyz(px, 0.24, pz).with_scale(Vec3::new(0.28, 0.18, 0.44)),
+                ));
+                p.spawn((
+                    Mesh3d(k.cylinder.clone()),
+                    MeshMaterial3d(k.brass.clone()),
+                    Transform::from_xyz(px, 0.40, pz).with_scale(Vec3::new(0.11, 0.20, 0.11)),
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    p.spawn((
+                        Mesh3d(k.cylinder.clone()),
+                        MeshMaterial3d(k.dark_oak.clone()),
+                        Transform::from_xyz(px + side * 0.16, 0.16, pz)
+                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2))
+                            .with_scale(Vec3::new(0.26, 0.04, 0.26)),
+                    ));
+                }
+                // Pumping rocker arm worked rapidly up and down
+                p.spawn((
+                    Transform::from_xyz(px, 0.51, pz),
+                    Visibility::default(),
+                    BrigadePumpRocker { seed, clock: 0.0 },
+                ))
+                .with_children(|r| {
+                    r.spawn((
+                        Mesh3d(k.cube.clone()),
+                        MeshMaterial3d(k.dark_oak.clone()),
+                        Transform::from_scale(Vec3::new(0.04, 0.04, 0.46)),
+                    ));
+                });
+
+                // Two firefighters in crimson brigade coats & brass helmets (pumper + hoseman)
+                for (fx, fz, holding_nozzle) in [(px, pz - 0.34, false), (0.18, 0.10, true)] {
+                    for lx in [-0.055_f32, 0.055] {
+                        p.spawn((
+                            Mesh3d(k.cube.clone()),
+                            MeshMaterial3d(k.trouser.clone()),
+                            Transform::from_xyz(fx + lx, 0.11, fz).with_scale(Vec3::new(0.07, 0.22, 0.08)),
+                        ));
+                    }
+                    p.spawn((
+                        Mesh3d(k.cube.clone()),
+                        MeshMaterial3d(k.crimson.clone()),
+                        Transform::from_xyz(fx, 0.33, fz).with_scale(Vec3::new(0.21, 0.24, 0.14)),
+                    ));
+                    p.spawn((
+                        Mesh3d(k.cube.clone()),
+                        MeshMaterial3d(k.skin.clone()),
+                        Transform::from_xyz(fx, 0.51, fz).with_scale(Vec3::splat(0.135)),
+                    ));
+                    // Dark leather fire helmet with brass comb
+                    p.spawn((
+                        Mesh3d(k.sphere.clone()),
+                        MeshMaterial3d(k.trouser.clone()),
+                        Transform::from_xyz(fx, 0.57, fz).with_scale(Vec3::new(0.17, 0.11, 0.19)),
+                    ));
+                    p.spawn((
+                        Mesh3d(k.cube.clone()),
+                        MeshMaterial3d(k.brass.clone()),
+                        Transform::from_xyz(fx, 0.62, fz).with_scale(Vec3::new(0.03, 0.05, 0.15)),
+                    ));
+                    if holding_nozzle {
+                        // Canvas hose from pump to brass playpipe nozzle aimed at the roof
+                        p.spawn((
+                            Mesh3d(k.cube.clone()),
+                            MeshMaterial3d(k.dark_oak.clone()),
+                            Transform::from_xyz(0.0, 0.26, 0.02)
+                                .with_rotation(Quat::from_rotation_y(0.95))
+                                .with_scale(Vec3::new(0.04, 0.04, 0.44)),
+                        ));
+                        p.spawn((
+                            Mesh3d(k.cylinder.clone()),
+                            MeshMaterial3d(k.brass.clone()),
+                            Transform::from_xyz(fx, 0.43, fz + 0.19)
+                                .with_rotation(Quat::from_rotation_x(0.95))
+                                .with_scale(Vec3::new(0.05, 0.32, 0.05)),
+                        ));
+                    }
+                }
+
+                // Arcing stream of water parcels from nozzle into the burning roof
+                let nozzle = Vec3::new(0.18, 0.52, 0.32);
+                let target = Vec3::new(0.0, 1.10, stand_dist * 0.88);
+                let n = 14;
+                for i in 0..n {
+                    let mat = if i % 3 == 0 { k.spray.clone() } else { k.water.clone() };
+                    p.spawn((
+                        Mesh3d(k.sphere.clone()),
+                        MeshMaterial3d(mat),
+                        Transform::from_translation(nozzle).with_scale(Vec3::splat(0.09)),
+                        NotShadowCaster,
+                        BrigadeWaterParcel {
+                            phase: i as f32 / n as f32,
+                            seed: seed + i as f32 * 0.37,
+                            clock: 0.0,
+                            nozzle,
+                            target,
+                        },
+                    ));
+                }
+            });
     }
 }
 

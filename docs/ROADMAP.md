@@ -67,7 +67,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -440,6 +440,15 @@ lighthouse beams progress smoothly.
 Select it and click Begin the nave walls; watch the walls rise in their scaffolding, then
 raise the roof and the spire. Build a Guildhall beside a Toolmaker and select it: it counts
 the workshops it speeds.
+
+**Test it (v0.2.26 — live Cathedral construction & Fire Watch brigade).** Lay out the Cathedral
+and zoom in on Stage 1: watch the spoked treadwheel spin, the crane jib slew and hoist stone, a
+labourer haul blocks from the west stack, three masons hammer, and the foundation walls and
+crypt piers rise smoothly without slab flicker. Build a Fire Watch within 11 tiles of houses or
+an active fire: click the Fire Watch to read its guarded-building count, and when a fire burns
+in reach watch the tower bell swing and two crimson-coated firefighters pump an arcing stream of
+water onto the burning roof until the flames go out cleanly (even if the house dropped below
+30% HP).
 - [x] **ERA-02** Ornaments: trees, hedges, fountains, statues, with an attractiveness effect.
   *Shipped in v0.2.22: a Gardens tab (`BuildingCategory::Ornament`) with a Shade Tree, Box
   Hedge, Flower Beds, Fountain (also a `well`) and Statue of the First Governor. `beauty` on
