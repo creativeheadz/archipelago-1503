@@ -79,13 +79,10 @@ jobs:
           Copy-Item -Recurse data dist/archipelago-1503-windows-x86_64/data
           Copy-Item -Recurse assets dist/archipelago-1503-windows-x86_64/assets
 
-      # Microsoft Artifact Signing (Old Forge Technologies). Self-activating via OIDC:
-      # once the Entra ID federated credential for repo:creativeheadz/archipelago-1503:ref:refs/tags/v*
-      # is present on wegweiser-ci-signing, login succeeds and signs both the game binary and Setup.exe.
+      # Microsoft Artifact Signing (Old Forge Technologies) via OIDC federated credential
+      # github-archipelago-release-tags on wegweiser-ci-signing.
       - name: Azure login for Microsoft Artifact Signing (OIDC)
-        id: azlogin
         if: env.AZURE_CLIENT_ID != ''
-        continue-on-error: true
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -93,7 +90,7 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Sign archipelago-1503.exe (Microsoft Artifact Signing)
-        if: steps.azlogin.outcome == 'success'
+        if: env.AZURE_CLIENT_ID != ''
         uses: azure/artifact-signing-action@v2
         with:
           endpoint: ${{ secrets.SIGNING_ENDPOINT }}
@@ -122,7 +119,7 @@ jobs:
           & $iscc "/DAppVersion=$version" "/O$outDir" packaging/windows/archipelago-1503.iss
 
       - name: Sign Windows Setup installer (Microsoft Artifact Signing)
-        if: steps.azlogin.outcome == 'success'
+        if: env.AZURE_CLIENT_ID != ''
         uses: azure/artifact-signing-action@v2
         with:
           endpoint: ${{ secrets.SIGNING_ENDPOINT }}
@@ -135,7 +132,7 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Verify Authenticode signatures
-        if: steps.azlogin.outcome == 'success'
+        if: env.AZURE_CLIENT_ID != ''
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -164,7 +161,7 @@ jobs:
 
   macos-dmg:
     name: macOS ${{ matrix.label }} DMG
-    runs-on: macos-15
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
