@@ -35,3 +35,9 @@ bevy = { version = "0.19.0", default-features = false, features = [
     "picking",
 ] }
 bevy_egui = "0.42.0"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+cpal = "0.18"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }

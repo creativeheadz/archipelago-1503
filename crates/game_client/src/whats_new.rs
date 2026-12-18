@@ -14,6 +14,20 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.27",
+        title: "Windows Installer, macOS Disk Images and Native Cross-Platform Sound",
+        highlights: &[
+            "Every GitHub Release now ships prebuilt downloads for Windows, macOS and Linux: a per-user Windows x86_64 installer (Setup .exe, no admin prompt required) plus portable .zip, macOS .dmg disk images containing Archipelago.app for both Apple Silicon (M1–M4) and Intel Macs, and the Linux AppImage + tarball.",
+            "Windows and macOS now run the full real-time stereo audio mixer directly through CoreAudio and WASAPI (cpal): all 10 built-in medieval tracks, ocean waves, rain hiss, thunder, battle music crossfades, Old Forge Radio live streaming, custom music folders and category volume sliders work natively without helper subprocesses.",
+            "Windows release builds now carry the Archipelago icon, launch cleanly without a background console window, store saves in %LOCALAPPDATA%\\archipelago-1503, and support in-game pack & asset syncing without path-separator mismatches.",
+            "macOS Archipelago.app bundles load their embedded packs & assets straight from Contents/Resources, store saves in ~/Library/Application Support/archipelago-1503, and the in-game Updates window links directly to the matching installer, DMG or AppImage for your OS and CPU.",
+        ],
+        test_it: &[
+            "Open the GitHub Releases page for v0.2.27 and verify all six prebuilt assets are published: Windows Setup .exe + .zip, macOS arm64 .dmg + x86_64 .dmg, and Linux AppImage + .tar.gz.",
+            "Click Updates in the top bar (or open Game Menu -> What's New) to inspect the platform-aware release check and verify live pack syncing and audio playback.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.26",
         title: "Masons at the Cathedral and the Fire Brigade in Action",
         highlights: &[

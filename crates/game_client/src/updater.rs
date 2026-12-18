@@ -62,6 +62,7 @@ pub struct UpdaterSnapshot {
     pub remote_commit_message: Option<String>,
     pub remote_release_tag: Option<String>,
     pub remote_appimage_url: Option<String>,
+    pub remote_platform_asset: Option<(String, String)>,
     pub remote_release_notes_url: Option<String>,
     pub synced_commit_sha: Option<String>,
     pub synced_commit_short: Option<String>,
@@ -123,6 +124,48 @@ pub fn xdg_app_data_dir() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
         if !xdg.is_empty() {
             return PathBuf::from(xdg).join("archipelago-1503");
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for var in ["LOCALAPPDATA", "APPDATA"] {
+            if let Ok(base) = std::env::var(var) {
+                if !base.is_empty() {
+                    let candidate = PathBuf::from(base).join("archipelago-1503");
+                    let legacy = PathBuf::from(".archipelago-1503");
+                    if !candidate.exists() && legacy.exists() {
+                        return legacy;
+                    }
+                    return candidate;
+                }
+            }
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            if !profile.is_empty() {
+                return PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join("archipelago-1503");
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                let home_path = PathBuf::from(home);
+                let legacy_xdg = home_path
+                    .join(".local")
+                    .join("share")
+                    .join("archipelago-1503");
+                if legacy_xdg.exists() {
+                    return legacy_xdg;
+                }
+                return home_path
+                    .join("Library")
+                    .join("Application Support")
+                    .join("archipelago-1503");
+            }
         }
     }
     if let Ok(home) = std::env::var("HOME") {
@@ -297,11 +340,21 @@ impl UpdaterHandle {
                 if let Ok(rel) = resp.into_json::<GitReleaseResp>() {
                     g.remote_release_tag = Some(rel.tag_name);
                     g.remote_release_notes_url = Some(rel.html_url);
-                    g.remote_appimage_url = rel
+                    let pairs: Vec<(String, String)> = rel
                         .assets
                         .into_iter()
-                        .find(|a| a.name.ends_with(".AppImage"))
-                        .map(|a| a.browser_download_url);
+                        .map(|a| (a.name, a.browser_download_url))
+                        .collect();
+                    g.remote_appimage_url = pairs
+                        .iter()
+                        .find(|(name, _)| name.ends_with(".AppImage"))
+                        .map(|(_, url)| url.clone());
+                    g.remote_platform_asset = select_platform_release_asset(
+                        std::env::consts::OS,
+                        std::env::consts::ARCH,
+                        &pairs,
+                    )
+                    .map(|(label, url)| (label, url.to_string()));
                 }
             }
         });
@@ -490,7 +543,59 @@ fn download_and_replace_appimage(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Strips the top-level GitHub tarball folder and keeps only safe `data/...` or `assets/...` paths.
+/// Picks the best prebuilt GitHub Release asset for the player's operating system and CPU architecture.
+pub fn select_platform_release_asset<'a>(
+    os: &str,
+    arch: &str,
+    assets: &'a [(String, String)],
+) -> Option<(String, &'a str)> {
+    let find_suffix = |suffix: &str| -> Option<&'a str> {
+        let low_suf = suffix.to_ascii_lowercase();
+        assets
+            .iter()
+            .find(|(name, _)| name.to_ascii_lowercase().ends_with(&low_suf))
+            .map(|(_, url)| url.as_str())
+    };
+
+    match os {
+        "windows" => {
+            if let Some(url) = find_suffix("-windows-x86_64-setup.exe")
+                .or_else(|| find_suffix("-setup.exe"))
+            {
+                return Some(("Download Windows Installer".into(), url));
+            }
+            if let Some(url) = find_suffix("-windows-x86_64.zip") {
+                return Some(("Download Windows Portable Zip".into(), url));
+            }
+            None
+        }
+        "macos" => {
+            if arch == "aarch64" {
+                if let Some(url) = find_suffix("-macos-arm64.dmg")
+                    .or_else(|| find_suffix("-macos-universal.dmg"))
+                {
+                    return Some(("Download macOS DMG (Apple Silicon)".into(), url));
+                }
+            } else if arch == "x86_64" {
+                if let Some(url) = find_suffix("-macos-x86_64.dmg")
+                    .or_else(|| find_suffix("-macos-universal.dmg"))
+                {
+                    return Some(("Download macOS DMG (Intel)".into(), url));
+                }
+            }
+            find_suffix(".dmg").map(|url| ("Download macOS DMG".into(), url))
+        }
+        "linux" => {
+            if let Some(url) = find_suffix(".AppImage") {
+                return Some(("Download Linux AppImage".into(), url));
+            }
+            find_suffix("-linux-x86_64.tar.gz").map(|url| ("Download Linux Tarball".into(), url))
+        }
+        _ => None,
+    }
+}
+
+/// Strips the top-level GitHub tarball folder and keeps only safe `data/packs/...` or `assets/...` paths.
 pub fn extract_content_rel_path(tar_path: &Path) -> Option<PathBuf> {
     let mut comps = tar_path.components();
     // Skip root archive directory (e.g. `creativeheadz-archipelago-1503-abc123/`)
@@ -502,8 +607,8 @@ pub fn extract_content_rel_path(tar_path: &Path) -> Option<PathBuf> {
             _ => return None,
         }
     }
-    let s = rel.to_string_lossy();
-    if s.starts_with("data/packs/") || s.starts_with("assets/") {
+    let count = rel.components().count();
+    if (rel.starts_with("data/packs") && count > 2) || (rel.starts_with("assets") && count > 1) {
         Some(rel)
     } else {
         None
@@ -574,6 +679,70 @@ mod tests {
         assert_eq!(
             extract_content_rel_path(Path::new("root/data/packs/../../etc/passwd")),
             None
+        );
+        assert_eq!(
+            extract_content_rel_path(Path::new("root/data/packs")),
+            None
+        );
+        assert_eq!(extract_content_rel_path(Path::new("root/assets")), None);
+    }
+
+    #[test]
+    fn test_select_platform_release_asset_matches_windows_macos_and_linux() {
+        let assets = vec![
+            (
+                "Archipelago-1503-x86_64.AppImage".to_string(),
+                "https://example.com/linux.AppImage".to_string(),
+            ),
+            (
+                "archipelago-1503-linux-x86_64.tar.gz".to_string(),
+                "https://example.com/linux.tar.gz".to_string(),
+            ),
+            (
+                "Archipelago-1503-windows-x86_64-setup.exe".to_string(),
+                "https://example.com/win-setup.exe".to_string(),
+            ),
+            (
+                "archipelago-1503-windows-x86_64.zip".to_string(),
+                "https://example.com/win.zip".to_string(),
+            ),
+            (
+                "Archipelago-1503-macos-arm64.dmg".to_string(),
+                "https://example.com/mac-arm64.dmg".to_string(),
+            ),
+            (
+                "Archipelago-1503-macos-x86_64.dmg".to_string(),
+                "https://example.com/mac-x86_64.dmg".to_string(),
+            ),
+        ];
+
+        assert_eq!(
+            select_platform_release_asset("windows", "x86_64", &assets),
+            Some((
+                "Download Windows Installer".to_string(),
+                "https://example.com/win-setup.exe"
+            ))
+        );
+        assert_eq!(
+            select_platform_release_asset("macos", "aarch64", &assets),
+            Some((
+                "Download macOS DMG (Apple Silicon)".to_string(),
+                "https://example.com/mac-arm64.dmg"
+            ))
+        );
+        assert_eq!(
+            select_platform_release_asset("macos", "x86_64", &assets),
+            Some((
+                "Download macOS DMG (Intel)".to_string(),
+                "https://example.com/mac-x86_64.dmg"
+            ))
+        );
+        assert_eq!(
+            select_platform_release_asset("linux", "x86_64", &assets),
+            Some((
+                "Download Linux AppImage".to_string(),
+                "https://example.com/linux.AppImage"
+            ))
         );
     }
 }

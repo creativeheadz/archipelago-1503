@@ -5,8 +5,11 @@ use rmp3::{Decoder as Mp3Decoder, Frame as Mp3Frame, MAX_SAMPLES_PER_FRAME, RawD
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(target_os = "linux")]
+use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -238,12 +241,13 @@ fn save_audio_settings(settings: &AudioSettings) {
 
 fn expand_tilde(path_str: &str) -> PathBuf {
     let trimmed = path_str.trim();
-    if let Some(rest) = trimmed.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("HOME") {
+    let home_os = || std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+        if let Some(home) = home_os() {
             return PathBuf::from(home).join(rest);
         }
     } else if trimmed == "~" {
-        if let Some(home) = std::env::var_os("HOME") {
+        if let Some(home) = home_os() {
             return PathBuf::from(home);
         }
     }
@@ -697,11 +701,13 @@ pub fn tick_sound_system(mut sound: ResMut<SoundSystem>) {
     sound.sync_toggles();
 }
 
-/// Remove old v1/v2 procedural surf/lute WAVs from XDG cache so users don't carry unused files.
+/// Remove old procedural/fallback WAV caches so users don't carry unused files.
 fn cleanup_legacy_generated_audio() {
-    let legacy_dir = xdg_app_data_dir().join("soundpack");
-    if legacy_dir.exists() {
-        let _ = fs::remove_dir_all(&legacy_dir);
+    for legacy in ["soundpack", "audio_cache"] {
+        let dir = xdg_app_data_dir().join(legacy);
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 }
 
@@ -897,10 +903,382 @@ fn spawn_audio_engine_thread(
             }
             #[cfg(not(target_os = "linux"))]
             {
-                run_fallback_file_loop(sounds_dir, shared, stop_flag);
+                run_cpal_pcm_stream_loop(sounds_dir, shared, stop_flag);
             }
         })
         .ok();
+}
+
+/// Real-time 44.1 kHz stereo PCM software mixer shared across Linux, Windows, and macOS.
+struct PcmMixer {
+    ocean: Vec<i16>,
+    loaded_track: Arc<Mutex<Option<(u64, String, Vec<i16>)>>>,
+    load_ticket: Arc<AtomicU64>,
+    ocean_cursor: usize,
+    ocean_fade: f32,
+    rain_fade: f32,
+    rain_noise: RainNoise,
+    music_fade: f32,
+    combat_pcm: Option<Arc<Vec<i16>>>,
+    combat_cursor: usize,
+    combat_fade: f32,
+    active_sfx: Vec<ActiveSfx>,
+    cur_source: Option<MusicSource>,
+    last_reload_gen: u64,
+    track_idx: usize,
+    cur_track_pcm: Vec<i16>,
+    cur_track_cursor: usize,
+    pending_ticket: u64,
+}
+
+impl PcmMixer {
+    fn new(sounds_dir: &Path) -> Self {
+        let ocean =
+            decode_ogg_stereo_44100(&sounds_dir.join("ocean_ambience.ogg")).unwrap_or_default();
+        Self {
+            ocean,
+            loaded_track: Arc::new(Mutex::new(None)),
+            load_ticket: Arc::new(AtomicU64::new(0)),
+            ocean_cursor: 0,
+            ocean_fade: 0.0,
+            rain_fade: 0.0,
+            rain_noise: RainNoise::default(),
+            music_fade: 0.0,
+            combat_pcm: None,
+            combat_cursor: 0,
+            combat_fade: 0.0,
+            active_sfx: Vec::new(),
+            cur_source: None,
+            last_reload_gen: 0,
+            track_idx: 0,
+            cur_track_pcm: Vec::new(),
+            cur_track_cursor: 0,
+            pending_ticket: 0,
+        }
+    }
+
+    fn request_track_decode(&self, entry: TrackEntry, np_slot: &Arc<AudioSharedState>) -> u64 {
+        let my_ticket = self.load_ticket.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut np) = np_slot.now_playing.lock() {
+            *np = format!("Loading: {}...", entry.title);
+        }
+        let slot_c = Arc::clone(&self.loaded_track);
+        let ticket_c = Arc::clone(&self.load_ticket);
+        let shared_c = Arc::clone(np_slot);
+        std::thread::spawn(move || {
+            if let Ok(pcm) = decode_audio_file_stereo_44100(&entry.path) {
+                if !pcm.is_empty() && ticket_c.load(Ordering::Relaxed) == my_ticket {
+                    if let Ok(mut g) = slot_c.lock() {
+                        *g = Some((my_ticket, entry.title.clone(), pcm));
+                    }
+                    if let Ok(mut np) = shared_c.now_playing.lock() {
+                        *np = entry.title;
+                    }
+                }
+            }
+        });
+        my_ticket
+    }
+
+    fn mix_stereo_44100(&mut self, shared: &Arc<AudioSharedState>, out: &mut [(i16, i16)]) {
+        let levels = shared
+            .levels
+            .lock()
+            .map(|g| *g)
+            .unwrap_or(MixerLevels {
+                master_muted: false,
+                master_vol: 0.85,
+                ocean_enabled: true,
+                ocean_vol: 0.55,
+                music_enabled: true,
+                music_vol: 0.72,
+                music_source: MusicSource::BuiltInMedieval,
+            });
+
+        if let Ok(mut q) = shared.sfx_queue.lock() {
+            while let Some(sfx) = q.pop_front() {
+                self.active_sfx.push(sfx);
+            }
+        }
+
+        let reload_gen = shared.track_reload_gen.load(Ordering::Relaxed);
+        let skip_delta = shared
+            .track_skip_delta
+            .lock()
+            .map(|mut d| {
+                let v = *d;
+                *d = 0;
+                v
+            })
+            .unwrap_or(0);
+
+        let source_changed =
+            self.cur_source != Some(levels.music_source) || reload_gen != self.last_reload_gen;
+        if source_changed {
+            self.cur_source = Some(levels.music_source);
+            self.last_reload_gen = reload_gen;
+            self.track_idx = 0;
+            self.cur_track_pcm.clear();
+            self.cur_track_cursor = 0;
+            self.pending_ticket = 0;
+        }
+
+        if !levels.music_source.is_radio() && levels.music_enabled && !levels.master_muted {
+            let playlist: Vec<TrackEntry> = match levels.music_source {
+                MusicSource::BuiltInMedieval => shared.builtin_playlist.clone(),
+                MusicSource::CustomFolder => shared
+                    .custom_playlist
+                    .lock()
+                    .map(|v| v.clone())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+
+            if playlist.is_empty() {
+                self.cur_track_pcm.clear();
+                if let Ok(mut np) = shared.now_playing.lock() {
+                    *np = if levels.music_source == MusicSource::CustomFolder {
+                        "No folder loaded (choose a music folder)".to_string()
+                    } else {
+                        "No built-in tracks found".to_string()
+                    };
+                }
+            } else {
+                if skip_delta != 0 {
+                    let len = playlist.len() as isize;
+                    self.track_idx = ((self.track_idx as isize + skip_delta as isize)
+                        .rem_euclid(len)) as usize;
+                    self.cur_track_pcm.clear();
+                    self.cur_track_cursor = 0;
+                    self.pending_ticket = 0;
+                }
+
+                if self.pending_ticket != 0 {
+                    if let Ok(mut slot) = self.loaded_track.lock() {
+                        if let Some((tkt, _title, pcm)) = slot.take() {
+                            if tkt == self.pending_ticket {
+                                self.cur_track_pcm = pcm;
+                                self.cur_track_cursor = 0;
+                                self.pending_ticket = 0;
+                            }
+                        }
+                    }
+                }
+
+                if self.cur_track_pcm.is_empty() && self.pending_ticket == 0 {
+                    let entry = playlist[self.track_idx % playlist.len()].clone();
+                    self.pending_ticket = self.request_track_decode(entry, shared);
+                }
+            }
+        }
+
+        let master = if levels.master_muted {
+            0.0
+        } else {
+            levels.master_vol
+        };
+        let target_ocean = if levels.ocean_enabled {
+            0.30 * levels.ocean_vol * master
+        } else {
+            0.0
+        };
+        let target_rain = if levels.ocean_enabled {
+            0.34 * levels.ocean_vol
+                * master
+                * f32::from_bits(shared.rain_level.load(Ordering::Relaxed))
+        } else {
+            0.0
+        };
+        let target_music = if levels.music_enabled {
+            0.48 * levels.music_vol * master
+        } else {
+            0.0
+        };
+
+        let mut radio_guard = if levels.music_source.is_radio() {
+            shared.radio_ring.lock().ok()
+        } else {
+            None
+        };
+
+        let mut finished_track = false;
+
+        if self.combat_pcm.is_none() {
+            self.combat_pcm = shared.combat_pcm.lock().ok().and_then(|g| g.clone());
+        }
+        let combat_target = if shared.combat_active.load(Ordering::Relaxed)
+            && self.combat_pcm.as_ref().is_some_and(|p| p.len() >= 2)
+        {
+            1.0
+        } else {
+            0.0
+        };
+
+        for slot in out.iter_mut() {
+            self.ocean_fade += (target_ocean - self.ocean_fade) * 0.0012;
+            self.music_fade += (target_music - self.music_fade) * 0.0015;
+            self.combat_fade += (combat_target - self.combat_fade) * 0.00002;
+            let duck = 1.0 - self.combat_fade;
+
+            let mut l: f32 = 0.0;
+            let mut r: f32 = 0.0;
+
+            if self.ocean.len() >= 2 && self.ocean_fade > 0.0005 {
+                l += self.ocean[self.ocean_cursor] as f32 * self.ocean_fade;
+                r += self.ocean[self.ocean_cursor + 1] as f32 * self.ocean_fade;
+                self.ocean_cursor += 2;
+                if self.ocean_cursor >= self.ocean.len() {
+                    self.ocean_cursor = 0;
+                }
+            }
+
+            if self.music_fade > 0.0005 {
+                if levels.music_source.is_radio() {
+                    if let Some(ref mut ring) = radio_guard {
+                        if ring.len() >= 2 {
+                            let sl = ring.pop_front().unwrap_or(0) as f32;
+                            let sr = ring.pop_front().unwrap_or(0) as f32;
+                            l += sl * self.music_fade * duck;
+                            r += sr * self.music_fade * duck;
+                        }
+                    }
+                } else if self.cur_track_pcm.len() >= 2
+                    && self.cur_track_cursor + 1 < self.cur_track_pcm.len()
+                {
+                    let fade_samples = (SAMPLE_RATE as usize * 2) * 2;
+                    let mut env = self.music_fade * duck;
+                    if self.cur_track_cursor < fade_samples {
+                        env *= self.cur_track_cursor as f32 / fade_samples as f32;
+                    } else if self.cur_track_cursor + fade_samples > self.cur_track_pcm.len() {
+                        let rem = self
+                            .cur_track_pcm
+                            .len()
+                            .saturating_sub(self.cur_track_cursor);
+                        env *= rem as f32 / fade_samples as f32;
+                    }
+                    l += self.cur_track_pcm[self.cur_track_cursor] as f32 * env;
+                    r += self.cur_track_pcm[self.cur_track_cursor + 1] as f32 * env;
+                    self.cur_track_cursor += 2;
+                    if self.cur_track_cursor + 1 >= self.cur_track_pcm.len() {
+                        finished_track = true;
+                    }
+                }
+            }
+
+            if self.combat_fade > 0.0005 {
+                if let Some(pcm) = &self.combat_pcm {
+                    let g = self.music_fade * self.combat_fade;
+                    l += pcm[self.combat_cursor] as f32 * g;
+                    r += pcm[self.combat_cursor + 1] as f32 * g;
+                    self.combat_cursor += 2;
+                    if self.combat_cursor + 1 >= pcm.len() {
+                        self.combat_cursor = 0;
+                    }
+                }
+            } else if combat_target == 0.0 {
+                self.combat_cursor = 0;
+            }
+
+            self.rain_fade += (target_rain - self.rain_fade) * 0.0004;
+            if self.rain_fade > 0.0005 {
+                let (rl, rr) = self.rain_noise.next();
+                l += rl * 24000.0 * self.rain_fade;
+                r += rr * 24000.0 * self.rain_fade;
+            }
+
+            if !levels.master_muted && !self.active_sfx.is_empty() {
+                for sfx in &mut self.active_sfx {
+                    if sfx.cursor + 1 < sfx.samples.len() {
+                        l += sfx.samples[sfx.cursor] as f32 * sfx.gain;
+                        r += sfx.samples[sfx.cursor + 1] as f32 * sfx.gain;
+                        sfx.cursor += 2;
+                    }
+                }
+            }
+
+            let li = l.clamp(-32767.0, 32767.0) as i16;
+            let ri = r.clamp(-32767.0, 32767.0) as i16;
+            *slot = (li, ri);
+        }
+        drop(radio_guard);
+
+        if finished_track {
+            let playlist_len = match levels.music_source {
+                MusicSource::BuiltInMedieval => shared.builtin_playlist.len(),
+                MusicSource::CustomFolder => {
+                    shared.custom_playlist.lock().map_or(0, |v| v.len())
+                }
+                _ => 0,
+            };
+            if playlist_len > 0 {
+                self.track_idx = (self.track_idx + 1) % playlist_len;
+            }
+            self.cur_track_pcm.clear();
+            self.cur_track_cursor = 0;
+            self.pending_ticket = 0;
+        }
+
+        self.active_sfx.retain(|s| s.cursor + 1 < s.samples.len());
+    }
+}
+
+/// Zero-allocation streaming resampler adapting 44.1 kHz stereo mixer frames to any output device rate.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+struct DeviceResampler {
+    mixer: PcmMixer,
+    step: f64,
+    frac: f64,
+    prev: (f32, f32),
+    curr: (f32, f32),
+    primed: bool,
+    src_buf: Vec<(i16, i16)>,
+    src_pos: usize,
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl DeviceResampler {
+    fn new(mixer: PcmMixer, device_sample_rate: u32) -> Self {
+        let rate = device_sample_rate.max(8000) as f64;
+        Self {
+            mixer,
+            step: SAMPLE_RATE as f64 / rate,
+            frac: 0.0,
+            prev: (0.0, 0.0),
+            curr: (0.0, 0.0),
+            primed: false,
+            src_buf: vec![(0, 0); 512],
+            src_pos: 512,
+        }
+    }
+
+    fn pull_source_sample(&mut self, shared: &Arc<AudioSharedState>) -> (f32, f32) {
+        if self.src_pos >= self.src_buf.len() {
+            self.mixer.mix_stereo_44100(shared, &mut self.src_buf);
+            self.src_pos = 0;
+        }
+        let (li, ri) = self.src_buf[self.src_pos];
+        self.src_pos += 1;
+        (li as f32 / 32768.0, ri as f32 / 32768.0)
+    }
+
+    fn next_stereo_f32(&mut self, shared: &Arc<AudioSharedState>) -> (f32, f32) {
+        if !self.primed {
+            self.prev = self.pull_source_sample(shared);
+            self.curr = self.pull_source_sample(shared);
+            self.primed = true;
+        }
+        let t = self.frac as f32;
+        let l = self.prev.0 + (self.curr.0 - self.prev.0) * t;
+        let r = self.prev.1 + (self.curr.1 - self.prev.1) * t;
+
+        self.frac += self.step;
+        while self.frac >= 1.0 {
+            self.frac -= 1.0;
+            self.prev = self.curr;
+            self.curr = self.pull_source_sample(shared);
+        }
+        (l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0))
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -976,303 +1354,20 @@ fn run_linux_pcm_stream_loop(
         return;
     };
 
-    // Decode ocean seascape first so serene coastline waves fade in immediately
-    let ocean = decode_ogg_stereo_44100(&sounds_dir.join("ocean_ambience.ogg")).unwrap_or_default();
-
-    // Async on-demand track loader so we support 7 built-in tracks AND huge custom music folders
-    // without blocking the PCM audio clock or eating gigabytes of RAM.
-    let loaded_track: Arc<Mutex<Option<(u64, String, Vec<i16>)>>> = Arc::new(Mutex::new(None));
-    let load_ticket = Arc::new(AtomicU64::new(0));
-
-    let request_track_decode = |entry: TrackEntry,
-                                ticket_arc: &Arc<AtomicU64>,
-                                slot: &Arc<Mutex<Option<(u64, String, Vec<i16>)>>>,
-                                np_slot: &Arc<AudioSharedState>| {
-        let my_ticket = ticket_arc.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Ok(mut np) = np_slot.now_playing.lock() {
-            *np = format!("Loading: {}...", entry.title);
-        }
-        let slot_c = Arc::clone(slot);
-        let ticket_c = Arc::clone(ticket_arc);
-        let shared_c = Arc::clone(np_slot);
-        std::thread::spawn(move || {
-            if let Ok(pcm) = decode_audio_file_stereo_44100(&entry.path) {
-                if !pcm.is_empty() && ticket_c.load(Ordering::Relaxed) == my_ticket {
-                    if let Ok(mut g) = slot_c.lock() {
-                        *g = Some((my_ticket, entry.title.clone(), pcm));
-                    }
-                    if let Ok(mut np) = shared_c.now_playing.lock() {
-                        *np = entry.title;
-                    }
-                }
-            }
-        });
-        my_ticket
-    };
-
-    let mut ocean_cursor: usize = 0;
-    let mut ocean_fade: f32 = 0.0;
-    let mut rain_fade: f32 = 0.0;
-    let mut rain_noise = RainNoise::default();
-    let mut music_fade: f32 = 0.0;
-    let mut combat_pcm: Option<Arc<Vec<i16>>> = None;
-    let mut combat_cursor: usize = 0;
-    let mut combat_fade: f32 = 0.0;
-    let mut active_sfx: Vec<ActiveSfx> = Vec::new();
+    let mut mixer = PcmMixer::new(&sounds_dir);
+    let mut frames = vec![(0i16, 0i16); CHUNK_FRAMES];
     let mut byte_buf = vec![0u8; CHUNK_FRAMES * 4];
-
-    let mut cur_source: Option<MusicSource> = None;
-    let mut last_reload_gen: u64 = 0;
-    let mut track_idx: usize = 0;
-    let mut cur_track_pcm: Vec<i16> = Vec::new();
-    let mut cur_track_cursor: usize = 0;
-    let mut pending_ticket: u64 = 0;
 
     let chunk_dur = Duration::from_secs_f64(CHUNK_FRAMES as f64 / SAMPLE_RATE as f64);
     let mut next_deadline = Instant::now();
 
     while !stop_flag.load(Ordering::Relaxed) {
-        let levels = shared
-            .levels
-            .lock()
-            .map(|g| *g)
-            .unwrap_or(MixerLevels {
-                master_muted: false,
-                master_vol: 0.85,
-                ocean_enabled: true,
-                ocean_vol: 0.55,
-                music_enabled: true,
-                music_vol: 0.72,
-                music_source: MusicSource::BuiltInMedieval,
-            });
-
-        // Pull newly queued SFX
-        if let Ok(mut q) = shared.sfx_queue.lock() {
-            while let Some(sfx) = q.pop_front() {
-                active_sfx.push(sfx);
-            }
-        }
-
-        // Handle playlist source changes, folder reloads, and manual next/prev track skips
-        let reload_gen = shared.track_reload_gen.load(Ordering::Relaxed);
-        let skip_delta = shared
-            .track_skip_delta
-            .lock()
-            .map(|mut d| {
-                let v = *d;
-                *d = 0;
-                v
-            })
-            .unwrap_or(0);
-
-        let source_changed = cur_source != Some(levels.music_source) || reload_gen != last_reload_gen;
-        if source_changed {
-            cur_source = Some(levels.music_source);
-            last_reload_gen = reload_gen;
-            track_idx = 0;
-            cur_track_pcm.clear();
-            cur_track_cursor = 0;
-            pending_ticket = 0;
-        }
-
-        if !levels.music_source.is_radio() && levels.music_enabled && !levels.master_muted {
-            let playlist: Vec<TrackEntry> = match levels.music_source {
-                MusicSource::BuiltInMedieval => shared.builtin_playlist.clone(),
-                MusicSource::CustomFolder => shared
-                    .custom_playlist
-                    .lock()
-                    .map(|v| v.clone())
-                    .unwrap_or_default(),
-                _ => Vec::new(),
-            };
-
-            if playlist.is_empty() {
-                cur_track_pcm.clear();
-                if let Ok(mut np) = shared.now_playing.lock() {
-                    *np = if levels.music_source == MusicSource::CustomFolder {
-                        "No folder loaded (choose a music folder)".to_string()
-                    } else {
-                        "No built-in tracks found".to_string()
-                    };
-                }
-            } else {
-                if skip_delta != 0 {
-                    let len = playlist.len() as isize;
-                    track_idx = ((track_idx as isize + skip_delta as isize).rem_euclid(len)) as usize;
-                    cur_track_pcm.clear();
-                    cur_track_cursor = 0;
-                    pending_ticket = 0;
-                }
-
-                // Check if our background decode finished
-                if pending_ticket != 0 {
-                    if let Ok(mut slot) = loaded_track.lock() {
-                        if let Some((tkt, _title, pcm)) = slot.take() {
-                            if tkt == pending_ticket {
-                                cur_track_pcm = pcm;
-                                cur_track_cursor = 0;
-                                pending_ticket = 0;
-                            }
-                        }
-                    }
-                }
-
-                // Kick off decode if empty and not already loading
-                if cur_track_pcm.is_empty() && pending_ticket == 0 {
-                    let entry = playlist[track_idx % playlist.len()].clone();
-                    pending_ticket =
-                        request_track_decode(entry, &load_ticket, &loaded_track, &shared);
-                }
-            }
-        }
-
-        // Completely independent category gains!
-        let master = if levels.master_muted {
-            0.0
-        } else {
-            levels.master_vol
-        };
-        let target_ocean = if levels.ocean_enabled {
-            0.30 * levels.ocean_vol * master
-        } else {
-            0.0
-        };
-        let target_rain = if levels.ocean_enabled {
-            0.34 * levels.ocean_vol * master * f32::from_bits(shared.rain_level.load(Ordering::Relaxed))
-        } else {
-            0.0
-        };
-        let target_music = if levels.music_enabled {
-            0.48 * levels.music_vol * master
-        } else {
-            0.0
-        };
-
-        let mut radio_guard = if levels.music_source.is_radio() {
-            shared.radio_ring.lock().ok()
-        } else {
-            None
-        };
-
-        let mut finished_track = false;
-
-        if combat_pcm.is_none() {
-            combat_pcm = shared.combat_pcm.lock().ok().and_then(|g| g.clone());
-        }
-        let combat_target = if shared.combat_active.load(Ordering::Relaxed)
-            && combat_pcm.as_ref().is_some_and(|p| p.len() >= 2)
-        {
-            1.0
-        } else {
-            0.0
-        };
-
-        for frame in 0..CHUNK_FRAMES {
-            ocean_fade += (target_ocean - ocean_fade) * 0.0012;
-            music_fade += (target_music - music_fade) * 0.0015;
-            // About a second to cross between the playlist and the battle theme
-            combat_fade += (combat_target - combat_fade) * 0.00002;
-            let duck = 1.0 - combat_fade;
-
-            let mut l: f32 = 0.0;
-            let mut r: f32 = 0.0;
-
-            // 1. Coastal Ocean Ambience (independent!)
-            if ocean.len() >= 2 && ocean_fade > 0.0005 {
-                l += ocean[ocean_cursor] as f32 * ocean_fade;
-                r += ocean[ocean_cursor + 1] as f32 * ocean_fade;
-                ocean_cursor += 2;
-                if ocean_cursor >= ocean.len() {
-                    ocean_cursor = 0;
-                }
-            }
-
-            // 2. Music or Live Radio (independent!)
-            if music_fade > 0.0005 {
-                if levels.music_source.is_radio() {
-                    if let Some(ref mut ring) = radio_guard {
-                        if ring.len() >= 2 {
-                            let sl = ring.pop_front().unwrap_or(0) as f32;
-                            let sr = ring.pop_front().unwrap_or(0) as f32;
-                            l += sl * music_fade * duck;
-                            r += sr * music_fade * duck;
-                        }
-                    }
-                } else if cur_track_pcm.len() >= 2 && cur_track_cursor + 1 < cur_track_pcm.len() {
-                    let fade_samples = (SAMPLE_RATE as usize * 2) * 2; // 2s soft fade-in/out
-                    let mut env = music_fade * duck;
-                    if cur_track_cursor < fade_samples {
-                        env *= cur_track_cursor as f32 / fade_samples as f32;
-                    } else if cur_track_cursor + fade_samples > cur_track_pcm.len() {
-                        let rem = cur_track_pcm.len().saturating_sub(cur_track_cursor);
-                        env *= rem as f32 / fade_samples as f32;
-                    }
-                    l += cur_track_pcm[cur_track_cursor] as f32 * env;
-                    r += cur_track_pcm[cur_track_cursor + 1] as f32 * env;
-                    cur_track_cursor += 2;
-                    if cur_track_cursor + 1 >= cur_track_pcm.len() {
-                        finished_track = true;
-                    }
-                }
-            }
-
-            // 2b. Battle theme while the player is fighting (loops; restarts for each new fight)
-            if combat_fade > 0.0005 {
-                if let Some(pcm) = &combat_pcm {
-                    let g = music_fade * combat_fade;
-                    l += pcm[combat_cursor] as f32 * g;
-                    r += pcm[combat_cursor + 1] as f32 * g;
-                    combat_cursor += 2;
-                    if combat_cursor + 1 >= pcm.len() {
-                        combat_cursor = 0;
-                    }
-                }
-            } else if combat_target == 0.0 {
-                combat_cursor = 0;
-            }
-
-            // 2b. Rain hiss over the sea, when it rains
-            rain_fade += (target_rain - rain_fade) * 0.0004;
-            if rain_fade > 0.0005 {
-                let (rl, rr) = rain_noise.next();
-                l += rl * 24000.0 * rain_fade;
-                r += rr * 24000.0 * rain_fade;
-            }
-
-            // 3. Categorised SFX (already weighted by category toggle & volume on enqueue)
-            if !levels.master_muted && !active_sfx.is_empty() {
-                for sfx in &mut active_sfx {
-                    if sfx.cursor + 1 < sfx.samples.len() {
-                        l += sfx.samples[sfx.cursor] as f32 * sfx.gain;
-                        r += sfx.samples[sfx.cursor + 1] as f32 * sfx.gain;
-                        sfx.cursor += 2;
-                    }
-                }
-            }
-
-            let li = l.clamp(-32767.0, 32767.0) as i16;
-            let ri = r.clamp(-32767.0, 32767.0) as i16;
-            let bi = frame * 4;
+        mixer.mix_stereo_44100(&shared, &mut frames);
+        for (i, &(li, ri)) in frames.iter().enumerate() {
+            let bi = i * 4;
             byte_buf[bi..bi + 2].copy_from_slice(&li.to_le_bytes());
             byte_buf[bi + 2..bi + 4].copy_from_slice(&ri.to_le_bytes());
         }
-        drop(radio_guard);
-
-        if finished_track {
-            let playlist_len = match levels.music_source {
-                MusicSource::BuiltInMedieval => shared.builtin_playlist.len(),
-                MusicSource::CustomFolder => shared.custom_playlist.lock().map_or(0, |v| v.len()),
-                _ => 0,
-            };
-            if playlist_len > 0 {
-                track_idx = (track_idx + 1) % playlist_len;
-            }
-            cur_track_pcm.clear();
-            cur_track_cursor = 0;
-            pending_ticket = 0;
-        }
-
-        active_sfx.retain(|s| s.cursor + 1 < s.samples.len());
 
         if stdin.write_all(&byte_buf).is_err() {
             break;
@@ -1293,88 +1388,82 @@ fn run_linux_pcm_stream_loop(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn run_fallback_file_loop(
+fn run_cpal_pcm_stream_loop(
     sounds_dir: PathBuf,
     shared: Arc<AudioSharedState>,
     stop_flag: Arc<AtomicBool>,
 ) {
-    let cache_dir = xdg_app_data_dir().join("audio_cache");
-    let _ = fs::create_dir_all(&cache_dir);
-    let ocean_wav = cache_dir.join("ocean_ambience.wav");
-    if !ocean_wav.exists() {
-        if let Ok(pcm) = decode_ogg_stereo_44100(&sounds_dir.join("ocean_ambience.ogg")) {
-            write_pcm_wav(&ocean_wav, SAMPLE_RATE, &pcm);
-        }
-    }
-    let music_wav = cache_dir.join("music_old_tower_inn.wav");
-    if !music_wav.exists() {
-        if let Ok(pcm) = decode_ogg_stereo_44100(&sounds_dir.join("music_old_tower_inn.ogg")) {
-            write_pcm_wav(&music_wav, SAMPLE_RATE, &pcm);
-        }
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+
+    let host = cpal::default_host();
+    let Some(device) = host.default_output_device() else {
+        return;
+    };
+    let Ok(supported) = device.default_output_config() else {
+        return;
+    };
+
+    let sample_format = supported.sample_format();
+    let config: cpal::StreamConfig = supported.into();
+    let resampler = DeviceResampler::new(PcmMixer::new(&sounds_dir), config.sample_rate);
+
+    let stream_res = match sample_format {
+        cpal::SampleFormat::F32 => build_cpal_mixer_stream::<f32>(&device, config, resampler, shared),
+        cpal::SampleFormat::I16 => build_cpal_mixer_stream::<i16>(&device, config, resampler, shared),
+        cpal::SampleFormat::U16 => build_cpal_mixer_stream::<u16>(&device, config, resampler, shared),
+        cpal::SampleFormat::I32 => build_cpal_mixer_stream::<i32>(&device, config, resampler, shared),
+        cpal::SampleFormat::U32 => build_cpal_mixer_stream::<u32>(&device, config, resampler, shared),
+        cpal::SampleFormat::F64 => build_cpal_mixer_stream::<f64>(&device, config, resampler, shared),
+        cpal::SampleFormat::I8 => build_cpal_mixer_stream::<i8>(&device, config, resampler, shared),
+        cpal::SampleFormat::U8 => build_cpal_mixer_stream::<u8>(&device, config, resampler, shared),
+        _ => return,
+    };
+
+    let Ok(stream) = stream_res else {
+        return;
+    };
+    if stream.play().is_err() {
+        return;
     }
 
-    let mut last_ocean = Instant::now() - Duration::from_secs(60);
-    let mut last_music = Instant::now() - Duration::from_secs(60);
     while !stop_flag.load(Ordering::Relaxed) {
-        let levels = shared.levels.lock().map(|g| *g).unwrap_or(MixerLevels {
-            master_muted: false,
-            master_vol: 0.85,
-            ocean_enabled: true,
-            ocean_vol: 0.55,
-            music_enabled: true,
-            music_vol: 0.72,
-            music_source: MusicSource::BuiltInMedieval,
-        });
-
-        // Independent category checks on non-Linux too!
-        if !levels.master_muted
-            && levels.ocean_enabled
-            && ocean_wav.exists()
-            && last_ocean.elapsed() >= Duration::from_secs(41)
-        {
-            spawn_simple_file_play(&ocean_wav);
-            last_ocean = Instant::now();
-        }
-        if !levels.master_muted
-            && levels.music_enabled
-            && music_wav.exists()
-            && last_music.elapsed() >= Duration::from_secs(49)
-        {
-            spawn_simple_file_play(&music_wav);
-            last_music = Instant::now();
-        }
-        if let Ok(mut q) = shared.sfx_queue.lock() {
-            while let Some(sfx) = q.pop_front() {
-                if !levels.master_muted {
-                    let tmp = cache_dir.join("sfx_tmp.wav");
-                    write_pcm_wav(&tmp, SAMPLE_RATE, &sfx.samples);
-                    spawn_simple_file_play(&tmp);
-                }
-            }
-        }
-        std::thread::sleep(Duration::from_millis(80));
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn spawn_simple_file_play(path: &Path) {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = Command::new("afplay").arg(path).spawn();
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let p = path.to_string_lossy().replace('\'', "''");
-        let _ = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                &format!("(New-Object Media.SoundPlayer '{}').Play()", p),
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-    }
+fn build_cpal_mixer_stream<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    mut resampler: DeviceResampler,
+    shared: Arc<AudioSharedState>,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    use cpal::traits::DeviceTrait;
+
+    let channels = (config.channels as usize).max(1);
+    device.build_output_stream(
+        config,
+        move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
+            let zero = T::from_sample(0.0);
+            for frame in output.chunks_mut(channels) {
+                let (l, r) = resampler.next_stereo_f32(&shared);
+                if frame.len() == 1 {
+                    frame[0] = T::from_sample((l + r) * 0.5);
+                } else {
+                    frame[0] = T::from_sample(l);
+                    frame[1] = T::from_sample(r);
+                    for extra in &mut frame[2..] {
+                        *extra = zero;
+                    }
+                }
+            }
+        },
+        |_err| {},
+        None,
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -1535,28 +1624,6 @@ fn resample_stereo(raw: Vec<i16>, src_rate: u32) -> Vec<i16> {
         out.push((r0 + (r1 - r0) * frac) as i16);
     }
     out
-}
-
-#[cfg(not(target_os = "linux"))]
-fn write_pcm_wav(path: &Path, sample_rate: u32, stereo_i16: &[i16]) {
-    let data_bytes = (stereo_i16.len() * 2) as u32;
-    let mut buf = Vec::with_capacity((44 + data_bytes) as usize);
-    buf.extend_from_slice(b"RIFF");
-    buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
-    buf.extend_from_slice(b"WAVEfmt ");
-    buf.extend_from_slice(&16u32.to_le_bytes());
-    buf.extend_from_slice(&1u16.to_le_bytes());
-    buf.extend_from_slice(&2u16.to_le_bytes());
-    buf.extend_from_slice(&sample_rate.to_le_bytes());
-    buf.extend_from_slice(&(sample_rate * 4).to_le_bytes());
-    buf.extend_from_slice(&4u16.to_le_bytes());
-    buf.extend_from_slice(&16u16.to_le_bytes());
-    buf.extend_from_slice(b"data");
-    buf.extend_from_slice(&data_bytes.to_le_bytes());
-    for &s in stereo_i16 {
-        buf.extend_from_slice(&s.to_le_bytes());
-    }
-    let _ = fs::write(path, buf);
 }
 
 /// Soft rain: two channels of noise, filtered to a hiss, with the odd heavier drop.
@@ -1830,5 +1897,70 @@ mod tests {
             !cfg.market_chimes_enabled,
             "Passive market stall coin chimes should default OFF so towns don't bing nonstop"
         );
+    }
+
+    #[test]
+    fn test_device_resampler_streams_clean_stereo_at_44100_and_48000_hz() {
+        let sounds_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("assets/sounds");
+        let sfx_banks = [
+            Arc::new(synth_ui_click()),
+            Arc::new(synth_build_place()),
+            Arc::new(synth_demolish()),
+            Arc::new(synth_coin_chime()),
+            Arc::new(synth_tier_upgrade()),
+            Arc::new(synth_raid_horn()),
+            Arc::new(synth_thunder()),
+            Arc::new(synth_fire_bell()),
+            Arc::new(synth_fever_chime()),
+            Arc::new(synth_cathedral_bells()),
+        ];
+        let shared = Arc::new(AudioSharedState {
+            levels: Mutex::new(MixerLevels {
+                master_muted: false,
+                master_vol: 0.85,
+                ocean_enabled: true,
+                ocean_vol: 0.55,
+                music_enabled: false,
+                music_vol: 0.0,
+                music_source: MusicSource::BuiltInMedieval,
+            }),
+            sfx_queue: Mutex::new(VecDeque::from([ActiveSfx {
+                samples: Arc::clone(&sfx_banks[3]),
+                cursor: 0,
+                gain: 0.6,
+            }])),
+            sfx_banks,
+            rain_level: AtomicU32::new(0.5_f32.to_bits()),
+            last_market_chime: Mutex::new(None),
+            builtin_playlist: Vec::new(),
+            custom_playlist: Mutex::new(Vec::new()),
+            track_skip_delta: Mutex::new(0),
+            track_reload_gen: AtomicU64::new(1),
+            radio_ring: Mutex::new(VecDeque::new()),
+            radio_gen: AtomicU64::new(0),
+            now_playing: Mutex::new(String::new()),
+            radio_status: Mutex::new(String::new()),
+            combat_active: AtomicBool::new(false),
+            combat_pcm: Mutex::new(None),
+            stinger_victory: Mutex::new(None),
+            stinger_defeat: Mutex::new(None),
+        });
+
+        for rate in [44100_u32, 48000_u32] {
+            let mut resampler = DeviceResampler::new(PcmMixer::new(&sounds_dir), rate);
+            let mut peak = 0.0_f32;
+            for _ in 0..4096 {
+                let (l, r) = resampler.next_stereo_f32(&shared);
+                assert!(l.is_finite() && r.is_finite());
+                assert!((-1.0..=1.0).contains(&l) && (-1.0..=1.0).contains(&r));
+                peak = peak.max(l.abs()).max(r.abs());
+            }
+            assert!(peak > 0.01, "expected audible mixed output at {rate} Hz, peak={peak}");
+        }
     }
 }

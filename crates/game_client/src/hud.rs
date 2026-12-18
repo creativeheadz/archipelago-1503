@@ -2858,8 +2858,16 @@ pub fn draw_hud(
                             {
                                 updater.update_appimage_async();
                             }
-                        } else if let Some(url) = &snap.remote_release_notes_url {
-                            ui.hyperlink_to(format!("Open Release {} on GitHub", tag), url);
+                            if let Some(url) = &snap.remote_release_notes_url {
+                                ui.hyperlink_to(format!("Open Release {} Notes on GitHub", tag), url);
+                            }
+                        } else {
+                            if let Some((label, asset_url)) = &snap.remote_platform_asset {
+                                ui.hyperlink_to(format!("{} ({})", label, tag), asset_url);
+                            }
+                            if let Some(url) = &snap.remote_release_notes_url {
+                                ui.hyperlink_to(format!("Open Release {} on GitHub", tag), url);
+                            }
                         }
                     } else {
                         ui.label(

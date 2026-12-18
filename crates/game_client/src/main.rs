@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod autosave;
 mod building_art;
 mod chronicle_ui;
@@ -69,6 +71,14 @@ fn resolve_packs_dir() -> PathBuf {
             if portable.exists() {
                 return portable;
             }
+            let macos_resources = exe_dir
+                .join("..")
+                .join("Resources")
+                .join("data")
+                .join("packs");
+            if macos_resources.exists() {
+                return macos_resources;
+            }
             let appimage_share = exe_dir
                 .join("..")
                 .join("share")
@@ -115,6 +125,10 @@ fn resolve_assets_dir() -> PathBuf {
             let portable = exe_dir.join("assets");
             if portable.exists() {
                 return portable;
+            }
+            let macos_resources = exe_dir.join("..").join("Resources").join("assets");
+            if macos_resources.exists() {
+                return macos_resources;
             }
             let appimage_share = exe_dir
                 .join("..")

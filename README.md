@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.26`)
+# Archipelago (`v0.2.27`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.26)
+## Screenshots (In-Game v0.2.27)
 
 ### The Cathedral Rising: the Spire Going Up in Scaffolding, with Its Four Stages in the Inspector
 ![The Cathedral Rising](assets/screenshots/the_cathedral_rising.png)
@@ -61,26 +61,46 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Quick Play on Linux (Prebuilt AppImage — No Compiling)
+## Quick Play — Prebuilt Downloads (Linux, Windows & macOS)
 
-Download `Archipelago-1503-x86_64.AppImage` from the [GitHub Releases](https://github.com/creativeheadz/archipelago-1503/releases) page, then run:
+Every release on the [GitHub Releases](https://github.com/creativeheadz/archipelago-1503/releases) page ships ready-to-play packages with no Rust toolchain or compiling required:
+
+### Linux (`x86_64` AppImage & Portable Tarball)
+Download `Archipelago-1503-x86_64.AppImage` (or `archipelago-1503-linux-x86_64.tar.gz`) and run:
 
 ```bash
 chmod +x Archipelago-1503-x86_64.AppImage
 ./Archipelago-1503-x86_64.AppImage
 ```
 
-*(The download, the repository and the data folder keep the project's original `archipelago-1503` slug. Built on Ubuntu 22.04 for broad Linux compatibility; named savegames and rotating autosaves are stored in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`. Packs synced by **Updates** now take effect inside the AppImage too.)*
+*(Built on Ubuntu 22.04 for broad Linux compatibility; saves live in `~/.local/share/archipelago-1503/saves/`. To load custom packs with the AppImage, run `ARCHIPELAGO_PACKS_DIR=/path/to/packs ./Archipelago-1503-x86_64.AppImage`.)*
+
+### Windows (`x86_64` Installer & Portable Zip)
+- **Installer (Recommended):** Download and run `Archipelago-1503-windows-x86_64-setup.exe` (per-user install into `%LOCALAPPDATA%\Programs\Archipelago` with a Start Menu shortcut—no Administrator / UAC prompt required; wired for Microsoft Artifact Signing under `Old Forge Technologies`).
+- **Portable Zip:** Download `archipelago-1503-windows-x86_64.zip`, extract the folder anywhere, and double-click `archipelago-1503.exe`.
+- Saves and settings are stored in `%LOCALAPPDATA%\archipelago-1503\saves\`.
+
+### macOS (Apple Silicon `arm64` & Intel `x86_64` Disk Images)
+- **Apple Silicon (M1 / M2 / M3 / M4):** Download `Archipelago-1503-macos-arm64.dmg`.
+- **Intel Mac (`x86_64`):** Download `Archipelago-1503-macos-x86_64.dmg`.
+- Open the `.dmg`, drag **Archipelago.app** into **Applications**, and on the very first launch clear macOS Gatekeeper's browser-quarantine flag once (since open-source builds are ad-hoc signed rather than Apple Developer ID notarized):
+  ```bash
+  xattr -cr /Applications/Archipelago.app
+  ```
+  *(Or open **System Settings → Privacy & Security** and click **Open Anyway**.)*
+- Saves and settings are stored in `~/Library/Application Support/archipelago-1503/saves/` (macOS 11.0 Big Sur or newer).
+
+*(The downloads, the repository and the data folder keep the project's original `archipelago-1503` technical slug.)*
 
 ### Self-Updating
 - Click **Updates** in the top bar (or leave **Check GitHub on startup** enabled):
-  - **Content & Packs (`main` commit hash):** Checks the latest commit on `creativeheadz/archipelago-1503` and syncs updated `data/packs/` & `assets/` into `~/.local/share/archipelago-1503/content/`.
-  - **Engine Binary (`releases/latest`):** When running as an AppImage, downloads and replaces `$APPIMAGE` in place with a 1-click relaunch when a newer release tag is published.
+  - **Content & Packs (`main` commit hash):** Checks the latest commit on `creativeheadz/archipelago-1503` and syncs updated `data/packs/` & `assets/` into your local Archipelago data folder on Linux, Windows, and macOS.
+  - **Engine Binary (`releases/latest`):** When running as a Linux AppImage, downloads and replaces `$APPIMAGE` in place with a 1-click relaunch; on Windows and macOS, links directly to the matching Setup `.exe` or `.dmg` for your OS and CPU architecture.
 
-You can also build the AppImage locally from source anytime:
+You can also package locally from source anytime:
 ```bash
-./scripts/build-appimage.sh
-# Outputs dist/Archipelago-1503-x86_64.AppImage
+./scripts/build-appimage.sh      # Linux: outputs dist/Archipelago-1503-x86_64.AppImage
+./scripts/package-macos-dmg.sh   # macOS: outputs dist/Archipelago-1503-macos-<arm64|x86_64>.dmg
 ```
 
 ---
@@ -142,7 +162,7 @@ You can also build the AppImage locally from source anytime:
   - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel).
   - **4K-Ready Readable UI & UI Scale:** Crisp high-legibility inspector & build cards with persisted **Auto / 100%–200% UI Scale** in the Game Menu and via `Ctrl +` / `Ctrl -` / `Ctrl 0`.
   - **What's New:** The first launch of a new version opens a short panel with its highlights and a "Test it" list; reopen it any time from the Game Menu.
-  - **Named Savegames Manager (`Saves`):** Name, load, rename, or delete saved archipelagos across different map sizes without overwriting older worlds, alongside 3 rotating autosave slots in `~/.local/share/archipelago-1503/saves/` (autosaves can be promoted to permanent named saves with **Keep As...**).
+  - **Named Savegames Manager (`Saves`):** Name, load, rename, or delete saved archipelagos across different map sizes without overwriting older worlds, alongside 3 rotating autosave slots in your OS data folder (`~/.local/share/archipelago-1503/saves/` on Linux, `%LOCALAPPDATA%\archipelago-1503\saves\` on Windows, `~/Library/Application Support/archipelago-1503/saves/` on macOS; autosaves can be promoted to permanent named saves with **Keep As...**).
 
 ---
 
@@ -287,8 +307,14 @@ archipelago-1503/
 │   ├── DESIGN_BIBLE.md                # Source of truth for look, feel, sound & wording
 │   ├── ROADMAP.md                     # Improvement catalog & release-by-release task list
 │   └── release-notes/                 # Per-release notes & "Test it" steps (used by CI)
+├── packaging/
+│   ├── archipelago-1503.png / .svg / .ico  # Application icons (Linux, macOS .icns source & Windows .ico)
+│   ├── archipelago-1503.desktop       # Linux desktop entry
+│   ├── macos/Info.plist               # macOS Archipelago.app bundle metadata
+│   └── windows/archipelago-1503.iss   # Windows Inno Setup per-user installer script
 ├── scripts/
-│   ├── build-appimage.sh              # Local AppImage builder
+│   ├── build-appimage.sh              # Local Linux AppImage builder
+│   ├── package-macos-dmg.sh           # Local & CI macOS .app + .dmg packager (arm64 & x86_64)
 │   ├── check-readme-sync.sh           # Enforces README <-> repo & screenshot sync
 │   └── capture-screenshots.sh         # Renders the README screenshots on a hidden virtual display
 ├── assets/
@@ -336,10 +362,10 @@ archipelago-1503/
             ├── sky.rs                 # Day & night, weather light, haze & sea; rain, lightning, night lights
             ├── title.rs               # Title screen: continue, found a realm under a charter, load
             ├── whats_new.rs           # What's New panel & per-release "Test it" notes
-            ├── sound.rs               # Soundscape (sea, rain & thunder) & Old Forge Radio mixer
+            ├── sound.rs               # Cross-platform stereo mixer (PipeWire/Pulse/ALSA, CoreAudio & WASAPI) + Old Forge Radio
             ├── npc_mind.rs            # Optional local Mini-LLM NPC freewill client
             ├── autosave.rs            # Rotating background autosaves
-            └── updater.rs             # In-place GitHub Release AppImage & pack updater
+            └── updater.rs             # GitHub Release updater (1-click AppImage + Windows/macOS downloads & pack sync)
 ```
 
 ## License & Assets

@@ -3,6 +3,17 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=../../.git/HEAD");
     println!("cargo:rerun-if-changed=../../.git/refs/heads/main");
+    println!("cargo:rerun-if-changed=../../packaging/archipelago-1503.ico");
+
+    #[cfg(windows)]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon("../../packaging/archipelago-1503.ico");
+        res.set("ProductName", "Archipelago");
+        res.set("CompanyName", "Old Forge Technologies");
+        res.set("FileDescription", "Archipelago — Island City-Builder");
+        let _ = res.compile();
+    }
 
     let sha = Command::new("git")
         .args(["rev-parse", "HEAD"])

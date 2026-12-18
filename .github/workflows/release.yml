@@ -52,9 +52,14 @@ jobs:
             dist/Archipelago-1503-x86_64.AppImage
             dist/archipelago-1503-linux-x86_64.tar.gz
 
-  windows-zip:
-    name: Windows x86_64 Portable Zip
+  windows-x86_64:
+    name: Windows x86_64 Installer & Portable Zip
     runs-on: windows-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -65,24 +70,136 @@ jobs:
       - name: Build release binary
         run: cargo build --release -p game_client
 
-      - name: Package Windows zip
+      - name: Stage Windows portable folder
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path dist/archipelago-1503-windows-x86_64 | Out-Null
           Copy-Item target/release/game_client.exe dist/archipelago-1503-windows-x86_64/archipelago-1503.exe
           Copy-Item -Recurse data dist/archipelago-1503-windows-x86_64/data
           Copy-Item -Recurse assets dist/archipelago-1503-windows-x86_64/assets
-          Compress-Archive -Path dist/archipelago-1503-windows-x86_64/* -DestinationPath dist/archipelago-1503-windows-x86_64.zip
+
+      # Microsoft Artifact Signing (Old Forge Technologies). Self-activating via OIDC:
+      # once the Entra ID federated credential for repo:creativeheadz/archipelago-1503:ref:refs/tags/v*
+      # is present on wegweiser-ci-signing, login succeeds and signs both the game binary and Setup.exe.
+      - name: Azure login for Microsoft Artifact Signing (OIDC)
+        id: azlogin
+        if: env.AZURE_CLIENT_ID != ''
+        continue-on-error: true
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign archipelago-1503.exe (Microsoft Artifact Signing)
+        if: steps.azlogin.outcome == 'success'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ secrets.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.SIGNING_CERT_PROFILE }}
+          files-folder: dist/archipelago-1503-windows-x86_64
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Package Windows portable zip & Inno Setup installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+
+          Compress-Archive -Force -Path dist/archipelago-1503-windows-x86_64 -DestinationPath dist/archipelago-1503-windows-x86_64.zip
+
+          New-Item -ItemType Directory -Force -Path dist/win-installer | Out-Null
+          $outDir = (Resolve-Path dist/win-installer).Path
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          & $iscc "/DAppVersion=$version" "/O$outDir" packaging/windows/archipelago-1503.iss
+
+      - name: Sign Windows Setup installer (Microsoft Artifact Signing)
+        if: steps.azlogin.outcome == 'success'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ secrets.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.SIGNING_CERT_PROFILE }}
+          files-folder: dist/win-installer
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify Authenticode signatures
+        if: steps.azlogin.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($exe in @(
+            "dist/archipelago-1503-windows-x86_64/archipelago-1503.exe",
+            "dist/win-installer/Archipelago-1503-windows-x86_64-setup.exe"
+          )) {
+            $sig = Get-AuthenticodeSignature $exe
+            Write-Host "$exe => Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne "Valid") {
+              throw "Authenticode verification failed for ${exe}: $($sig.Status)"
+            }
+          }
+
+      - name: Finalize Windows packages
+        shell: pwsh
+        run: |
+          Move-Item -Force dist/win-installer/Archipelago-1503-windows-x86_64-setup.exe dist/Archipelago-1503-windows-x86_64-setup.exe
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-packages
-          path: dist/archipelago-1503-windows-x86_64.zip
+          path: |
+            dist/Archipelago-1503-windows-x86_64-setup.exe
+            dist/archipelago-1503-windows-x86_64.zip
+
+  macos-dmg:
+    name: macOS ${{ matrix.label }} DMG
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch_slug: arm64
+            label: Apple Silicon (arm64)
+          - target: x86_64-apple-darwin
+            arch_slug: x86_64
+            label: Intel (x86_64)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build & package macOS .app DMG
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: ./scripts/package-macos-dmg.sh --target "${{ matrix.target }}" --arch-slug "${{ matrix.arch_slug }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-packages-${{ matrix.arch_slug }}
+          path: dist/Archipelago-1503-macos-${{ matrix.arch_slug }}.dmg
 
   publish-release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-appimage, windows-zip]
+    needs: [linux-appimage, windows-x86_64, macos-dmg]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,17 +212,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The release's own notes and "Test it" steps, then how to run the downloads.
           NOTES_FILE="docs/release-notes/${GITHUB_REF_NAME}.md"
           : > release-notes.md
           if [ -f "$NOTES_FILE" ]; then
             cat "$NOTES_FILE" >> release-notes.md
             printf '\n---\n\n' >> release-notes.md
           fi
-          echo "Prebuilt Linux AppImage (no compilation required), portable Linux tarball, and Windows zip. Make the AppImage executable (\`chmod +x Archipelago-1503-x86_64.AppImage\`) and run it directly." >> release-notes.md
+          cat >> release-notes.md << 'EOF'
+          ### Prebuilt Downloads (No Compiling Required)
+          - **Windows (x86_64):** `Archipelago-1503-windows-x86_64-setup.exe` (per-user installer with Start Menu shortcut, no admin required) or `archipelago-1503-windows-x86_64.zip` (portable folder).
+          - **macOS (Apple Silicon M1–M4):** `Archipelago-1503-macos-arm64.dmg` — open the DMG, drag `Archipelago.app` to `Applications`, and on first launch clear Gatekeeper quarantine once via `xattr -cr /Applications/Archipelago.app` (or *System Settings → Privacy & Security → Open Anyway*).
+          - **macOS (Intel x86_64):** `Archipelago-1503-macos-x86_64.dmg` — drag `Archipelago.app` to `Applications` and run `xattr -cr /Applications/Archipelago.app` once on first launch.
+          - **Linux (x86_64):** `Archipelago-1503-x86_64.AppImage` (`chmod +x Archipelago-1503-x86_64.AppImage && ./Archipelago-1503-x86_64.AppImage`, supports 1-click in-game self-updating) or `archipelago-1503-linux-x86_64.tar.gz`.
+          EOF
           gh release create "${GITHUB_REF_NAME}" \
             artifacts/linux-packages/* \
             artifacts/windows-packages/* \
+            artifacts/macos-packages-arm64/* \
+            artifacts/macos-packages-x86_64/* \
             --repo "${{ github.repository }}" \
             --latest \
             --title "Archipelago ${GITHUB_REF_NAME}" \

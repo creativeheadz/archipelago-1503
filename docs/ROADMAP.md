@@ -67,7 +67,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -701,7 +701,17 @@ Machinists' house to see what it needs to become Engineers.
 - [ ] **GOAL-06** Tutorial island that teaches the first hour.
 - [ ] **UI-09** Settings: key rebinding, colour-blind-safe state colours, text size.
 - [ ] **PERF-04** Performance pass on Continental maps; frame budget on Low graphics.
-- [ ] **QA-04** Windows and macOS builds tested; modding guide complete.
+- [ ] **QA-04** Windows and macOS builds tested; modding guide complete. *Windows x86_64 Setup
+  installer + portable zip and macOS arm64 + x86_64 `Archipelago.app` DMGs (with native
+  CoreAudio/WASAPI `cpal` stereo mixer, OS data dirs and platform-aware updater links) shipped in
+  v0.2.27; standalone modding guide remains for R25.*
+
+**Test it (v0.2.27).** Open the v0.2.27 GitHub Release to verify all six prebuilt downloads
+(`Archipelago-1503-windows-x86_64-setup.exe`, `archipelago-1503-windows-x86_64.zip`,
+`Archipelago-1503-macos-arm64.dmg`, `Archipelago-1503-macos-x86_64.dmg`,
+`Archipelago-1503-x86_64.AppImage`, `archipelago-1503-linux-x86_64.tar.gz`), click **Updates** in
+the top bar to check platform release detection and pack sync, and open **Audio** to verify
+stereo playback and Old Forge Radio.
 - [ ] **ID-02** Localisation groundwork (German first).
 - [ ] **ID-03** Technical slug migration, if decided (D9): repository, AppImage file name and
   data folder from `archipelago-1503` to `archipelago`, shipping the download under both names
