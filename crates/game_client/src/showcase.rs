@@ -11,6 +11,8 @@ pub struct ShowcaseRunner {
     pub verify_ui: bool,
     /// Skip the README shots and capture only the staged siege (quick visual check of war effects).
     pub siege_only: bool,
+    /// Photograph the menus instead of the town (see `menu_shots`).
+    pub menus_only: bool,
     pub frame: u32,
     pub initialized: bool,
     pub center_x: f32,
@@ -57,6 +59,10 @@ impl ShowcaseRunner {
         let siege_only = std::env::var("ARCHIPELAGO_SCREENSHOT_SIEGE_ONLY")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
+        // "1" for every menu, or words from the names of the shots wanted (see `menu_shots`).
+        let menus_only = std::env::var("ARCHIPELAGO_SCREENSHOT_MENUS_ONLY")
+            .map(|v| !v.is_empty() && v != "0")
+            .unwrap_or(false);
         let era_only = std::env::var("ARCHIPELAGO_SCREENSHOT_ERA_ONLY")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
@@ -64,6 +70,7 @@ impl ShowcaseRunner {
             out_dir,
             verify_ui,
             siege_only,
+            menus_only,
             era_only,
             era_x: 20.0,
             era_z: 20.0,
@@ -631,6 +638,10 @@ pub fn tick_showcase_screenshots(
         t.starts_with("A letter has arrived") || t.starts_with("Milestone met") || t.contains("have moved in")
     }) {
         ui.status_banner = None;
+    }
+
+    if r.menus_only {
+        return;
     }
 
     // In siege-only and era-only mode the staging, capture and exit steps run straight away.

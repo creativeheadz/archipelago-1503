@@ -2951,7 +2951,12 @@ pub fn pump_sim_events(
     time: Res<Time>,
 ) {
     let dt = time.delta_secs();
-    game.sim.step(dt);
+    // The realm waits while a full menu is open.
+    if !ui.menu_open() {
+        game.sim.step(dt);
+    }
+    ui.stores_book.observe(&game.sim);
+    ui.novelties.observe(&game.sim);
 
     for ev in game.sim.drain_events() {
         match ev {
@@ -3028,6 +3033,18 @@ pub fn pump_sim_events(
                         height,
                         age: 0.0,
                     });
+                }
+            }
+            sim_core::SimEvent::FeastBegins { kind } => {
+                sound.play(SoundEffect::TierUpgrade);
+                ui.status_banner = Some((format!("{} begins. {}", kind.name(), kind.effect()), 7.0));
+            }
+            sim_core::SimEvent::NewAge { tier_id } => {
+                sound.play(SoundEffect::TierUpgrade);
+                if !ui.suppress_letters {
+                    // The proclamation says it all; the banner need not.
+                    ui.status_banner = None;
+                    ui.new_ages.push_back(tier_id);
                 }
             }
             sim_core::SimEvent::FireBell { .. } => {

@@ -10,7 +10,7 @@ chronicle = "Solar slates went onto the old roofs and the lamps burned without s
 [[milestones]]
 id = "digital_citizens"
 title = "Digital Citizens"
-hint = "Machinists with power, telecom and Electronics become Digital Citizens. Raise three houses."
+hint = "Engineers with solar power, a Broadcast & Data Tower and Electronics become Digital Citizens. Raise three houses."
 order = 220
 goal = { kind = "houses_at_tier", tier = "innovators", count = 3 }
 reward = { gold = 2000 }

@@ -543,6 +543,8 @@ pub enum MilestoneGoal {
     CulturesMet { count: u32 },
     /// Have researched this many techs.
     Techs { count: u32 },
+    /// Have held this many feasts.
+    Feasts { count: u32 },
     /// Finish every stage of this monument.
     Monument { building: String },
 }

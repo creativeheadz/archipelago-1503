@@ -1,4 +1,4 @@
-# Archipelago (`v0.2.27`)
+# Archipelago (`v0.2.28`)
 
 A Linux-first, cross-platform **island city-builder & real-time strategy framework + playable 3D prototype**, in the tradition of classic late-medieval trading and settlement games, built in **Rust** with **Bevy 0.19** and **egui**. Archipelago is an independent project and is not affiliated with any other game or publisher.
 
@@ -6,7 +6,19 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 
 ---
 
-## Screenshots (In-Game v0.2.27)
+## Screenshots (In-Game v0.2.28)
+
+### A Feast at the Marketplace: Garlands, Lanterns and Dancers round the Maypole
+![A Feast at the Marketplace](assets/screenshots/a_feast_at_the_marketplace.png)
+
+### Saved Realms: Your Own Saves under a Red Seal, Autosaves by the Clock
+![Saved Realms](assets/screenshots/saved_realms.png)
+
+### The Stores: Every Good the Realm Knows, and What It Is For
+![The Stores](assets/screenshots/the_stores.png)
+
+### A New Age Proclaimed: What It Gives, and What It Asks
+![A New Age](assets/screenshots/a_new_age.png)
 
 ### The Cathedral Rising: the Spire Going Up in Scaffolding, with Its Four Stages in the Inspector
 ![The Cathedral Rising](assets/screenshots/the_cathedral_rising.png)
@@ -20,7 +32,7 @@ It pairs a pure, deterministic simulation core (`sim_core`) with a **layered TOM
 ### Fever on a Crowded Street: Yellow Flags at the Doors and the Physician on the Way
 ![Fever and the Physician](assets/screenshots/fever_and_the_physician.png)
 
-### Fire in the Town at Dusk: Three Houses Alight and the Fire Watch's Bell Tower
+### Fire in the Town at Dusk: the Fire Watch's Brigade Turns Its Pump on a Burning House
 ![Fire in the Town](assets/screenshots/fire_in_the_town.png)
 
 ### The Observatory at Dusk, with a Storm Forecast in the Top Bar and an East Indiaman Offshore
@@ -93,7 +105,7 @@ chmod +x Archipelago-1503-x86_64.AppImage
 *(The downloads, the repository and the data folder keep the project's original `archipelago-1503` technical slug.)*
 
 ### Self-Updating
-- Click **Updates** in the top bar (or leave **Check GitHub on startup** enabled):
+- Open the menu, then **Settings > More > Updates** (or leave **Check GitHub on startup** enabled):
   - **Content & Packs (`main` commit hash):** Checks the latest commit on `creativeheadz/archipelago-1503` and syncs updated `data/packs/` & `assets/` into your local Archipelago data folder on Linux, Windows, and macOS.
   - **Engine Binary (`releases/latest`):** When running as a Linux AppImage, downloads and replaces `$APPIMAGE` in place with a 1-click relaunch; on Windows and macOS, links directly to the matching Setup `.exe` or `.dmg` for your OS and CPU architecture.
 
@@ -115,16 +127,18 @@ You can also package locally from source anytime:
 - **The Chronicle (story, calendar & milestones):**
   - The realm keeps a **calendar** from the spring of 1480. It waits at the end of an age and jumps ahead when your first houses reach the next: 1494 Homesteaders, 1512 Townsfolk, 1545 Guildfolk, 1688 Notables, 1834 Machinists, 1905 Engineers, 1996 Digital Citizens.
   - **Letters with choices** arrive as the realm grows: the Charter of the Isles, a shipwright's widow, a hard winter, a merchantman on the reef, a guild charter, a free press, a comet over the isles, a bursting boiler, the first broadcast, a tram strike, the first picture show, the network. Choices trade goods and gold, lift taxes for a while, sway your neighbours, mend the fleet or end a drought; each letter has a choice that costs nothing.
-  - **Day and night:** a ten-minute day runs from a misty morning through the golden afternoon to a peach dusk and a deep blue night, with crisp, steady 4096-texel cascaded shadows across every map size; after dark the windows glow, and the **Great Lighthouse** sweeps two beams over the sea. The top bar names the hour beside the weather. **Hold the afternoon light** in the Game Menu keeps the golden afternoon.
+  - **Day and night:** a ten-minute day runs from a misty morning through the golden afternoon to a peach dusk and a deep blue night, with crisp, steady 4096-texel cascaded shadows across every map size; after dark the windows glow, and the **Great Lighthouse** sweeps two beams over the sea. The weather picture in the top bar names the hour. **Hold the afternoon light** in Settings keeps the golden afternoon.
   - **Weather and bad news:** fair days are broken by **rain** (fields and pastures work faster), **drought** (they bring in half) and **storms** (dark skies, slanting rain, lightning and thunder; fishers stay ashore and ships out at sea are battered, though never sunk). Ships at a Contor's or Shipyard's quay ride a storm out and are mended there; the **Great Lighthouse's** light keeps ships safe far out. Storms and droughts bring letters with bad news for every age, from a boat on the bar to power lines down in the gale. The weather sits in the top bar beside the wind, and an **Observatory** forecasts what comes next.
   - **Fire:** now and then a spark catches in a timber house or a hot workshop (charcoal, smelting, brewing, glass, gas). The bell rings, the building burns with flames and smoke and does no work, and with nobody to fight it the fire leaps to its neighbours. Buildings lose strength but never burn down. A **Fire Watch** (bell tower with a swinging alarm bell, red pump cart, ladders, stationed watchman) dispatches a two-man brigade with a hand-pump to throw an arcing water stream onto any fire within 11 tiles, putting it out in moments and stopping spread; selecting a Fire Watch counts the flammable buildings in its reach. A **Well** halves a fire's time and reach. Drought makes fires likelier, rain puts them out, and an orange alert under the top bar takes you to each fire.
   - **Fever:** now and then a household falls ill. A yellow flag goes up by its door, it pays no taxes until it is well, and the fever can pass along a crowded street. Nobody dies of it. Early timber homes and the factory terraces of the Machinists catch it most. A **Physician's House** (green door, herb beds, a mortar and pestle sign) has a household in its reach well in moments and stops the fever passing on; a **Bathhouse** (dome, columned porch, plunge pool) keeps most fevers away; clean water from a **Well** helps a little. Drought makes fever likelier, and a yellow alert under the top bar takes you to each sick house.
   - **Gardens:** a new build tab of ornaments: **Shade Trees**, **Box Hedges**, **Flower Beds**, a **Fountain** and a **Statue of the First Governor**. Each makes the houses in its reach pleasanter, and a pleasant street pays up to 15% more in taxes. The inspector says how pleasant a street is. The fountain's clean water also serves as a well against fire and fever.
   - **Pirates off the point:** once the realm has a harbour and 120 people, a pirate sloop under a black flag now and then comes to lie a few tiles off the harbour. She never fires on the town, but while she is there she takes a toll of the coasting trade from the treasury every 20 seconds, and trade pacts pay half. A **Harbour Battery** (two cannon on a turning gun deck behind a stone breastwork) fires on her when she is in its reach, with a flash and a cloud of smoke at the guns. Watchtowers and armed ships fight her too. Once she has lost enough strength she runs for the open sea and the harbour pays a 150-gold bounty; left alone, she sails off with her plunder after a few minutes. A horn sounds when she comes, and an alert under the top bar takes you to her.
   - **The Cathedral and the Guildhall:** once the realm has Guildfolk, the **Cathedral** can be laid out: a great church raised in four stages, from the foundations and the crypt to the nave walls, the roof and rose window, and the spire with its bells. Each stage is paid for in turn from the Cathedral's inspector; while the masons are at work, scaffolding goes up, a spoked treadwheel crane slews and hoists cut blocks, stonemasons hammer in the trenches and on the scaffold walks, a labourer hauls ashlar from the stone yard, the masonry rises course by course, and the bells ring when each stage finishes. Each stage makes the streets around it pleasanter, and the finished Cathedral serves every house within eighteen tiles as a chapel. Only one may stand in the realm. The **Guildhall** (a brick hall with a stepped gable over a stone arcade) makes every workshop within twelve tiles work 15% faster.
-  - A **milestone chain** of 35 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
+  - **Feasts:** once the realm has Homesteaders, the town can hold a feast at its Marketplace for gold, food and ale. The **Harvest Home** fills houses four times as fast, the **Craftsmen's Fair** makes every trade work a quarter faster, and the **Regatta** warms every people you have met. Garlands and lanterns go up round each square, the town dances round a maypole, paper streamers fly by day and fireworks by night, and small boats race round a buoy for the Regatta. A feast lasts two minutes and the town then rests for four.
+  - **A new age** is proclaimed on a card: what its people can build, and what they will ask for in return.
+  - A **milestone chain** of 36 steps, from the first Fisher's Hut to a gyrocopter over the isles, pays a reward at each step; the next one sits in the corner panel with its progress.
   - The **Chronicle** window (`C`, or the date in the top bar) records milestones, new ages, letters, first contacts and wars, season by season.
-  - **A title screen** over the slowly turning isles: **Continue** the latest realm, **Found a New Realm** (map size, mode, seed and charter), **Load a Saved Realm**, or leave. The Game Menu's **Title Screen** button brings it back while your realm waits.
+  - **A title screen** over the slowly turning isles: **Continue** the latest realm, **Found a New Realm** (map size, mode, seed and charter), **Load a Saved Realm**, or leave. Every realm has a name of its own. The menu's **Title Screen** button brings it back while your realm waits.
   - **Charters, the ways to win:** *The Long Road* (house 10 families of the last age), *A Merchant Realm* (100,000 Gold in the treasury), *The Great Lighthouse* (raise the wonder on the shore), *Lord of the Isles* (every rival yields), or *A Free Charter* with no terms. Progress sits in the corner panel; when the terms are met the **Crown's Verdict** arrives with a ledger of the realm, and you can build on. Older saves can take up a charter from the Chronicle's Milestones tab.
 - **Island Economy & Naval Shipyard:**
   - Start at a **Coastal Contor** with a **Marketplace**, **Dirt Roads**, **Houses**, **Woodcutter's Hut**, **Stonemason**, **Fisher's Hut**, and **Hunting Lodge**.
@@ -133,13 +147,13 @@ You can also package locally from source anytime:
   - **Cobbled Roads:** Pave new roads, or existing Dirt Roads, with cobbles for 1 Stone a tile; carts and townsfolk move about a quarter faster on them. Roads are drawn by dragging: the run snaps to a straight line or a neat corner and shows its length and cost before you let go.
 - **Large Archipelagos, Autonomous Cultures & Diplomacy:**
   - Generate worlds across **5 map sizes**: `Standard (72×56 · 3 Islands)`, `Large (128×96 · 8 Islands)`, `Huge (192×144 · 14 Islands)`, `Grand (256×192 · 22 Islands)`, and `Continental (320×240 · 30 Islands)`, populated with hidden secrets & shipwrecks.
-  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Machinists → Engineers in their own faction colors. Discover them via ships or aircraft, then open **Diplomacy** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
+  - **Parallel AI Island Cultures:** Rival settlements grow across distant islands through Founders → Homesteaders → Townsfolk → Guildfolk → Notables → Machinists → Engineers in their own faction colors. Discover them via ships or aircraft, then open **Neighbours** to send gifts, sign **Trade Pacts**, form **Alliances**, trade specialty goods, or wage war.
   - **War That Matters:** Declare war and your soldiers can besiege a rival's buildings: health bars, smoke, flames and finally rubble. The rival's Watchtowers fire back and its Contor musters defenders while its treasury lasts. Take the Contor to force a **surrender**, then **demand tribute** (the culture becomes your vassal) or **annex the island** with its buildings and treasury. In Skirmish mode Corsair Raiders now damage your buildings too; undisturbed buildings are repaired over time. Battle, victory and defeat music accompany the fighting.
 - **The Age of Manufactories (`03_manufactories`):**
   - A new age between Guildfolk and Digital Citizens: the **Notables**, who read printed **Books**, drink **Coffee**, keep time by **Clocks**, glaze their windows and study at the **University**.
   - The **Great Lighthouse**, a wonder on the shore once the realm has Notables: a banded white-and-red tower with a keeper's cottage, a gallery and a glass lantern room whose lens turns.
   - The **Observatory**: a stone tower under a turning copper dome, with a brass telescope looking out of its slit and the astronomer's house beside it. It speeds research by a third, and its astronomers **forecast the weather**: the top bar names the coming storm, rain or drought up to two minutes ahead, and a notice warns of it shortly before it breaks.
-  - The **East Indiaman**, built at the Harbor Shipyard once the realm has Notables: a great three-masted merchantman with gun ports and a lit stern gallery. She carries forty loads and has two and a half times a cog's strength, and every Indiaman in the fleet raises the income from trade pacts by half, up to two and a half times. The Diplomacy window shows what trade brings each minute.
+  - The **East Indiaman**, built at the Harbor Shipyard once the realm has Notables: a great three-masted merchantman with gun ports and a lit stern gallery. She carries forty loads and has two and a half times a cog's strength, and every Indiaman in the fleet raises the income from trade pacts by half, up to two and a half times. The Neighbours window shows what trade brings each minute.
   - New chains: **Quartz Sand Pit** → **Glassworks** (a tall brick glass cone); **Paper Mill** (water wheel) → **Printing House**; Steel + Glass → **Clockmaker**; **Coffee Plantation** → **Coffee Roastery** → **Coffee House**; and the **Emporium** stall for books, glass and clocks.
   - **Musketeers** drill at the Town Barracks once the realm has Notables; techs *Movable Type*, *Double-Entry Bookkeeping* and *Pendulum Regulators* speed the new trades.
   - The house inspector says what a home still needs in plain words ("To become Notables: Coffee House in reach, Books").
@@ -157,12 +171,17 @@ You can also package locally from source anytime:
 - **Directable Units, Formations & Living NPCs:**
   - Box-select and command **Villagers**, **Island Scouts**, **Militiamen**, **Crossbowmen**, **Musketeers**, **Naval Vessels** (including **Paddle Steamers**), and **Flying Craft** in neat **Box / Line / Wedge / Loose** formations; toggle **Peaceful** vs **Skirmish** mode with **Watchtowers** and **Corsair Raiders**.
   - **Training Backlogs & Meeting Points (Rally Points):** Queue up to 20 units per Barracks, Archery Range, Harbor Shipyard, Airship Mast, or Skyport Aerodrome (`Shift+Click` queues 5; click any backlog chip to cancel with 100% refund), set a **3D Meeting Point flag** (button or Right-Click ground/water while selected), and watch newly trained units march straight into non-overlapping ranks.
-  - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (`NPCs` panel).
+  - Every townsfolk and unit carries an inspectable **NPC Micro Profile** with traits, loneliness/hunger complaints, freewill strolls, and optional local Mini-LLM integration (**Settings > More**).
+- **The Ledger (menus & panels):**
+  - **One-row top bar:** gold, people, weather, date, food, the goods you pin and whatever is running short. Click the pin beside a good in **Stores** to keep it in the bar.
+  - **Stores** (`G`) lists every good your people know, grouped by what it is for; click one to see what makes it and what uses it. **Trade** (`T`) shows each good at its price, with the ones you are short of on top.
+  - **A build menu that grows with the realm:** only what your people know how to build is shown, with a row of dim pictures for the next age and a *New* tag on fresh buildings. **Show the buildings of every age** in Settings turns the hiding off.
+  - **One menu:** `Esc` opens Save, Save and Load, Settings and the Title Screen, and always steps back one page at a time.
 - **Camera, Readable Scaled UI, Soundscape & Named Saves:**
-  - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (`Audio` panel).
-  - **4K-Ready Readable UI & UI Scale:** Crisp high-legibility inspector & build cards with persisted **Auto / 100%–200% UI Scale** in the Game Menu and via `Ctrl +` / `Ctrl -` / `Ctrl 0`.
-  - **What's New:** The first launch of a new version opens a short panel with its highlights and a "Test it" list; reopen it any time from the Game Menu.
-  - **Named Savegames Manager (`Saves`):** Name, load, rename, or delete saved archipelagos across different map sizes without overwriting older worlds, alongside 3 rotating autosave slots in your OS data folder (`~/.local/share/archipelago-1503/saves/` on Linux, `%LOCALAPPDATA%\archipelago-1503\saves\` on Windows, `~/Library/Application Support/archipelago-1503/saves/` on macOS; autosaves can be promoted to permanent named saves with **Keep As...**).
+  - Smooth damped camera (`WASD`/Middle-drag/`Space+Drag` pan, `Q`/`E` yaw, `R`/`F` pitch, wheel zoom), live wind physics affecting ships & smoke, built-in maritime soundscape + **Old Forge Radio** mixer (the speaker in the top bar mutes; **Settings > Sound** holds the sliders).
+  - **4K-Ready Readable UI & UI Scale:** Crisp high-legibility inspector & build cards with persisted **Auto / 100%–200% UI Scale** in Settings and via `Ctrl +` / `Ctrl -` / `Ctrl 0`.
+  - **What's New:** The first launch of a new version opens a short panel with its highlights and a "Test it" list; reopen it any time from the menu.
+  - **Saved realms:** saves are grouped by realm. Your own are sheets of paper with a chart of the isles and a red wax seal; autosaves are plain rows with a clock. Name, load, rename or delete a save, or **Keep** an autosave under a name. Each realm keeps its own 3 autosaves, one every 90 seconds and one on leaving, in your OS data folder (`~/.local/share/archipelago-1503/saves/` on Linux, `%LOCALAPPDATA%\archipelago-1503\saves\` on Windows, `~/Library/Application Support/archipelago-1503/saves/` on macOS).
 
 ---
 
@@ -251,14 +270,18 @@ cargo test --workspace
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | Adjust **UI Scale** (100%–200% / Auto for 1440p & 4K displays; persisted) |
 | `X` | Toggle Demolish mode (50% Gold & goods refund) |
 | `C` | Open the **Chronicle**: the realm's story, season by season, and every milestone |
-| `Esc` | Open Game Menu (Title Screen, Named Saves, UI Scale, New Archipelago Size, Peaceful/Skirmish) |
+| `G` | Open the **Stores**: every good, what makes it and what uses it |
+| `T` | Open **Trade** |
+| `P`, `1` / `2` / `3` | Pause; run at 1×, 2× or 4× |
+| `F5` | Save under the current name |
+| `Esc` | Step back one page or put the tool down; otherwise open the menu (Save, Save and Load, Settings, Title Screen) |
 
 ### Suggested Progression Path
 Choose a charter when you found the realm: it says how this game is won. The corner panel always shows the next milestone, and each one pays a reward; the steps below follow the same road.
 
 1. **Founding Hamlet:** Place a **Marketplace** inland near your starting **Coastal Contor**, connect them with **Dirt Roads**, and build **Houses** + **Woodcutter's Hut** + **Fisher's Hut** + **Food Market Stall**.
-2. **Homesteaders & Townsfolk:** At 8+ pop, sink a **Well** or two among the houses, and once the hamlet has 20 people put up a **Fire Watch** before the first fire comes. Once the first Homesteaders move in, open a **Physician's House** among the homes, and add a **Bathhouse** when the Townsfolk come. Plant **Shade Trees**, **Box Hedges** and **Flower Beds** along the streets, and give the Townsfolk a **Fountain** on a square (Gardens tab): pleasant streets pay more. Before the town reaches 120 people, put a **Harbour Battery** on the shore by the harbour to see off pirates. Build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
-3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Diplomacy**, sign **Trade Pacts**, or ferry troops ashore!
+2. **Homesteaders & Townsfolk:** At 8+ pop, sink a **Well** or two among the houses, and once the hamlet has 20 people put up a **Fire Watch** before the first fire comes. Once the first Homesteaders move in, open a **Physician's House** among the homes, and add a **Bathhouse** when the Townsfolk come. Hold a **feast** at the Marketplace when there is gold, food and ale to spare. Plant **Shade Trees**, **Box Hedges** and **Flower Beds** along the streets, and give the Townsfolk a **Fountain** on a square (Gardens tab): pleasant streets pay more. Before the town reaches 120 people, put a **Harbour Battery** on the shore by the harbour to see off pirates. Build a **Chapel**, **Sheep Farm**, **Weaver's Hut**, and **Cloth Market Stall**; then add **Hop Plantation**, **Brewery**, **Tavern**, **Stonemason**, **Brickworks**, **Charcoal Burner**, **Iron Ore Mine**, **Ore Smelter**, **Toolmaker**, and **Salt** chain.
+3. **Naval Expansion & Diplomacy:** Build a **Harbor Shipyard** on the coast to launch **Fishing Boats**, **Trade Cogs**, and **Troop Transports**. Sail across distant islands to discover **AI Cultures**, open **Neighbours**, sign **Trade Pacts**, or ferry troops ashore!
 4. **Guildfolk & Notables:** Build the **Metal Forge**, **Royal Academy**, and **Archery Range** to advance to **Guildfolk**. Put a **Guildhall** among your workshops, and lay out the **Cathedral**, raising it stage by stage from its inspector. Then dig **Quartz Sand** on a beach for the **Glassworks**, set a **Paper Mill** by the water to feed a **Printing House**, plant **Coffee** for a **Roastery** and **Coffee House**, and open an **Emporium**: Guildfolk with books, coffee and a coffee house in reach become **Notables**, who also want **Glass**, **Clocks** and a **University**. Raise an **Observatory** to read the weather ahead, and launch **East Indiamen** to raise your trade income.
 5. **Machinists:** Sink a **Coal Mine** by a mountain, build an **Engine Works** and a **Gasworks**, and feed your Notables **Tinned Food** from a **Cannery** through a **Market Hall**: they become **Machinists**, and the Harbor Shipyard can build **Paddle Steamers**.
 6. **Engineers:** Sink a **Copper Mine**, light the streets from a **Power Station**, open a **Tram Depot**, and sell **Light Bulbs** from a **Lamp Works** through a **Department Store**: Machinists become **Engineers**, and the **Airship Mast** can build **Airships**.
@@ -344,6 +367,7 @@ archipelago-1503/
     │       ├── fire.rs                # Fires: breaking out, spreading, the Fire Watch and wells
     │       ├── fever.rs               # Fever: households falling ill, the physician and the bathhouse
     │       ├── pirates.rs             # Pirates off the point: the toll, the battery and the bounty
+    │       ├── feast.rs               # Feasts at the Marketplace: cost, effects and the rest after
     │       ├── monuments.rs           # Monuments raised in stages, such as the Cathedral
     │       ├── sim.rs                 # Fixed-tick Simulation engine & save/load JSON
     │       └── tests.rs               # Integration tests
@@ -356,7 +380,18 @@ archipelago-1503/
             ├── world_render.rs        # Smooth terrain mesh, ocean waves, mountains & props
             ├── entity_render.rs       # Ships, aircraft, articulated NPCs & smoke FX
             ├── input.rs               # Camera, placement, box-select & contextual orders
-            ├── hud.rs                 # Resource bar, minimap, inspector, diplomacy & menus
+            ├── hud.rs                 # Minimap, inspector, alerts, diplomacy; puts the panels together
+            ├── kit.rs                 # Shared colours, glyphs, buttons & menu frames
+            ├── top_bar.rs             # The one-row bar: gold, people, date, pinned & short goods, panels
+            ├── stores.rs              # The Stores: every good, what makes it, what uses it
+            ├── build_menu.rs          # The build menu, which grows with the realm's ages
+            ├── trade.rs / research.rs # Buying & selling; the scholars' subjects
+            ├── house_card.rs          # A household's wants as pictures
+            ├── game_menu.rs           # The menu and its Settings page
+            ├── saves_ui.rs            # Saved realms: sealed sheets for your own, a clock for autosaves
+            ├── new_age.rs             # The proclamation of a new age
+            ├── feast_menu.rs / feast_render.rs # Choosing a feast; garlands, dancers, fireworks & the race
+            ├── menu_shots.rs          # Photographs every menu on the hidden display before a release
             ├── chronicle_ui.rs        # The letter on the desk, Chronicle window & milestone tracker
             ├── showcase.rs            # Optional env-triggered showcase screenshot capture
             ├── sky.rs                 # Day & night, weather light, haze & sea; rain, lightning, night lights
@@ -364,7 +399,7 @@ archipelago-1503/
             ├── whats_new.rs           # What's New panel & per-release "Test it" notes
             ├── sound.rs               # Cross-platform stereo mixer (PipeWire/Pulse/ALSA, CoreAudio & WASAPI) + Old Forge Radio
             ├── npc_mind.rs            # Optional local Mini-LLM NPC freewill client
-            ├── autosave.rs            # Rotating background autosaves
+            ├── autosave.rs            # Autosaves per realm, saving on leaving, save sheets & charts
             └── updater.rs             # GitHub Release updater (1-click AppImage + Windows/macOS downloads & pack sync)
 ```
 

@@ -3361,3 +3361,130 @@ fn test_a_cathedral_rises_stage_by_stage_and_a_guildhall_speeds_its_workshops() 
         "the guild speeds its workshops ({before} -> {after})"
     );
 }
+
+#[test]
+fn buildings_and_goods_of_later_ages_stay_unknown_until_the_realm_gets_there() {
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    for _ in 0..20 {
+        sim.step(0.1);
+    }
+    let known = |sim: &Simulation, id: &str| sim.is_building_known(&sim.registry.buildings[id]);
+    assert_eq!(sim.reached_tier_order(), 1);
+    assert_eq!(sim.next_tier().map(|t| t.id.as_str()), Some("settlers"));
+    // The founders' own buildings are known even while they wait for more people.
+    assert!(known(&sim, "fisher") && known(&sim, "fire_watch"));
+    assert!(sim.is_building_unlocked(&sim.registry.buildings["fire_watch"]).is_err());
+    assert!(!known(&sim, "brewery") && !known(&sim, "glassworks") && !known(&sim, "chip_fab"));
+    assert!(sim.is_good_known("wood") && sim.is_good_known("cloth") && sim.is_good_known("wool"));
+    assert!(!sim.is_good_known("hops") && !sim.is_good_known("glass") && !sim.is_good_known("microchips"));
+    // A good traded in early is known from then on for as long as any is held.
+    sim.stockpile.insert("glass".into(), 3);
+    assert!(sim.is_good_known("glass"));
+
+    // The first Homesteaders move in: the age is proclaimed once and its buildings appear.
+    sim.pending_events.clear();
+    let house = sim.buildings.iter_mut().find(|b| b.house.is_some()).unwrap();
+    let h = house.house.as_mut().unwrap();
+    h.tier_id = "settlers".into();
+    h.residents = 9.0;
+    for _ in 0..80 {
+        sim.step(0.1);
+    }
+    let proclaimed = sim
+        .pending_events
+        .iter()
+        .filter(|e| matches!(e, crate::plugin::SimEvent::NewAge { tier_id } if tier_id == "settlers"))
+        .count();
+    assert_eq!(proclaimed, 1, "one proclamation for one age");
+    assert!(known(&sim, "brewery") && !known(&sim, "guildhall"));
+    assert_eq!(sim.next_tier().map(|t| t.id.as_str()), Some("citizens"));
+
+    // Should the Homesteaders leave again, what they brought stays on show.
+    sim.economy.highest_tier_order = 1;
+    assert!(known(&sim, "brewery"));
+}
+
+#[test]
+fn a_realm_keeps_its_name_and_older_saves_load_without_one() {
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    sim.realm_name = "Ashmere".into();
+    let json = sim.save_json().unwrap();
+    assert!(!json.contains("\n  "), "saves are written compactly");
+    assert_eq!(Simulation::load_json(&json).unwrap().realm_name, "Ashmere");
+    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    value.as_object_mut().unwrap().remove("realm_name");
+    assert_eq!(Simulation::load_json(&value.to_string()).unwrap().realm_name, "");
+}
+
+#[test]
+fn test_a_feast_costs_the_town_and_lifts_it_for_a_while() {
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    let hold = |sim: &mut Simulation, kind| sim.issue_command(SimCommand::HoldFeast(kind));
+    assert!(hold(&mut sim, crate::feast::FeastKind::HarvestHome).is_err(), "founders have no time for feasts");
+
+    sim.chronicle.tiers_reached.insert("settlers".into());
+    sim.economy.gold = 10_000.0;
+    sim.stockpile.insert("fish".into(), 30);
+    sim.stockpile.insert("meat".into(), 10);
+    sim.stockpile.insert("alcohol".into(), 20);
+    assert!(hold(&mut sim, crate::feast::FeastKind::Regatta).unwrap_err().contains("met no one"));
+
+    let cost = sim.feast_cost();
+    hold(&mut sim, crate::feast::FeastKind::CraftsmensFair).unwrap();
+    assert_eq!(sim.economy.gold, 10_000.0 - cost.gold as f32);
+    assert_eq!(sim.stockpile["fish"] + sim.stockpile["meat"], 40 - cost.food);
+    assert_eq!(sim.stockpile["fish"], 30 - cost.food, "the fullest larder is emptied first");
+    assert_eq!(sim.stockpile["alcohol"], 20 - cost.ale);
+    assert!(hold(&mut sim, crate::feast::FeastKind::HarvestHome).unwrap_err().contains("still going on"));
+
+    sim.peaceful_mode = true;
+    sim.step(0.05);
+    let work = |sim: &Simulation| {
+        sim.buildings.iter().find(|b| b.def_id == "woodcutter").map(|b| b.speed_multiplier).unwrap()
+    };
+    let during = work(&sim);
+    for _ in 0..(crate::feast::FEAST_SECS / 0.25) as u32 + 4 {
+        sim.step(0.25);
+    }
+    assert!(sim.feast_on().is_none());
+    assert!(during > work(&sim) * 1.1, "the fair hurried the woodcutter: {} against {}", during, work(&sim));
+    let why = hold(&mut sim, crate::feast::FeastKind::HarvestHome).unwrap_err();
+    assert!(why.contains("resting"), "{why}");
+    assert_eq!(sim.feast.held, 1);
+    assert!(sim.chronicle.completed_milestones.contains("a_reason_to_dance"));
+    assert!(sim.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Feast));
+
+    // A saved feast goes on after loading, and saves from before feasts load without one.
+    let mut save: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    save.as_object_mut().unwrap().remove("feast");
+    let old = Simulation::load_json(&save.to_string()).unwrap();
+    assert!(old.feast_on().is_none() && old.feast.held == 0);
+}
+
+#[test]
+fn test_the_harvest_home_fills_houses_and_the_regatta_wins_friends() {
+    let mut base = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    base.chronicle.tiers_reached.insert("settlers".into());
+    base.economy.gold = 50_000.0;
+    for id in ["fish", "meat", "cloth", "alcohol"] {
+        base.stockpile.insert(id.into(), 300);
+    }
+    let grown = |mut sim: Simulation, feast: Option<crate::feast::FeastKind>| {
+        if let Some(kind) = feast {
+            sim.issue_command(SimCommand::HoldFeast(kind)).unwrap();
+        }
+        let before = sim.economy.total_population;
+        for _ in 0..24 {
+            sim.step(0.25);
+        }
+        sim.economy.total_population - before
+    };
+    let plain = grown(base.clone(), None);
+    let feasting = grown(base.clone(), Some(crate::feast::FeastKind::HarvestHome));
+    assert!(feasting > plain, "{feasting} newcomers with a feast, {plain} without");
+
+    base.cultures[0].discovered = true;
+    let before = base.cultures[0].attitude;
+    base.issue_command(SimCommand::HoldFeast(crate::feast::FeastKind::Regatta)).unwrap();
+    assert!(base.cultures[0].attitude > before);
+}

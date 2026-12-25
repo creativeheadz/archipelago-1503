@@ -40,6 +40,7 @@ ship as two halves, each still testable on its own.
 | R17b | The Cathedral and the Guildhall (v0.2.24, shipped) | Monument, civic depth | M | R17a | A cathedral raised in four paid stages with scaffolding, a crane and bells; a guildhall that speeds its workshops |
 | R17a | Gardens (v0.2.22, shipped; pulled forward) | Beauty, cosiness | S | R19c | Shade trees, hedges, flower beds, a fountain and a statue; beauty raises a street's taxes |
 | R19c | Fever (v0.2.21, shipped; pulled forward) | Stakes, story | M | R19b | Households fall ill and pay no taxes; the Physician's House and the Bathhouse; yellow flags; four fever letters |
+| R11a | The Ledger, first half, and feasts (v0.2.28, shipped) | Interface, cosiness | L | R19d | Saves grouped by realm with your own under a seal; a one-row top bar; Stores; a build menu that grows with the ages; a proclamation for each new age; feasts at the Marketplace; five letters for the last age |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
@@ -67,7 +68,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), R11a was v0.2.28, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -338,22 +339,56 @@ carries it home.
 
 **Test it.** Follow a ship along a coast at dusk.
 
-## R11 — The Ledger
+## R11 — The Ledger (first half v0.2.28, shipped 2026-12-25)
+
+**Why.** Andrei, 2026-12-25: some menus "are not quite clear, like the load menu that lists
+autosaves and regular saves with no obvious optical difference, the top bar is full of items,
+yet the list isn't full either", and should buildings of ages not reached yet be hidden?
 
 - [ ] **UI-02** Goods icons as one emblem family at 128 px, driven by the packs.
-- [ ] **UI-03** Costs and recipes with icons and numbers; "4 TOO · 12 WOO" goes
-  (`hud.rs:1272`).
-- [ ] **UI-04** Top bar driven by the packs, with trend arrows; today it is a fixed list of
-  twelve that omits meat and iron (`hud.rs:265`).
-- [ ] **UI-05** Build menu: grouped by tier, chain hints, hotkeys, clear locked reasons.
+- [x] **UI-03** Costs and recipes with icons and numbers. *Shipped in v0.2.28
+  (`kit::goods_row`): build cards, Stores, the house card, feasts.*
+- [x] **UI-04** Top bar driven by the packs. *Shipped in v0.2.28 (`top_bar.rs`, `stores.rs`):
+  one row with food as one figure, the goods the player pins and whatever runs short; Stores
+  (G) lists every known good by purpose, with what makes and uses it.*
+- [x] **UI-05** Build menu: clear locked reasons, chain hints. *Shipped in v0.2.28
+  (`build_menu.rs`): later ages are hidden, the very next one is hinted as dim pictures, new
+  buildings carry a tag until seen, and a setting shows every age. Hotkeys per building are
+  still to come (UI-05b).*
+- [ ] **UI-05b** Hotkeys for the build tabs and cards.
+- [x] **UI-16** Saves told apart at a glance. *Shipped in v0.2.28 (`saves_ui.rs`,
+  `autosave.rs`): grouped by realm; the player's saves are paper sheets with a chart and a
+  seal, autosaves plain rows with a clock. Realms have names.*
+- [x] **BUG-05** Leaving the game never saved, and all realms shared one set of three autosave
+  slots, so a second realm wrote over the first. *Fixed in v0.2.28: it saves on leaving, and
+  each realm keeps its own three.*
+- [x] **UI-17** One menu with one Settings page; Esc steps back a page at a time; one side
+  panel at a time; everything fits at 150% scale. *Shipped in v0.2.28.*
+- [x] **UI-18** A new age is proclaimed with what it gives and asks (`new_age.rs`). *Shipped in
+  v0.2.28.*
 - [ ] **UI-06** One docked inspector; household needs as bars; workshop efficiency.
 - [ ] **UI-07** Fonts (decision D4), state colours from the Bible, a voice pass over all text.
 - [ ] **UI-08** Statistics: production against consumption per good, population and treasury
-  over time.
-- [ ] **FW-05** `draw_hud` (about 2,000 lines, `hud.rs:25`) split into one module per panel.
+  over time. *Stores shows gain and loss per good since v0.2.28; curves are still to come.*
+- [ ] **UI-19** The Neighbours window and the goods guide drawn like the other panels, with
+  pictures for goods, prices and attitude. *v0.2.28 put both into plain words; the layout is
+  still the old one.*
+- [ ] **UI-20** The NPC Minds window offers a preset with a private address on the home network
+  (`hud.rs`, "Zeus llama.cpp") to every player. Replace it with a neutral example, or drop it:
+  Andrei to say.
+- [ ] **FW-05** `draw_hud` split into one module per panel. *v0.2.28 moved the bar, build menu,
+  stores, trade, research, saves, menu and house card out (`hud.rs` from 5,380 to 3,960 lines);
+  the unit and building inspectors and the Neighbours window remain.*
+- [ ] **PERF-05** Saves are large: a Continental realm is about 17 MB of JSON (27 MB before
+  v0.2.28 dropped the indentation). Compress them, or store only changed tiles.
 
 **Test it.** Hover any build card: costs are icons. Click a good in the top bar to see what
 makes and uses it and whether you are gaining or losing.
+
+**Test it (v0.2.28).** Load a Saved Realm: your own saves have a chart and a red seal,
+autosaves a clock. Press G and pin a good to the top bar. Found a new realm with a name and
+open Industry: only what the Founders can build is there. Click the Marketplace in an older
+realm and hold a feast.
 
 ## R12 — Fertile Ground
 
@@ -392,6 +427,9 @@ negative treasury has no consequence and houses never decline.
 - [ ] **ECO-13** Graded happiness from how well needs are met (today a need is simply on or
   off, `sim.rs:2535`); it drives tax income, decline and abandonment.
 - [ ] **ECO-14** Gold sinks: rising upkeep for large towns, festivals, the monument of R17.
+  *Feasts shipped in v0.2.28 (`feast.rs`): three kinds, two minutes each with four minutes'
+  rest, at a price that grows with people and age (about 16,700 gold for a Digital town of
+  520). Upkeep that rises with the town is still to come.*
 - [ ] **ECO-15** Upgrades gate on the island's population; today the whole realm counts
   (`sim.rs:2609`).
 
@@ -728,13 +766,13 @@ stereo playback and Old Forge Radio.
 | World | WLD-01 to WLD-07 | R07, R12, R13 |
 | Economy | ECO-01 to ECO-18 | R08, R09, R12–R15, R19 |
 | Eras and content | ERA-01 to ERA-12 | R17, R20, R23, R24 |
-| Interface | UI-01 to UI-12 | R01, R08, R11, R25 |
+| Interface | UI-01 to UI-20 | R01, R08, R11, R25 |
 | Goals | GOAL-01 to GOAL-06 | R07, R18, R25 |
 | Audio | AUD-01a, AUD-01b, AUD-02 | R00, R01, R16 |
 | Framework | FW-01 to FW-06 | R05, R11, R17 |
-| Performance | PERF-01 to PERF-04 | R03, R07, R18, R25 |
+| Performance | PERF-01 to PERF-05 | R03, R07, R11, R18, R25 |
 | Identity | ID-01 to ID-03 | R00, R25 |
-| Quality | QA-01 to QA-05, BUG-01 to BUG-04 | R00, R01, R02, R25 |
+| Quality | QA-01 to QA-05, BUG-01 to BUG-05 | R00, R01, R02, R25 |
 
 ## Unscheduled ideas
 

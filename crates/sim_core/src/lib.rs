@@ -8,6 +8,7 @@ pub mod registry;
 pub mod sim;
 pub mod units;
 pub mod weather;
+pub mod feast;
 pub mod fever;
 pub mod pirates;
 pub mod monuments;
@@ -18,6 +19,7 @@ pub mod world;
 mod tests;
 
 pub use diplomacy::{AiCulture, DiplomaticRelation};
+pub use feast::{FEAST_SECS, FEASTS, FeastCost, FeastKind};
 pub use economy::{ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState};
 pub use logistics::{ActorKind, ActorTask, WuselActor};
 pub use npc::{FreewillIntent, HairStyle, HatStyle, NpcAccessory, NpcAppearance, NpcProfile};

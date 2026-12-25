@@ -14,6 +14,23 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.28",
+        title: "The Ledger, and Feasts at the Marketplace",
+        highlights: &[
+            "Saves are grouped by realm. Your own are sheets of paper with a chart and a red seal; autosaves are plain rows with a clock. Each realm keeps its own three, and the game now saves when you leave it.",
+            "The top bar is one row: gold, people, weather, date, food, the goods you pin and whatever runs short. Every other good is in Stores (G), with what makes it and what uses it.",
+            "The build menu shows only what your people know how to build, with a hint of what the next age brings. A new age is proclaimed on a card that shows what it gives and what it asks.",
+            "From the Homesteaders on, the town can hold a feast at its Marketplace: the Harvest Home fills houses, the Craftsmen's Fair speeds the trades, and the Regatta warms the neighbours.",
+            "Five new letters for the Digital Citizens, and a new milestone, A Reason to Dance.",
+        ],
+        test_it: &[
+            "Click your Marketplace, then Hold a feast, and choose the Harvest Home. Garlands go up, the town dances round a maypole, and after dark there are fireworks.",
+            "Press G for Stores, and click the pin beside a good to keep it in the top bar.",
+            "Open the menu and choose Save and Load: your own saves have a seal, autosaves have a clock.",
+            "Found a new realm, give it a name, and open the Industry tab: only what the Founders can build is there.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.27",
         title: "Windows Installer, macOS Disk Images and Native Cross-Platform Sound",
         highlights: &[
@@ -309,50 +326,47 @@ pub fn draw_whats_new(ctx: &egui::Context, version: &str) -> bool {
     let Some(note) = note_for(version).or_else(|| RELEASE_NOTES.first()) else {
         return false;
     };
-    let mut open = true;
     let mut dismissed = false;
-    let max_h = (ctx.content_rect().height() - 160.0).max(240.0);
-    egui::Window::new(format!("What's New in Archipelago v{}", note.version))
-        .open(&mut open)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .collapsible(false)
-        .resizable(false)
-        .default_width(560.0)
-        .show(ctx, |ui| {
-            ui.set_max_width(560.0);
-            ui.label(egui::RichText::new(note.title).size(19.0).strong().color(BRASS_BRIGHT));
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                for h in note.highlights {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new("•").color(BRASS));
-                        ui.label(egui::RichText::new(*h).color(PARCHMENT));
-                    });
-                }
-                ui.add_space(8.0);
-                ui.label(egui::RichText::new("Test it").size(16.0).strong().color(BRASS_BRIGHT));
-                for (i, step) in note.test_it.iter().enumerate() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(egui::RichText::new(format!("{}.", i + 1)).color(BRASS));
-                        ui.label(egui::RichText::new(*step).color(PARCHMENT));
-                    });
-                }
+    let max_h = (ctx.content_rect().height() - 210.0).max(240.0);
+    let open = crate::kit::menu(ctx, "whats_new", &format!("What's New in Archipelago v{}", note.version), 580.0, |ui| {
+        ui.label(egui::RichText::new(note.title).size(18.0).color(PARCHMENT));
+        ui.add_space(4.0);
+        // The marker keeps its column, so a long line wraps beside it and not under it.
+        let point = |ui: &mut egui::Ui, mark: String, text: &str| {
+            ui.horizontal_top(|ui| {
+                ui.add_sized([18.0, 18.0], egui::Label::new(egui::RichText::new(mark).color(BRASS)));
+                ui.vertical(|ui| {
+                    ui.set_width(540.0);
+                    ui.label(egui::RichText::new(text).color(PARCHMENT));
+                });
             });
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new("You can open this again from the Game Menu (Esc).")
-                    .small()
-                    .color(PARCHMENT_DIM),
-            );
-            ui.vertical_centered(|ui| {
-                if ui
-                    .button(egui::RichText::new("To the islands").strong().color(BRASS_BRIGHT))
-                    .clicked()
-                {
-                    dismissed = true;
-                }
-            });
+        };
+        egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+            ui.set_width(580.0);
+            for h in note.highlights {
+                point(ui, "•".into(), h);
+            }
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Test it").size(16.0).strong().color(BRASS_BRIGHT));
+            for (i, step) in note.test_it.iter().enumerate() {
+                point(ui, format!("{}.", i + 1), step);
+            }
         });
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new("You can open this again from the Game Menu (Esc).")
+                .small()
+                .color(PARCHMENT_DIM),
+        );
+        ui.vertical_centered(|ui| {
+            if ui
+                .button(egui::RichText::new("To the islands").strong().color(BRASS_BRIGHT))
+                .clicked()
+            {
+                dismissed = true;
+            }
+        });
+    });
     open && !dismissed
 }
 

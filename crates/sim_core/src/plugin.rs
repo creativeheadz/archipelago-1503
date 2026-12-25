@@ -35,6 +35,10 @@ pub enum SimEvent {
         culture_id: u32,
         victory: bool,
     },
+    /// The first household of a new tier has moved in; the client proclaims the age.
+    NewAge {
+        tier_id: String,
+    },
     /// A fire broke out here; the client rings the fire bell.
     FireBell {
         x: f32,
@@ -53,6 +57,10 @@ pub enum SimEvent {
         y: f32,
     },
     /// A pirate ship has come to lie off the point here; the client sounds the horn.
+    /// A feast begins at the Marketplace.
+    FeastBegins {
+        kind: crate::feast::FeastKind,
+    },
     PirateNotice {
         x: f32,
         y: f32,

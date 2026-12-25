@@ -39,6 +39,8 @@ pub enum ChronicleKind {
     Pirates,
     /// A monument begun or finished.
     Monument,
+    /// A feast at the Marketplace.
+    Feast,
 }
 
 /// The terms the Crown set when the realm was founded: how the game is won.
@@ -213,6 +215,7 @@ pub fn milestone_progress(sim: &Simulation, m: &MilestoneDef) -> (i64, i64) {
             let n = sim.cultures.iter().filter(|c| c.discovered).count();
             (n as i64, *count as i64)
         }
+        MilestoneGoal::Feasts { count } => (sim.feast.held as i64, *count as i64),
         MilestoneGoal::Techs { count } => (sim.economy.researched_techs.len() as i64, *count as i64),
         MilestoneGoal::Monument { building } => {
             let (done, total) = sim.monument_stages(building);
@@ -637,6 +640,7 @@ impl Simulation {
             self.pending_events.push(SimEvent::BannerNotice {
                 text: format!("{}: the first {} have moved in.", title, tier.name),
             });
+            self.pending_events.push(SimEvent::NewAge { tier_id: id.clone() });
             let letters: Vec<String> = self
                 .registry
                 .stories

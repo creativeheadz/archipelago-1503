@@ -1,26 +1,49 @@
+//! Saved realms on disk: the player's own saves, the autosaves, and what the load screens need to
+//! tell them apart.
+//!
+//! A save is `<stem>.json` with a small `<stem>.meta.json` beside it, so a list of saves never has
+//! to open the saves themselves. All writing happens on a background thread from a copy of the
+//! realm, one file at a time.
+
 use crate::updater::xdg_app_data_dir;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use sim_core::Simulation;
+use sim_core::{Simulation, TerrainKind};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const AUTOSAVE_INTERVAL_SECS: f32 = 90.0;
-pub const AUTOSAVE_SLOTS: u8 = 3;
+/// Each realm keeps this many autosaves.
+pub const AUTOSAVES_PER_REALM: usize = 3;
+/// Autosave files in all, shared between the realms.
+pub const AUTOSAVE_SLOTS: u8 = 12;
+/// The newest autosave is replaced until the one before it is this old, so the three reach back
+/// about half an hour instead of a few minutes.
+const AUTOSAVE_SPREAD_SECS: u64 = 600;
+
+/// One writer at a time, so two saves never pick the same slot.
+static WRITING: Mutex<()> = Mutex::new(());
+/// Saves handed to a background thread and not yet on disk.
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+/// The last save that failed, for the player to be told about.
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Resource)]
 pub struct AutosaveState {
     pub timer: f32,
-    pub next_slot: u8,
+    /// Off while the showcase runs; the player's own switch is `UiSettings::autosave_off`.
     pub enabled: bool,
-    pub last_saved_label: Option<String>,
+    /// The realm's clock when it was last saved or loaded, so an unchanged realm is not saved again.
+    pub saved_at_sim_time: f32,
     /// Incremented whenever any save (manual or autosave) is scheduled so the UI refreshes its cached list.
     pub saves_revision: u64,
     /// Incremented by background save worker threads once the final `.json` atomic rename completes.
     pub disk_revision: Arc<AtomicU64>,
+    /// Whether older saves have been given their charts and details this session.
+    pub backfill_started: bool,
 }
 
 impl AutosaveState {
@@ -34,13 +57,20 @@ impl Default for AutosaveState {
     fn default() -> Self {
         Self {
             timer: AUTOSAVE_INTERVAL_SECS,
-            next_slot: 1,
             enabled: true,
-            last_saved_label: None,
+            saved_at_sim_time: -1.0,
             saves_revision: 0,
             disk_revision: Arc::new(AtomicU64::new(0)),
+            backfill_started: false,
         }
     }
+}
+
+/// What makes two saves the same realm: its seed and the size of its map.
+pub type RealmKey = (u64, u16, u16);
+
+pub fn realm_key(sim: &Simulation) -> RealmKey {
+    (sim.seed, sim.map.width, sim.map.height)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +93,12 @@ pub struct SaveMetadata {
     /// The chronicle's date ("Summer 1551").
     #[serde(default)]
     pub date_label: Option<String>,
+    /// The realm's own name, which every save of it shares.
+    #[serde(default)]
+    pub realm_name: Option<String>,
+    /// A small chart of the isles (see [`Chart`]).
+    #[serde(default)]
+    pub chart: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,8 +109,180 @@ pub struct SaveEntry {
     pub is_autosave: bool,
     pub is_legacy: bool,
     pub modified_unix_secs: u64,
-    pub file_size_bytes: u64,
     pub meta: Option<SaveMetadata>,
+}
+
+impl SaveEntry {
+    pub fn realm_key(&self) -> Option<RealmKey> {
+        self.meta.as_ref().map(|m| (m.seed, m.map_width, m.map_height))
+    }
+}
+
+/// All the saves of one realm, for the load screens.
+#[derive(Debug, Clone)]
+pub struct RealmShelf {
+    pub key: Option<RealmKey>,
+    pub name: String,
+    /// The player's own saves, newest first.
+    pub saves: Vec<SaveEntry>,
+    /// The autosaves, newest first.
+    pub autosaves: Vec<SaveEntry>,
+}
+
+impl RealmShelf {
+    pub fn newest(&self) -> Option<&SaveEntry> {
+        self.saves
+            .first()
+            .into_iter()
+            .chain(self.autosaves.first())
+            .max_by_key(|e| e.modified_unix_secs)
+    }
+}
+
+/// Sorts saves into realms: the realm in play first, then the one played most recently.
+/// `entries` must be newest first, as [`list_saves`] returns them.
+pub fn shelve_by_realm(entries: &[SaveEntry], in_play: Option<RealmKey>) -> Vec<RealmShelf> {
+    let mut shelves: Vec<RealmShelf> = Vec::new();
+    for e in entries {
+        let key = e.realm_key();
+        let i = match shelves.iter().position(|s| s.key == key) {
+            Some(i) => i,
+            None => {
+                shelves.push(RealmShelf {
+                    key,
+                    name: String::new(),
+                    saves: Vec::new(),
+                    autosaves: Vec::new(),
+                });
+                shelves.len() - 1
+            }
+        };
+        if e.is_autosave {
+            shelves[i].autosaves.push(e.clone());
+        } else {
+            shelves[i].saves.push(e.clone());
+        }
+    }
+    for s in &mut shelves {
+        s.name = if s.key.is_none() {
+            "Older saves".to_string()
+        } else {
+            shelf_realm_name(s).unwrap_or_else(|| "A realm without a name".to_string())
+        };
+    }
+    shelves.sort_by_key(|s| {
+        (
+            !(in_play.is_some() && s.key == in_play),
+            std::cmp::Reverse(s.newest().map(|e| e.modified_unix_secs).unwrap_or(0)),
+        )
+    });
+    shelves
+}
+
+/// The name on the realm's saves, or for saves from before realms had names, the name the player
+/// last gave one of them.
+fn shelf_realm_name(shelf: &RealmShelf) -> Option<String> {
+    let mut all: Vec<&SaveEntry> = shelf.saves.iter().chain(&shelf.autosaves).collect();
+    all.sort_by_key(|e| std::cmp::Reverse(e.modified_unix_secs));
+    all.iter()
+        .filter_map(|e| e.meta.as_ref()?.realm_name.clone())
+        .find(|n| !n.trim().is_empty())
+        .or_else(|| shelf.saves.iter().find(|e| !e.is_legacy).map(|e| e.display_name.clone()))
+}
+
+/// What a loaded realm should be called if its save carries no name.
+pub fn name_for_realm(entries: &[SaveEntry], key: RealmKey) -> Option<String> {
+    shelve_by_realm(entries, None)
+        .iter()
+        .find(|s| s.key == Some(key))
+        .and_then(shelf_realm_name)
+}
+
+/// A chart of the isles a few dozen cells across, small enough to sit in a save's details.
+/// One letter a cell, row by row: what fills most of that patch of the map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chart {
+    pub width: usize,
+    pub height: usize,
+    pub cells: Vec<u8>,
+}
+
+impl Chart {
+    const MAX_W: usize = 56;
+
+    pub const UNKNOWN: u8 = b'?';
+    pub const DEEP: u8 = b'~';
+    pub const SHALLOW: u8 = b'-';
+    pub const SAND: u8 = b'.';
+    pub const GRASS: u8 = b'g';
+    pub const FOREST: u8 = b'f';
+    pub const ROCK: u8 = b'm';
+    pub const ROAD: u8 = b'r';
+    pub const TOWN: u8 = b'T';
+    pub const RIVAL: u8 = b'R';
+
+    pub fn of(sim: &Simulation) -> Self {
+        let (mw, mh) = (sim.map.width as usize, sim.map.height as usize);
+        let width = mw.min(Self::MAX_W);
+        let height = ((mh * width) as f32 / mw as f32).round().max(1.0) as usize;
+        let rivals: std::collections::HashSet<u32> =
+            sim.buildings.iter().filter(|b| b.owner_culture_id.is_some()).map(|b| b.id).collect();
+        let mut cells = Vec::with_capacity(width * height);
+        for cy in 0..height {
+            for cx in 0..width {
+                let mut counts: Vec<(u8, u32)> = Vec::new();
+                let (x0, x1) = (cx * mw / width, ((cx + 1) * mw).div_ceil(width).min(mw));
+                let (y0, y1) = (cy * mh / height, ((cy + 1) * mh).div_ceil(height).min(mh));
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let t = sim.map.get(x as u16, y as u16);
+                        // What the player has built outweighs the ground around it.
+                        let (c, weight) = if !t.explored {
+                            (Self::UNKNOWN, 1)
+                        } else if let Some(id) = t.building_id {
+                            (if rivals.contains(&id) { Self::RIVAL } else { Self::TOWN }, 4)
+                        } else if t.has_road {
+                            (Self::ROAD, 2)
+                        } else {
+                            let c = match t.terrain {
+                                TerrainKind::DeepWater => Self::DEEP,
+                                TerrainKind::Water => Self::SHALLOW,
+                                TerrainKind::Sand => Self::SAND,
+                                TerrainKind::Grass => Self::GRASS,
+                                TerrainKind::Forest => Self::FOREST,
+                                TerrainKind::Mountain
+                                | TerrainKind::StoneDeposit
+                                | TerrainKind::IronDeposit
+                                | TerrainKind::SaltDeposit => Self::ROCK,
+                            };
+                            (c, 1)
+                        };
+                        match counts.iter_mut().find(|(k, _)| *k == c) {
+                            Some((_, n)) => *n += weight,
+                            None => counts.push((c, weight)),
+                        }
+                    }
+                }
+                cells.push(counts.iter().max_by_key(|(_, n)| *n).map(|(c, _)| *c).unwrap_or(Self::UNKNOWN));
+            }
+        }
+        Self { width, height, cells }
+    }
+
+    /// `"56:"` and then the cells.
+    pub fn encode(&self) -> String {
+        format!("{}:{}", self.width, String::from_utf8_lossy(&self.cells))
+    }
+
+    pub fn decode(raw: &str) -> Option<Self> {
+        let (w, cells) = raw.split_once(':')?;
+        let width: usize = w.parse().ok()?;
+        let cells = cells.as_bytes().to_vec();
+        if width == 0 || cells.is_empty() || cells.len() % width != 0 {
+            return None;
+        }
+        Some(Self { width, height: cells.len() / width, cells })
+    }
 }
 
 pub fn saves_dir() -> PathBuf {
@@ -85,17 +293,63 @@ pub fn legacy_save_path() -> PathBuf {
     xdg_app_data_dir().join("savegame.json")
 }
 
-pub fn autosave_slot_path(slot: u8) -> PathBuf {
-    saves_dir().join(format!("autosave_{}.json", slot))
-}
-
 pub fn meta_path_for(save_path: &Path) -> PathBuf {
     save_path.with_extension("meta.json")
 }
 
+/// The slot number in an autosave's file name, if it is one.
+fn autosave_slot_of(stem: &str) -> Option<u8> {
+    stem.to_ascii_lowercase().strip_prefix("autosave_")?.parse().ok()
+}
+
 pub fn is_reserved_autosave_stem(stem: &str) -> bool {
-    let lower = stem.to_ascii_lowercase();
-    (1..=AUTOSAVE_SLOTS).any(|s| lower == format!("autosave_{}", s))
+    stem.to_ascii_lowercase()
+        .strip_prefix("autosave_")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Which slot a realm's next autosave goes into. A realm only ever replaces its own autosaves
+/// while there is room, and never `spare`, the file being loaded.
+pub fn choose_autosave_slot(entries: &[SaveEntry], key: RealmKey, now: u64, spare: Option<&Path>) -> u8 {
+    let autos: Vec<(u8, &SaveEntry)> = entries
+        .iter()
+        .filter(|e| spare != Some(e.path.as_path()))
+        .filter_map(|e| Some((autosave_slot_of(&e.stem)?, e)))
+        .filter(|(n, _)| (1..=AUTOSAVE_SLOTS).contains(n))
+        .collect();
+    let mut own: Vec<(u8, u64)> = autos
+        .iter()
+        .filter(|(_, e)| e.realm_key() == Some(key))
+        .map(|(n, e)| (*n, e.modified_unix_secs))
+        .collect();
+    own.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+    if own.len() >= AUTOSAVES_PER_REALM {
+        // Newest first: keep refreshing the newest until the one before it has aged.
+        let settled = now.saturating_sub(own[1].1) >= AUTOSAVE_SPREAD_SECS;
+        return if settled { own[own.len() - 1].0 } else { own[0].0 };
+    }
+    let spare_slot = spare
+        .and_then(|p| p.file_stem()?.to_str())
+        .and_then(autosave_slot_of);
+    if let Some(free) =
+        (1..=AUTOSAVE_SLOTS).find(|n| Some(*n) != spare_slot && !autos.iter().any(|(m, _)| m == n))
+    {
+        return free;
+    }
+    // Every slot is taken: the oldest autosave of a realm with others to fall back on makes way,
+    // and failing that the oldest of all.
+    let has_newer = |e: &SaveEntry| {
+        autos
+            .iter()
+            .any(|(_, o)| o.realm_key() == e.realm_key() && o.modified_unix_secs > e.modified_unix_secs)
+    };
+    autos
+        .iter()
+        .filter(|(_, e)| has_newer(e))
+        .min_by_key(|(_, e)| e.modified_unix_secs)
+        .or_else(|| autos.iter().min_by_key(|(_, e)| e.modified_unix_secs))
+        .map(|(n, _)| *n)
+        .unwrap_or(1)
 }
 
 pub fn map_size_short_name(width: u16, height: u16) -> String {
@@ -120,9 +374,15 @@ pub fn map_size_base_title(width: u16, height: u16) -> String {
     }
 }
 
-/// Suggests a clean default save name for the current map that avoids colliding with saves of different maps/seeds.
+/// Suggests a save name: the realm's own name, or its map size for a realm without one, avoiding
+/// names already used for saves of other realms.
 pub fn suggest_save_name(sim: &Simulation, existing: &[SaveEntry]) -> String {
-    let base = map_size_base_title(sim.map.width, sim.map.height);
+    let named = sim.realm_name.trim();
+    let base = if sanitize_save_stem(named).is_empty() {
+        map_size_base_title(sim.map.width, sim.map.height)
+    } else {
+        named.to_string()
+    };
     let base_stem = sanitize_save_stem(&base);
     let collides_other = |stem: &str| {
         existing.iter().any(|e| {
@@ -190,7 +450,7 @@ pub fn resolve_named_save_in(
     }
     if is_reserved_autosave_stem(&stem) {
         return Err(
-            "Names 'autosave_1' through 'autosave_3' are reserved for autosaves — choose another name."
+            "That name is kept for autosaves. Please choose another."
                 .to_string(),
         );
     }
@@ -233,6 +493,8 @@ pub fn build_save_metadata(
                 sim.chronicle.year
             )
         }),
+        realm_name: Some(sim.realm_name.trim().to_string()).filter(|n| !n.is_empty()),
+        chart: Some(Chart::of(sim).encode()),
     }
 }
 
@@ -250,31 +512,105 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Saves the simulation asynchronously on a background thread and writes a small `.meta.json` sidecar immediately.
-pub fn spawn_background_save_with_meta(
-    sim: &Simulation,
-    dest: PathBuf,
-    display_name: String,
-    is_autosave: bool,
-    on_complete: Option<Arc<AtomicU64>>,
-) -> Result<SaveMetadata, String> {
-    let meta = build_save_metadata(sim, display_name, is_autosave);
-    let json = sim
-        .save_json()
-        .map_err(|e| format!("Failed to serialize save: {}", e))?;
-    let meta_json = serde_json::to_string_pretty(&meta)
-        .map_err(|e| format!("Failed to serialize metadata: {}", e))?;
-    let meta_dest = meta_path_for(&dest);
-    let _ = write_atomic(&meta_dest, meta_json.as_bytes());
+/// Writes a realm and its details. The details go last, so they never describe a save that
+/// failed to reach the disk.
+fn write_save(sim: &Simulation, dest: &Path, meta: &SaveMetadata) -> Result<(), String> {
+    let json = sim.save_json().map_err(|e| e.to_string())?;
+    write_atomic(dest, json.as_bytes()).map_err(|e| e.to_string())?;
+    let meta_json = serde_json::to_string_pretty(meta).map_err(|e| e.to_string())?;
+    write_atomic(&meta_path_for(dest), meta_json.as_bytes()).map_err(|e| e.to_string())
+}
 
+/// Runs `work` on a background thread, counted so that leaving the game can wait for it.
+fn in_background(work: impl FnOnce() -> Result<(), String> + Send + 'static, done: Arc<AtomicU64>) {
+    PENDING.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
-        if write_atomic(&dest, json.as_bytes()).is_ok() {
-            if let Some(counter) = on_complete {
-                counter.fetch_add(1, Ordering::Relaxed);
-            }
+        let result = {
+            let _one_at_a_time = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            work()
+        };
+        if let Err(e) = result {
+            *LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+        }
+        done.fetch_add(1, Ordering::Relaxed);
+        PENDING.fetch_sub(1, Ordering::SeqCst);
+    });
+}
+
+/// The last failure to save, once.
+pub fn take_save_error() -> Option<String> {
+    LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// Waits for saves still being written, before the game closes.
+pub fn wait_for_saves(limit: Duration) {
+    let start = Instant::now();
+    while PENDING.load(Ordering::SeqCst) > 0 && start.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Saves a realm under a name the player gave, on a background thread.
+pub fn spawn_player_save(sim: &Simulation, dest: PathBuf, display_name: String, done: Arc<AtomicU64>) -> SaveMetadata {
+    let meta = build_save_metadata(sim, display_name, false);
+    let (copy, m) = (sim.clone(), meta.clone());
+    in_background(move || write_save(&copy, &dest, &m), done);
+    meta
+}
+
+fn autosave_into(dir: &Path, sim: &Simulation, spare: Option<&Path>) -> Result<(), String> {
+    let slot = choose_autosave_slot(&list_saves_in(dir, None), realm_key(sim), now_unix_secs(), spare);
+    let meta = build_save_metadata(sim, "Autosave".to_string(), true);
+    write_save(sim, &dir.join(format!("autosave_{}.json", slot)), &meta)
+}
+
+/// Autosaves a realm on a background thread. `spare` is a file that must be left alone.
+pub fn spawn_autosave(sim: &Simulation, spare: Option<PathBuf>, done: Arc<AtomicU64>) {
+    let copy = sim.clone();
+    in_background(move || autosave_into(&saves_dir(), &copy, spare.as_deref()), done);
+}
+
+/// Autosaves a realm before the game closes, and only returns once it is on disk.
+pub fn autosave_now(sim: &Simulation) -> Result<(), String> {
+    let _one_at_a_time = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    autosave_into(&saves_dir(), sim, None)
+}
+
+/// Saves from older versions carry no chart, and some no details at all. This opens each of them
+/// once, in the background, and writes the missing details beside it. The saves are not changed.
+pub fn spawn_backfill(entries: &[SaveEntry], done: Arc<AtomicU64>) {
+    let bare: Vec<SaveEntry> =
+        entries.iter().filter(|e| e.meta.as_ref().is_none_or(|m| m.chart.is_none())).cloned().collect();
+    if bare.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for e in &bare {
+            let _one_at_a_time = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+            backfill_one(e);
+            done.fetch_add(1, Ordering::Relaxed);
         }
     });
-    Ok(meta)
+}
+
+fn backfill_one(entry: &SaveEntry) {
+    let stamp = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    let before = stamp(&entry.path);
+    let Some(sim) = fs::read_to_string(&entry.path).ok().and_then(|raw| Simulation::load_json(&raw).ok()) else {
+        return;
+    };
+    let mut meta = build_save_metadata(&sim, entry.display_name.clone(), entry.is_autosave);
+    meta.saved_unix_secs = entry.modified_unix_secs;
+    if let Some(old) = &entry.meta {
+        meta.date_label = old.date_label.clone().or(meta.date_label);
+        meta.tier_name = old.tier_name.clone().or(meta.tier_name);
+    }
+    if stamp(&entry.path) != before {
+        return;
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&meta) {
+        let _ = write_atomic(&meta_path_for(&entry.path), json.as_bytes());
+    }
 }
 
 /// Scans `dir` for all `.json` saves (excluding `.meta.json` sidecars and hidden temp files) plus optional legacy `savegame.json`.
@@ -298,7 +634,6 @@ pub fn list_saves_in(dir: &Path, legacy_path: Option<&Path>) -> Vec<SaveEntry> {
             }
             let stem = file_name.trim_end_matches(".json").to_string();
             let fs_meta = fs::metadata(&path).ok();
-            let file_size_bytes = fs_meta.as_ref().map(|m| m.len()).unwrap_or(0);
             let mtime = fs_meta
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -332,7 +667,6 @@ pub fn list_saves_in(dir: &Path, legacy_path: Option<&Path>) -> Vec<SaveEntry> {
                 is_autosave,
                 is_legacy: false,
                 modified_unix_secs,
-                file_size_bytes,
                 meta: sidecar,
             });
         }
@@ -341,7 +675,6 @@ pub fn list_saves_in(dir: &Path, legacy_path: Option<&Path>) -> Vec<SaveEntry> {
     if let Some(legacy) = legacy_path {
         if legacy.is_file() {
             let fs_meta = fs::metadata(legacy).ok();
-            let file_size_bytes = fs_meta.as_ref().map(|m| m.len()).unwrap_or(0);
             let mtime = fs_meta
                 .and_then(|m| m.modified().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -350,12 +683,13 @@ pub fn list_saves_in(dir: &Path, legacy_path: Option<&Path>) -> Vec<SaveEntry> {
             entries.push(SaveEntry {
                 path: legacy.to_path_buf(),
                 stem: "savegame".to_string(),
-                display_name: "Legacy Save (savegame.json)".to_string(),
+                display_name: "First save (savegame.json)".to_string(),
                 is_autosave: false,
                 is_legacy: true,
                 modified_unix_secs: mtime,
-                file_size_bytes,
-                meta: None,
+                meta: fs::read_to_string(meta_path_for(legacy))
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok()),
             });
         }
     }
@@ -375,10 +709,8 @@ pub fn list_saves() -> Vec<SaveEntry> {
 
 fn fallback_display_name(stem: &str) -> String {
     match stem {
-        "manual_save" => "Manual Save".to_string(),
-        "autosave_1" => "Autosave #1".to_string(),
-        "autosave_2" => "Autosave #2".to_string(),
-        "autosave_3" => "Autosave #3".to_string(),
+        "manual_save" => "Manual save".to_string(),
+        s if is_reserved_autosave_stem(s) => "Autosave".to_string(),
         other => other.replace('_', " "),
     }
 }
@@ -439,37 +771,31 @@ pub fn delete_save(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// "just now", "12 min ago", "3 hours ago", "yesterday", "6 days ago"
 pub fn format_relative_age(saved_unix_secs: u64) -> String {
-    if saved_unix_secs == 0 {
-        return "Unknown time".to_string();
-    }
-    let now = now_unix_secs();
-    let diff = now.saturating_sub(saved_unix_secs);
-    if diff < 60 {
-        "just now".to_string()
-    } else if diff < 3600 {
-        format!("{}m ago", diff / 60)
-    } else if diff < 86_400 {
-        format!("{}h ago", diff / 3600)
-    } else {
-        format!("{}d ago", diff / 86_400)
-    }
+    relative_age(now_unix_secs(), saved_unix_secs)
 }
 
-pub fn format_file_size(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else if bytes >= 1024 {
-        format!("{:.0} KB", bytes as f64 / 1024.0)
-    } else {
-        format!("{} B", bytes)
+fn relative_age(now: u64, saved_unix_secs: u64) -> String {
+    if saved_unix_secs == 0 {
+        return "some time ago".to_string();
+    }
+    let secs = now.saturating_sub(saved_unix_secs);
+    let (mins, hours, days) = (secs / 60, secs / 3600, secs / 86_400);
+    match (mins, hours, days) {
+        (0, _, _) => "just now".to_string(),
+        (m, 0, _) => format!("{} min ago", m),
+        (_, 1, _) => "an hour ago".to_string(),
+        (_, h, 0) => format!("{} hours ago", h),
+        (_, _, 1) => "yesterday".to_string(),
+        (_, _, d) if d < 60 => format!("{} days ago", d),
+        (_, _, d) => format!("{} months ago", d / 30),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
 
     fn unique_temp_dir(tag: &str) -> PathBuf {
         let nanos = SystemTime::now()
@@ -528,6 +854,8 @@ mod tests {
             is_autosave: false,
             tier_name: Some("Guildfolk".into()),
             date_label: Some("Summer 1551".into()),
+            realm_name: None,
+            chart: None,
         };
         let mega_path = dir.join("Mega_Continental.json");
         fs::write(&mega_path, "{}").unwrap();
@@ -567,32 +895,144 @@ mod tests {
         assert!(!mega_renamed.exists());
         assert!(!meta_path_for(&mega_renamed).exists());
 
-        // Background save writes sidecar + final file cleanly
-        let packs_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("data")
-            .join("packs");
-        let sim = Simulation::new(packs_dir, None, 1503, true).unwrap();
-        let bg_dest = dir.join("Background_Test.json");
-        let saved_meta = spawn_background_save_with_meta(
-            &sim,
-            bg_dest.clone(),
-            "Background Test".to_string(),
-            false,
-            None,
-        )
-        .unwrap();
-        assert_eq!(saved_meta.map_width, 72);
-        assert!(meta_path_for(&bg_dest).exists());
-        let start = Instant::now();
-        while !bg_dest.exists() && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(bg_dest.exists());
-
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn small_sim(seed: u64) -> Simulation {
+        let packs_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/packs");
+        Simulation::new(packs_dir, None, seed, true).unwrap()
+    }
+
+    #[test]
+    fn a_background_save_reaches_the_disk_with_its_details() {
+        let dir = unique_temp_dir("background");
+        let mut sim = small_sim(1503);
+        sim.realm_name = "Ashmere".into();
+        let done = Arc::new(AtomicU64::new(0));
+        let dest = dir.join("Background_Test.json");
+        let meta = spawn_player_save(&sim, dest.clone(), "Background Test".into(), done.clone());
+        assert_eq!((meta.map_width, meta.realm_name.as_deref()), (72, Some("Ashmere")));
+        wait_for_saves(Duration::from_secs(10));
+        assert_eq!(done.load(Ordering::Relaxed), 1, "the list is told to refresh");
+        let listed = list_saves_in(&dir, None);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].realm_key(), Some(realm_key(&sim)));
+        assert!(Simulation::load_json(&fs::read_to_string(&dest).unwrap()).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn entry(stem: &str, seed: u64, age: u64, name: &str) -> SaveEntry {
+        let auto = is_reserved_autosave_stem(stem);
+        SaveEntry {
+            path: PathBuf::from(format!("/saves/{}.json", stem)),
+            stem: stem.into(),
+            display_name: name.into(),
+            is_autosave: auto,
+            is_legacy: false,
+            modified_unix_secs: 1_000_000 - age,
+            meta: Some(SaveMetadata {
+                display_name: name.into(),
+                map_width: 72,
+                map_height: 56,
+                map_size_name: "Standard".into(),
+                population: 10,
+                gold: 10,
+                seed,
+                peaceful_mode: true,
+                sim_time: 1.0,
+                saved_unix_secs: 1_000_000 - age,
+                is_autosave: auto,
+                tier_name: None,
+                date_label: None,
+                realm_name: None,
+                chart: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn autosaves_never_push_out_another_realms_while_there_is_room() {
+        let now = 1_000_000;
+        let key = |seed| (seed, 72, 56);
+        // Three autosaves of realm 1, from before realms shared the slots fairly.
+        let old = vec![
+            entry("autosave_1", 1, 100, ""),
+            entry("autosave_2", 1, 200, ""),
+            entry("autosave_3", 1, 300, ""),
+        ];
+        assert_eq!(choose_autosave_slot(&old, key(2), now, None), 4, "a new realm takes a free slot");
+        // Realm 1 refreshes its newest until the one before has aged, then drops its oldest.
+        assert_eq!(choose_autosave_slot(&old, key(1), now, None), 1);
+        assert_eq!(choose_autosave_slot(&old, key(1), now + 600, None), 3);
+        // The file being loaded is left alone.
+        let spare = old[0].path.clone();
+        assert_ne!(choose_autosave_slot(&old, key(1), now, Some(&spare)), 1);
+        // With every slot taken, a realm that has others to fall back on gives up its oldest.
+        let mut full: Vec<SaveEntry> =
+            (1..=11u8).map(|n| entry(&format!("autosave_{}", n), 100 + n as u64, 5000 - n as u64, "")).collect();
+        full.push(entry("autosave_12", 111, 50, ""));
+        assert_eq!(choose_autosave_slot(&full, key(9), now, None), 11);
+        assert!(is_reserved_autosave_stem("Autosave_12") && !is_reserved_autosave_stem("autosave_of_mine"));
+    }
+
+    #[test]
+    fn saves_are_shelved_by_realm_with_the_realm_in_play_first() {
+        let list = vec![
+            entry("autosave_1", 1, 10, "Autosave"),
+            entry("Harbour", 2, 20, "Harbour Trial"),
+            entry("autosave_2", 1, 30, "Autosave"),
+            entry("Copperhaven", 1, 40, "Copperhaven"),
+        ];
+        let shelves = shelve_by_realm(&list, Some((2, 72, 56)));
+        assert_eq!(shelves.len(), 2);
+        assert_eq!(shelves[0].name, "Harbour Trial");
+        assert_eq!(shelves[1].name, "Copperhaven", "autosaves take the name of the player's save");
+        assert_eq!((shelves[1].saves.len(), shelves[1].autosaves.len()), (1, 2));
+        assert_eq!(shelves[1].newest().unwrap().stem, "autosave_1");
+        assert_eq!(shelve_by_realm(&list, None)[0].name, "Copperhaven", "most recent first");
+        assert_eq!(name_for_realm(&list, (1, 72, 56)).as_deref(), Some("Copperhaven"));
+    }
+
+    #[test]
+    fn older_saves_are_given_a_chart_without_being_changed() {
+        let dir = unique_temp_dir("backfill");
+        let mut sim = small_sim(77);
+        for _ in 0..10 {
+            sim.step(0.1);
+        }
+        let path = dir.join("manual_save.json");
+        let raw = sim.save_json().unwrap();
+        fs::write(&path, &raw).unwrap();
+        let before = list_saves_in(&dir, None).remove(0);
+        assert!(before.meta.is_none());
+        backfill_one(&before);
+        let after = list_saves_in(&dir, None).remove(0);
+        let meta = after.meta.clone().expect("details are written");
+        assert_eq!((meta.seed, after.display_name.as_str()), (77, "Manual save"));
+        assert_eq!(after.modified_unix_secs, before.modified_unix_secs);
+        assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+        let chart = Chart::decode(&meta.chart.unwrap()).unwrap();
+        assert_eq!((chart.width, chart.height), (56, 44));
+        for c in [Chart::TOWN, Chart::UNKNOWN, Chart::GRASS] {
+            assert!(chart.cells.contains(&c), "the chart shows {}", c as char);
+        }
+        assert!(Chart::decode("56:abc").is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ages_read_plainly() {
+        let now = 10_000_000;
+        for (secs, want) in [
+            (5, "just now"),
+            (59 * 60, "59 min ago"),
+            (3700, "an hour ago"),
+            (5 * 3600, "5 hours ago"),
+            (90_000, "yesterday"),
+            (6 * 86_400, "6 days ago"),
+            (90 * 86_400, "3 months ago"),
+        ] {
+            assert_eq!(relative_age(now, now - secs), want);
+        }
     }
 }

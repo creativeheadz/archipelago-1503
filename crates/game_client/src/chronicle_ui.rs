@@ -7,13 +7,13 @@ use egui::{Color32, CornerRadius, Stroke};
 use sim_core::chronicle::{self, Chronicle, ChronicleKind};
 use sim_core::{CHARTER_KINDS, CharterKind, Simulation, StoryChoiceDef, group_thousands};
 
-const PAPER: Color32 = Color32::from_rgb(234, 220, 188);
-const PAPER_EDGE: Color32 = Color32::from_rgb(168, 128, 70);
-const INK: Color32 = Color32::from_rgb(54, 36, 22);
-const INK_DIM: Color32 = Color32::from_rgb(110, 84, 58);
-const SEAL: Color32 = Color32::from_rgb(146, 34, 30);
-const SEAL_DARK: Color32 = Color32::from_rgb(104, 20, 18);
-const STAMP: Color32 = Color32::from_rgb(86, 54, 32);
+pub(crate) const PAPER: Color32 = Color32::from_rgb(234, 220, 188);
+pub(crate) const PAPER_EDGE: Color32 = Color32::from_rgb(168, 128, 70);
+pub(crate) const INK: Color32 = Color32::from_rgb(54, 36, 22);
+pub(crate) const INK_DIM: Color32 = Color32::from_rgb(110, 84, 58);
+pub(crate) const SEAL: Color32 = Color32::from_rgb(146, 34, 30);
+pub(crate) const SEAL_DARK: Color32 = Color32::from_rgb(104, 20, 18);
+pub(crate) const STAMP: Color32 = Color32::from_rgb(86, 54, 32);
 
 /// "Summer 1484"
 pub fn date_label(c: &Chronicle) -> String {
@@ -45,6 +45,7 @@ fn kind_label(kind: ChronicleKind) -> (&'static str, Color32) {
         ChronicleKind::Fever => ("Fever", Color32::from_rgb(222, 200, 96)),
         ChronicleKind::Pirates => ("Pirates", Color32::from_rgb(196, 150, 150)),
         ChronicleKind::Monument => ("Monument", Color32::from_rgb(214, 200, 168)),
+        ChronicleKind::Feast => ("Feast", Color32::from_rgb(242, 170, 130)),
     }
 }
 
@@ -195,7 +196,12 @@ pub fn draw_chronicle_window(ctx: &egui::Context, sim: &Simulation, open: &mut b
     }
     let mut taken = None;
     let max_h = (ctx.content_rect().height() - 240.0).max(200.0);
-    egui::Window::new("The Chronicle of the Isles")
+    let title = match sim.realm_name.trim() {
+        "" => "The Chronicle of the Isles".to_string(),
+        name => format!("The Chronicle of {}", name),
+    };
+    egui::Window::new(title)
+        .id(egui::Id::new("chronicle_window"))
         .open(open)
         .frame(oak_frame())
         .default_width(520.0)
@@ -504,27 +510,30 @@ fn draw_milestone_list(ui: &mut egui::Ui, sim: &Simulation) {
 pub fn draw_milestone_tracker(ui: &mut egui::Ui, sim: &Simulation) -> bool {
     let mut open_chronicle = false;
     ui.vertical(|ui| {
-        ui.set_max_width(300.0);
+        ui.set_max_width(ui.available_width().min(300.0));
+        let open = sim.open_milestones();
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(date_label(&sim.chronicle)).size(15.5).strong().color(BRASS_BRIGHT));
-            if ui
-                .small_button("Chronicle")
-                .on_hover_text("The realm's story so far, and every milestone (C)")
-                .clicked()
-            {
-                open_chronicle = true;
-            }
+            let head = if open.is_empty() { "The milestones" } else { "Next milestone" };
+            ui.label(egui::RichText::new(head).size(13.0).color(BRASS_BRIGHT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button("Chronicle")
+                    .on_hover_text("The realm's story so far, and every milestone (C)")
+                    .clicked()
+                {
+                    open_chronicle = true;
+                }
+            });
         });
         let open = sim.open_milestones();
         match open.first() {
             Some(m) => {
-                ui.label(egui::RichText::new("Next milestone").size(12.0).color(PARCHMENT_DIM));
-                ui.label(egui::RichText::new(&m.title).size(15.0).strong().color(PARCHMENT));
+                ui.label(egui::RichText::new(&m.title).size(16.0).strong().color(PARCHMENT));
                 ui.label(egui::RichText::new(&m.hint).size(13.0).color(PARCHMENT));
                 let (have, need) = chronicle::milestone_progress(sim, m);
                 let frac = if need > 0 { (have as f32 / need as f32).clamp(0.0, 1.0) } else { 1.0 };
                 ui.horizontal(|ui| {
-                    ui.add(egui::ProgressBar::new(frac).desired_width(210.0).desired_height(10.0).fill(BRASS));
+                    ui.add(egui::ProgressBar::new(frac).desired_width(ui.available_width().min(270.0) - 60.0).desired_height(10.0).fill(BRASS));
                     ui.label(
                         egui::RichText::new(format!("{} / {}", have.min(need), need))
                             .size(13.0)

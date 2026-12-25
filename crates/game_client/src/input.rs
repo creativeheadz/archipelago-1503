@@ -24,7 +24,7 @@ pub fn update_camera_and_cursor(
     let right = Vec3::new(rig.yaw.cos(), 0.0, -rig.yaw.sin()).normalize();
     let pan_speed = rig.target_distance * 0.95 * dt;
 
-    if !ui.keyboard_captured_by_ui {
+    if !ui.keyboard_captured_by_ui && !ui.menu_open() {
         if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
             rig.target_focus += forward * pan_speed;
         }
@@ -119,29 +119,13 @@ pub fn update_camera_and_cursor(
     }
 
     if keys.just_pressed(KeyCode::Escape) {
-        if ui.show_title {
-            // On the title screen Esc steps back from a sub-page to the main page.
-            ui.title_page = crate::title::PAGE_MAIN;
-        } else if ui.rename_target_path.is_some() {
-            ui.rename_target_path = None;
-            ui.rename_draft.clear();
-        } else if ui.delete_confirm_path.is_some() {
-            ui.delete_confirm_path = None;
-        } else if ui.show_saves_modal {
-            ui.show_saves_modal = false;
-        } else if ui.tool != ToolMode::Select {
-            ui.tool = ToolMode::Select;
-            ui.drag_select_start = None;
-            ui.drag_select_current = None;
-        } else if !ui.keyboard_captured_by_ui {
-            ui.show_game_menu = !ui.show_game_menu;
+        // Esc in a text field only leaves the field, except while naming a save.
+        let typing = ui.keyboard_captured_by_ui && !ui.show_title && ui.rename_target_path.is_none();
+        if !typing && !ui.step_back() {
+            ui.open_game_menu(crate::game_menu::PAGE_MAIN);
         }
     }
-    if !ui.keyboard_captured_by_ui
-        && keys.just_pressed(KeyCode::KeyX)
-        && !ui.show_game_menu
-        && !ui.show_saves_modal
-    {
+    if !ui.keyboard_captured_by_ui && keys.just_pressed(KeyCode::KeyX) && !ui.menu_open() {
         ui.tool = ToolMode::Demolish;
     }
 }

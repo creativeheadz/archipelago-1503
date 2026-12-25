@@ -22,6 +22,14 @@ pub struct UiSettings {
     /// Keep the golden afternoon instead of running through day and night.
     #[serde(default)]
     pub hold_afternoon: bool,
+    /// Show buildings of ages the realm has not reached in the build menu.
+    #[serde(default)]
+    pub show_later_ages: bool,
+    #[serde(default)]
+    pub autosave_off: bool,
+    /// The goods in the top bar, once the player has chosen them.
+    #[serde(default)]
+    pub pinned_goods: Option<Vec<String>>,
 }
 
 impl UiSettings {
@@ -56,6 +64,11 @@ impl UiSettings {
         if let Some(manual) = self.ui_scale {
             return manual.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
         }
+        Self::auto_scale(logical_width, logical_height)
+    }
+
+    /// The scale the game picks for a window of this size.
+    pub fn auto_scale(logical_width: f32, logical_height: f32) -> f32 {
         // When an OS runs a 4K or 1440p screen at scale_factor 1.0, logical dimensions are huge;
         // automatically boost UI scale so panels and text remain effortlessly readable.
         if logical_width >= 3200.0 || logical_height >= 1800.0 {
@@ -132,7 +145,6 @@ pub struct UiState {
     pub show_tech_panel: bool,
     pub show_trade_panel: bool,
     pub show_npc_panel: bool,
-    pub show_audio_panel: bool,
     pub show_diplomacy_panel: bool,
     pub show_whats_new: bool,
     /// The Chronicle window and its tab (0 entries, 1 milestones)
@@ -180,6 +192,23 @@ pub struct UiState {
     pub delete_confirm_path: Option<PathBuf>,
     /// The time of day the sky is showing, 0 to 1 from midnight (set by the sky each frame).
     pub day_phase: f32,
+    /// The page of the Game Menu and the tab of its settings (see `game_menu`).
+    pub menu_page: u8,
+    /// The menu for choosing a feast.
+    pub show_feasts: bool,
+    pub settings_tab: u8,
+    /// A realm the player founded or loaded is on screen, as opposed to the scene behind the title.
+    pub realm_in_play: bool,
+    /// Tiers whose age is still to be proclaimed, in order.
+    pub new_ages: std::collections::VecDeque<String>,
+    /// What comes into the stores and goes out of them.
+    pub stores_book: crate::stores::StoresBook,
+    /// Buildings newly within reach, marked in the build menu.
+    pub novelties: crate::build_menu::Novelties,
+    pub charts: crate::saves_ui::ChartShelf,
+    /// The name for the next realm founded, and whether the player typed it.
+    pub new_realm_name: String,
+    pub new_name_typed: bool,
     /// Which sick household the fever alert flies to next.
     pub fever_cycle: usize,
     /// Which fire the fire alert flies to next.
@@ -187,6 +216,123 @@ pub struct UiState {
     /// Recent cannon shots (serial, from and to), for the smoke at the gun.
     pub gun_smoke: Vec<(u32, f32, f32, f32, f32)>,
     pub next_gun_smoke: u32,
+}
+
+/// The panels that open on the left of the screen, one at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Stores,
+    Trade,
+    Research,
+    Neighbours,
+}
+
+impl UiState {
+    /// A full menu is open: the realm waits, and the camera stays put.
+    pub fn menu_open(&self) -> bool {
+        self.show_game_menu
+            || self.show_saves_modal
+            || self.show_feasts
+            || (!self.show_title && (self.show_whats_new || !self.new_ages.is_empty()))
+    }
+
+    pub fn close_whats_new(&mut self) {
+        self.show_whats_new = false;
+        if self.ui_settings.last_seen_version.as_deref() != Some(env!("CARGO_PKG_VERSION")) {
+            self.ui_settings.last_seen_version = Some(env!("CARGO_PKG_VERSION").to_string());
+            self.ui_settings.save();
+        }
+    }
+
+    /// One press of Esc: closes whatever is on top. Returns false if nothing was open.
+    pub fn step_back(&mut self) -> bool {
+        if self.rename_target_path.take().is_some() {
+            self.rename_draft.clear();
+            return true;
+        }
+        if self.delete_confirm_path.take().is_some() {
+            return true;
+        }
+        if self.show_title {
+            // On the title screen Esc steps back from a sub-page to the main page.
+            self.title_page = crate::title::PAGE_MAIN;
+            return true;
+        }
+        if self.show_whats_new {
+            self.close_whats_new();
+            return true;
+        }
+        if self.new_ages.pop_front().is_some() {
+            return true;
+        }
+        if self.show_saves_modal {
+            self.show_saves_modal = false;
+            return true;
+        }
+        if self.show_feasts {
+            self.show_feasts = false;
+            return true;
+        }
+        if self.show_game_menu {
+            if self.menu_page != crate::game_menu::PAGE_MAIN {
+                self.menu_page = crate::game_menu::PAGE_MAIN;
+            } else {
+                self.show_game_menu = false;
+            }
+            return true;
+        }
+        if self.tool != ToolMode::Select {
+            self.tool = ToolMode::Select;
+            self.drag_select_start = None;
+            self.drag_select_current = None;
+            return true;
+        }
+        if self.resource_guide_id.take().is_some() {
+            return true;
+        }
+        for window in [
+            &mut self.show_trade_panel,
+            &mut self.show_tech_panel,
+            &mut self.show_diplomacy_panel,
+            &mut self.show_packs_modal,
+            &mut self.show_updater_modal,
+            &mut self.show_npc_panel,
+            &mut self.show_full_stockpile,
+            &mut self.show_chronicle,
+        ] {
+            if *window {
+                *window = false;
+                return true;
+            }
+        }
+        if self.selected_building_id.is_some() || self.selected_actor_id.is_some() || !self.selected_unit_ids.is_empty() {
+            self.selected_building_id = None;
+            self.selected_actor_id = None;
+            self.selected_unit_ids.clear();
+            return true;
+        }
+        false
+    }
+
+    /// Opens one of the panels that share the left of the screen, or closes it if it is open. The
+    /// others make room.
+    pub fn toggle_panel(&mut self, panel: Panel) {
+        let was_open = match panel {
+            Panel::Stores => self.show_full_stockpile,
+            Panel::Trade => self.show_trade_panel,
+            Panel::Research => self.show_tech_panel,
+            Panel::Neighbours => self.show_diplomacy_panel,
+        };
+        self.show_full_stockpile = panel == Panel::Stores && !was_open;
+        self.show_trade_panel = panel == Panel::Trade && !was_open;
+        self.show_tech_panel = panel == Panel::Research && !was_open;
+        self.show_diplomacy_panel = panel == Panel::Neighbours && !was_open;
+    }
+
+    pub fn open_game_menu(&mut self, page: u8) {
+        self.menu_page = page;
+        self.show_game_menu = true;
+    }
 }
 
 impl Default for UiState {
@@ -211,7 +357,6 @@ impl Default for UiState {
             show_tech_panel: false,
             show_trade_panel: false,
             show_npc_panel: false,
-            show_audio_panel: false,
             show_diplomacy_panel: false,
             show_whats_new,
             show_chronicle: false,
@@ -223,15 +368,12 @@ impl Default for UiState {
             title_from_game: false,
             new_charter: CharterKind::LongRoad,
             new_peaceful: true,
-            new_seed: crate::title::fresh_seed(),
+            new_seed: 0,
             resource_guide_id: None,
             space_pan_active: false,
             new_map_size: MapSizePreset::Large,
             pending_pack_selection: HashSet::new(),
-            status_banner: Some((
-                "Welcome, Governor. Your founding hamlet awaits — add a Fisher's Hut and a Toolmaker, and help your Houses grow.".into(),
-                8.0,
-            )),
+            status_banner: None,
             popups: Vec::new(),
             projectiles: Vec::new(),
             rubble: Vec::new(),
@@ -242,7 +384,7 @@ impl Default for UiState {
             pointer_over_ui: false,
             keyboard_captured_by_ui: false,
             ui_settings,
-            save_name_input: "Standard Archipelago".to_string(),
+            save_name_input: String::new(),
             active_save_name: None,
             saves_cache: Vec::new(),
             saves_cache_revision: 0,
@@ -255,6 +397,16 @@ impl Default for UiState {
             gun_smoke: Vec::new(),
             next_gun_smoke: 0,
             fever_cycle: 0,
+            menu_page: crate::game_menu::PAGE_MAIN,
+            show_feasts: false,
+            settings_tab: crate::game_menu::TAB_DISPLAY,
+            realm_in_play: false,
+            new_ages: std::collections::VecDeque::new(),
+            stores_book: Default::default(),
+            novelties: Default::default(),
+            charts: Default::default(),
+            new_realm_name: String::new(),
+            new_name_typed: false,
         }
     }
 }
@@ -314,4 +466,46 @@ pub struct AssetBank {
     pub mat_fish: Handle<StandardMaterial>,
     pub mat_ghost_ok: Handle<StandardMaterial>,
     pub mat_ghost_bad: Handle<StandardMaterial>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn esc_closes_what_is_on_top_one_at_a_time() {
+        let mut ui = UiState { show_title: false, show_whats_new: false, ..Default::default() };
+        assert!(!ui.step_back(), "nothing is open");
+        ui.selected_building_id = Some(4);
+        ui.show_full_stockpile = true;
+        ui.show_trade_panel = true;
+        ui.tool = ToolMode::Build("fisher".into());
+        assert!(!ui.menu_open());
+        ui.open_game_menu(crate::game_menu::PAGE_SETTINGS);
+        assert!(ui.menu_open());
+        assert!(ui.step_back() && ui.show_game_menu, "from the settings back to the menu");
+        assert!(ui.step_back() && !ui.show_game_menu);
+        assert!(ui.step_back() && ui.tool == ToolMode::Select);
+        assert!(ui.step_back() && !ui.show_trade_panel && ui.show_full_stockpile);
+        assert!(ui.step_back() && !ui.show_full_stockpile);
+        assert!(ui.step_back() && ui.selected_building_id.is_none());
+        assert!(!ui.step_back());
+    }
+
+    #[test]
+    fn the_side_panels_take_turns() {
+        let mut ui = UiState::default();
+        ui.toggle_panel(Panel::Stores);
+        ui.toggle_panel(Panel::Trade);
+        assert!(ui.show_trade_panel && !ui.show_full_stockpile);
+        ui.toggle_panel(Panel::Trade);
+        assert!(!ui.show_trade_panel && !ui.show_full_stockpile);
+    }
+
+    #[test]
+    fn settings_from_earlier_versions_still_load() {
+        let s: UiSettings =
+            serde_json::from_str(r#"{"ui_scale":1.25,"last_seen_version":"0.2.27","hold_afternoon":true}"#).unwrap();
+        assert!(s.hold_afternoon && !s.show_later_ages && !s.autosave_off && s.pinned_goods.is_none());
+    }
 }

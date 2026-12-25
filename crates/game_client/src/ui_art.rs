@@ -2,10 +2,10 @@ use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, ColorImage, CornerRadius, Stroke, TextureHandle, TextureOptions};
 use std::collections::HashMap;
 
-pub const OAK_DARK: Color32 = Color32::from_rgba_premultiplied(30, 24, 18, 244);
-pub const OAK_PANEL: Color32 = Color32::from_rgba_premultiplied(40, 32, 23, 244);
-pub const OAK_CARD: Color32 = Color32::from_rgba_premultiplied(52, 41, 30, 248);
-pub const OAK_CARD_HOVER: Color32 = Color32::from_rgba_premultiplied(68, 53, 37, 250);
+pub const OAK_DARK: Color32 = Color32::from_rgb(30, 24, 18);
+pub const OAK_PANEL: Color32 = Color32::from_rgb(40, 32, 23);
+pub const OAK_CARD: Color32 = Color32::from_rgb(52, 41, 30);
+pub const OAK_CARD_HOVER: Color32 = Color32::from_rgb(68, 53, 37);
 pub const PARCHMENT: Color32 = Color32::from_rgb(235, 222, 194);
 pub const PARCHMENT_DIM: Color32 = Color32::from_rgb(188, 174, 146);
 pub const BRASS: Color32 = Color32::from_rgb(186, 146, 74);
@@ -201,7 +201,7 @@ impl UiIconBank {
             "alcohol", "charcoal", "iron_ore", "iron", "brine", "salt", "steel", "manuscripts",
             "silicon", "microchips", "electronics", "composite", "quartz_sand", "glass", "paper",
             "books", "clocks", "coffee_beans", "coffee", "coal", "steam_engines", "canned_food",
-            "copper", "light_bulbs", "wireless_sets",
+            "copper", "light_bulbs", "wireless_sets", "food", "regatta",
         ];
         for id in res_ids {
             let img = paint_resource_icon(id);
@@ -457,6 +457,25 @@ fn paint_resource_icon(id: &str) -> ColorImage {
             c.rect(19, 19, 31, 26, Color32::from_rgb(166, 70, 48));
             c.rect(11, 11, 25, 18, Color32::from_rgb(204, 94, 66));
         }
+        // A racing boat, for the Regatta.
+        "regatta" => {
+            c.tri(17, 4, 17, 24, 6, 24, Color32::from_rgb(240, 232, 210));
+            c.tri(20, 7, 20, 24, 30, 24, Color32::from_rgb(206, 72, 58));
+            c.rect(18, 3, 19, 27, Color32::from_rgb(150, 104, 60));
+            c.rect(6, 26, 30, 28, Color32::from_rgb(150, 104, 60));
+            c.rect(9, 28, 27, 31, Color32::from_rgb(120, 78, 42));
+            c.rect(3, 32, 33, 33, Color32::from_rgb(120, 176, 204));
+        }
+        // Food of every kind: a round loaf.
+        "food" => {
+            c.circle(18, 20, 12, Color32::from_rgb(134, 80, 34));
+            c.rect(6, 22, 30, 29, Color32::from_rgb(134, 80, 34));
+            c.circle(18, 19, 10, Color32::from_rgb(214, 150, 74));
+            c.rect(8, 21, 28, 27, Color32::from_rgb(196, 130, 60));
+            for x in [12, 18, 24] {
+                c.rect(x - 1, 13, x + 1, 19, Color32::from_rgb(246, 214, 152));
+            }
+        }
         "fish" => {
             c.circle(19, 18, 8, Color32::from_rgb(78, 156, 212));
             c.tri(8, 12, 8, 24, 16, 18, Color32::from_rgb(62, 132, 186));
@@ -486,10 +505,16 @@ fn paint_resource_icon(id: &str) -> ColorImage {
             c.rect(24, 15, 28, 24, Color32::from_rgb(136, 86, 30));
             c.rect(9, 8, 25, 13, Color32::from_rgb(248, 242, 225));
         }
+        // Coal and charcoal get a pale rim, or they vanish on the dark oak.
         "charcoal" => {
-            c.circle(14, 21, 6, Color32::from_rgb(48, 48, 54));
-            c.circle(22, 20, 6, Color32::from_rgb(38, 38, 44));
-            c.circle(18, 14, 5, Color32::from_rgb(64, 64, 70));
+            let rim = Color32::from_rgb(158, 150, 142);
+            c.circle(13, 22, 8, rim);
+            c.circle(23, 21, 8, rim);
+            c.circle(18, 13, 7, rim);
+            c.circle(13, 22, 6, Color32::from_rgb(58, 56, 60));
+            c.circle(23, 21, 6, Color32::from_rgb(46, 44, 50));
+            c.circle(18, 13, 5, Color32::from_rgb(76, 74, 80));
+            c.rect(16, 11, 18, 13, Color32::from_rgb(232, 120, 60));
         }
         "iron_ore" => {
             c.circle(18, 19, 10, Color32::from_rgb(118, 84, 74));
@@ -537,12 +562,16 @@ fn paint_resource_icon(id: &str) -> ColorImage {
             c.tri(13, 25, 21, 12, 29, 25, Color32::from_rgb(142, 164, 188));
         }
         "coal" => {
-            c.circle(12, 22, 6, Color32::from_rgb(44, 44, 50));
-            c.circle(23, 24, 6, Color32::from_rgb(36, 36, 42));
-            c.circle(18, 15, 6, Color32::from_rgb(52, 52, 58));
-            c.put(16, 13, Color32::from_rgb(150, 150, 164));
-            c.put(10, 20, Color32::from_rgb(130, 130, 144));
-            c.put(22, 22, Color32::from_rgb(120, 120, 136));
+            let rim = Color32::from_rgb(142, 152, 172);
+            c.circle(12, 23, 8, rim);
+            c.circle(24, 23, 8, rim);
+            c.circle(18, 13, 8, rim);
+            c.circle(12, 23, 6, Color32::from_rgb(50, 52, 62));
+            c.circle(24, 23, 6, Color32::from_rgb(40, 42, 52));
+            c.circle(18, 13, 6, Color32::from_rgb(62, 64, 76));
+            c.rect(15, 9, 18, 11, Color32::from_rgb(214, 224, 240));
+            c.rect(9, 19, 12, 21, Color32::from_rgb(190, 200, 220));
+            c.rect(22, 19, 25, 21, Color32::from_rgb(180, 190, 210));
         }
         "steam_engines" => {
             c.rect(5, 18, 21, 28, Color32::from_rgb(86, 104, 88));

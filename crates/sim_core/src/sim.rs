@@ -13,7 +13,7 @@ use crate::plugin::{
 };
 use crate::registry::{
     BuildingDef, ContentRegistry, PlacementRule, ProfessionDef, ProfessionRole, RegistryError,
-    TechEffect, canonical_pack_id,
+    TechEffect, CitizenTierDef, canonical_pack_id,
 };
 use crate::units::{FormationKind, UnitEntity, UnitFaction, UnitOrder};
 use crate::weather::Weather;
@@ -124,6 +124,8 @@ pub enum SimCommand {
     RaiseStage {
         building_id: u32,
     },
+    /// Pay for a feast at the Marketplace and begin it.
+    HoldFeast(crate::feast::FeastKind),
     TradeResource {
         resource_id: String,
         /// Positive = buy from visiting trader, negative = sell from stockpile
@@ -168,6 +170,9 @@ fn default_wind_strength() -> f32 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Simulation {
     pub packs_dir: PathBuf,
+    /// What the player calls this realm. Empty in saves from before v0.2.28.
+    #[serde(default)]
+    pub realm_name: String,
     pub seed: u64,
     pub sim_time: f32,
     pub speed_multiplier: f32,
@@ -202,6 +207,9 @@ pub struct Simulation {
     /// Fires in the town (older saves see their first one soon after loading).
     #[serde(default)]
     pub fire: crate::fire::FireState,
+    /// The feast going on at the Marketplace, and the rest after the last one.
+    #[serde(default)]
+    pub feast: crate::feast::FeastState,
     /// Fevers in the town (older saves see their first one a little after loading).
     #[serde(default)]
     pub fever: crate::fever::FeverState,
@@ -258,6 +266,7 @@ impl Simulation {
 
         let mut sim = Self {
             packs_dir,
+            realm_name: String::new(),
             seed,
             sim_time: 0.0,
             speed_multiplier: 1.0,
@@ -286,6 +295,7 @@ impl Simulation {
             chronicle: Chronicle::default(),
             weather: Weather::new_realm(),
             fire: crate::fire::FireState::new_realm(),
+            feast: crate::feast::FeastState::default(),
             fever: crate::fever::FeverState::new_realm(),
             pirates: crate::pirates::PirateState::new_realm(),
             cultures: Vec::new(),
@@ -484,7 +494,7 @@ impl Simulation {
 
     pub fn is_building_unlocked(&self, def: &BuildingDef) -> Result<(), String> {
         if self.economy.total_population < def.unlock_min_pop {
-            return Err(format!("Requires {} population", def.unlock_min_pop));
+            return Err(format!("Needs {} people", def.unlock_min_pop));
         }
         if let Some(req_tier) = &def.unlock_tier {
             let req_rank = self.registry.tier_rank(req_tier);
@@ -495,7 +505,7 @@ impl Simulation {
                     .get(req_tier)
                     .map(|t| t.name.as_str())
                     .unwrap_or(req_tier);
-                return Err(format!("Requires {} tier", tier_name));
+                return Err(format!("Needs {} in the realm", tier_name));
             }
         }
         for req_b in &def.unlock_required_buildings {
@@ -510,10 +520,72 @@ impl Simulation {
                     .get(req_b)
                     .map(|b| b.name.as_str())
                     .unwrap_or(req_b);
-                return Err(format!("Requires {} built", b_name));
+                return Err(format!("Needs a {} first", b_name));
             }
         }
         Ok(())
+    }
+
+    /// The rank of the highest tier the realm has ever housed. Unlike
+    /// `economy.highest_tier_order` it never falls, so what the player has once been shown
+    /// stays on show.
+    pub fn reached_tier_order(&self) -> u32 {
+        self.chronicle
+            .tiers_reached
+            .iter()
+            .map(|id| self.registry.tier_rank(id))
+            .max()
+            .unwrap_or(0)
+            .max(self.economy.highest_tier_order)
+            .max(1)
+    }
+
+    /// The next tier up the ladder from the highest the realm has ever housed.
+    pub fn next_tier(&self) -> Option<&CitizenTierDef> {
+        let reached = self.reached_tier_order();
+        self.registry
+            .tiers
+            .values()
+            .filter(|t| t.order > reached)
+            .min_by_key(|t| t.order)
+    }
+
+    /// The rank of the tier a building arrives with: the founders' own if it names none.
+    pub fn building_tier_order(&self, def: &BuildingDef) -> u32 {
+        def.unlock_tier
+            .as_deref()
+            .map(|t| self.registry.tier_rank(t))
+            .unwrap_or(1)
+            .max(1)
+    }
+
+    /// Whether the realm has reached the age this building belongs to. A known building may
+    /// still be locked for want of people or of another building.
+    pub fn is_building_known(&self, def: &BuildingDef) -> bool {
+        self.building_tier_order(def) <= self.reached_tier_order()
+            || self.buildings.iter().any(|b| b.owner_culture_id.is_none() && b.def_id == def.id)
+    }
+
+    /// Whether the realm knows of a good yet: it holds some, can make it, or its people ask
+    /// for it.
+    pub fn is_good_known(&self, resource_id: &str) -> bool {
+        let Some(res) = self.registry.resources.get(resource_id) else {
+            return false;
+        };
+        if res.starting_amount > 0 || self.stockpile.get(resource_id).copied().unwrap_or(0) > 0 {
+            return true;
+        }
+        let reached = self.reached_tier_order();
+        self.registry
+            .producers_of(resource_id)
+            .iter()
+            .any(|b| self.building_tier_order(b) <= reached)
+            || self
+                .registry
+                .tiers
+                .values()
+                .filter(|t| t.order <= reached)
+                .any(|t| t.needs.iter().any(|n| n.resource_or_tag == resource_id))
     }
 
     /// Units with an `unlock_tier` can only be trained once the realm has reached that tier.
@@ -1160,7 +1232,13 @@ impl Simulation {
                     .iter()
                     .any(|b| b.def_id == tech.required_building)
                 {
-                    return Err(format!("Requires {} built", tech.required_building));
+                    let b_name = self
+                        .registry
+                        .buildings
+                        .get(&tech.required_building)
+                        .map(|b| b.name.clone())
+                        .unwrap_or_else(|| tech.required_building.clone());
+                    return Err(format!("Needs a {} first", b_name));
                 }
                 if self.economy.gold < tech.gold_cost as f32 {
                     return Err(format!("Need {} Gold", tech.gold_cost));
@@ -1680,6 +1758,7 @@ impl Simulation {
                 self.refresh_economy_summary();
                 Ok(())
             }
+            SimCommand::HoldFeast(kind) => self.hold_feast(kind),
             SimCommand::TradeResource { resource_id, delta } => {
                 if delta == 0 {
                     return Ok(());
@@ -1828,6 +1907,9 @@ impl Simulation {
 
         // 5f. Weather: rain, storms and drought
         self.step_weather(dt);
+
+        // 5f2. A feast runs its course
+        self.step_feast(dt);
 
         // 5g. Fires break out, spread and are put out
         self.step_fire(dt);
@@ -1988,6 +2070,14 @@ impl Simulation {
                 if let Some(def) = self.registry.buildings.get(&b.def_id) {
                     b.speed_multiplier *= self.weather.kind.work_factor(def.exposure);
                 }
+            }
+        }
+
+        // The Craftsmen's Fair: every trade shows what it can do.
+        let fair = self.feast_work();
+        if fair != 1.0 {
+            for b in self.buildings.iter_mut().filter(|b| b.owner_culture_id.is_none()) {
+                b.speed_multiplier *= fair;
             }
         }
 
@@ -2859,6 +2949,7 @@ impl Simulation {
             .map(|b| b.def_id.clone())
             .collect();
         let total_pop = self.economy.total_population;
+        let growth = self.feast_growth();
 
         for idx in 0..self.buildings.len() {
             if self.buildings[idx].house.is_none() || self.buildings[idx].owner_culture_id.is_some() {
@@ -2970,7 +3061,7 @@ impl Simulation {
             let target_res = (tier.max_residents_per_house as f32) * (0.35 + 0.65 * sat_ratio);
             let house_mut = self.buildings[idx].house.as_mut().unwrap();
             if house_mut.residents < target_res {
-                house_mut.residents = (house_mut.residents + dt * 0.45).min(target_res);
+                house_mut.residents = (house_mut.residents + dt * 0.45 * growth).min(target_res);
             } else if house_mut.residents > target_res + 0.5 {
                 house_mut.residents = (house_mut.residents - dt * 0.2).max(2.0);
             }
@@ -4563,7 +4654,7 @@ impl Simulation {
     }
 
     pub fn save_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
+        serde_json::to_string(self)
     }
 
     pub fn load_json(json: &str) -> Result<Self, serde_json::Error> {
@@ -5539,7 +5630,7 @@ impl Simulation {
             return None;
         }
         if b.paused {
-            return Some(("Paused by Governor".into(), true));
+            return Some(("You have paused the work here".into(), true));
         }
         if !b.connected_to_market {
             return Some(("Outside Marketplace / Contor radius".into(), true));

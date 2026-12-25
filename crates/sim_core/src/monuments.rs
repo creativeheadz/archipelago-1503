@@ -49,7 +49,7 @@ impl Simulation {
         if let Some(tier) = &st.unlock_tier {
             if self.economy.highest_tier_order < self.registry.tier_rank(tier) {
                 let name = self.registry.tiers.get(tier).map(|t| t.name.as_str()).unwrap_or(tier);
-                return Err(format!("Requires {} tier", name));
+                return Err(format!("Needs {} in the realm", name));
             }
         }
         if self.economy.gold < st.gold_cost as f32 {

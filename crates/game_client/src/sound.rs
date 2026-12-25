@@ -57,11 +57,11 @@ pub enum MusicSource {
 impl MusicSource {
     pub fn label(self) -> &'static str {
         match self {
-            MusicSource::BuiltInMedieval => "Medieval Lute & Folk (7 built-in CC0 tracks)",
-            MusicSource::OldForgeRadioGlobal => "Old Forge Radio — Global (Classical & 78s)",
-            MusicSource::OldForgeRadioUk => "Old Forge Radio — UK (Extended + Jazz/Blues)",
-            MusicSource::CustomFolder => "Custom Music Folder (OGG / MP3 / WAV)",
-            MusicSource::CustomRadioUrl => "Custom Radio Stream (MP3 URL)",
+            MusicSource::BuiltInMedieval => "Lute and folk (comes with the game)",
+            MusicSource::OldForgeRadioGlobal => "Old Forge Radio, worldwide (classical and old records)",
+            MusicSource::OldForgeRadioUk => "Old Forge Radio, UK only (adds jazz and blues)",
+            MusicSource::CustomFolder => "A folder of your own (OGG, MP3 or WAV)",
+            MusicSource::CustomRadioUrl => "A radio station of your own (MP3 address)",
         }
     }
 

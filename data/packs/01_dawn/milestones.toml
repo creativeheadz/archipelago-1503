@@ -91,6 +91,15 @@ reward = { gold = 400, bricks = 10 }
 chronicle = "With four Townsfolk households the hamlet became a market town."
 
 [[milestones]]
+id = "a_reason_to_dance"
+title = "A Reason to Dance"
+hint = "Click the Marketplace and hold a feast. It costs gold, food and ale, and something goes better while it lasts."
+order = 82
+goal = { kind = "feasts", count = 1 }
+reward = { gold = 200, alcohol = 6 }
+chronicle = "The town held its first feast, and the fiddler was paid twice."
+
+[[milestones]]
 id = "a_fountain_in_the_square"
 title = "A Fountain in the Square"
 hint = "Build a Fountain among the Townsfolk's houses (Gardens tab). Trees, hedges and flower beds help too: a pleasant street pays more in taxes."

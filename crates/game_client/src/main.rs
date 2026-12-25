@@ -1,32 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autosave;
+mod build_menu;
 mod building_art;
 mod chronicle_ui;
 mod entity_render;
+mod feast_menu;
+mod feast_render;
+mod game_menu;
+mod house_card;
 mod hud;
 mod input;
+mod kit;
+mod menu_shots;
+mod new_age;
 mod npc_mind;
+mod research;
+mod saves_ui;
 mod showcase;
 mod sky;
 mod title;
 mod sound;
 mod state;
+mod stores;
 mod textures;
+mod top_bar;
+mod trade;
 mod ui_art;
 mod updater;
 mod whats_new;
 mod world_render;
 
-use autosave::{
-    AUTOSAVE_INTERVAL_SECS, AUTOSAVE_SLOTS, AutosaveState, autosave_slot_path,
-    spawn_background_save_with_meta,
-};
+use autosave::{AUTOSAVE_INTERVAL_SECS, AutosaveState};
 use bevy::app::AppExit;
 use bevy::camera::{CameraOutputMode, visibility::RenderLayers};
 use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
+use bevy::window::ExitSystems;
 use bevy::render::render_resource::BlendState;
 use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext};
 use entity_render::{EntityVisualMap, pump_sim_events, spin_rotors, sync_entities_and_fx};
@@ -220,18 +231,19 @@ fn main() {
                 sky::update_night_lights,
                 entity_render::update_fire_glow,
                 entity_render::update_fire_brigades,
-                entity_render::update_fever_flags,
+                (entity_render::update_fever_flags, feast_render::update_feast).chain(),
                 sync_entities_and_fx,
                 spin_rotors,
                 building_art::aim_battery_guns,
                 building_art::animate_grazers,
                 building_art::animate_cathedral_works,
                 building_art::animate_fire_watches,
-                tick_showcase_screenshots,
+                (tick_showcase_screenshots, menu_shots::tick_menu_shots).chain(),
             )
                 .chain(),
         )
         .add_systems(EguiPrimaryContextPass, draw_hud)
+        .add_systems(Last, save_before_leaving.after(ExitSystems))
         .run();
 }
 
@@ -291,40 +303,52 @@ fn setup_scene(
     ));
 }
 
+/// Whether the realm on screen should be saved by itself: it is the player's, autosaving is on, and
+/// time has passed since it was last saved or loaded.
+fn worth_autosaving(game: &GameSim, auto: &AutosaveState, ui: &UiState) -> bool {
+    auto.enabled
+        && !ui.ui_settings.autosave_off
+        && ui.realm_in_play
+        && (game.sim.sim_time - auto.saved_at_sim_time).abs() > 1.0
+}
+
 fn autosave_system(
     time: Res<Time>,
     game: Res<GameSim>,
     mut auto: ResMut<AutosaveState>,
     mut ui: ResMut<UiState>,
-    mut exit_ev: MessageReader<AppExit>,
 ) {
-    if !auto.enabled {
+    if let Some(err) = autosave::take_save_error() {
+        ui.status_banner = Some((format!("The realm could not be saved: {}", err), 8.0));
+    }
+    if game.sim.paused || ui.menu_open() || ui.show_title {
         return;
     }
-    let exiting = exit_ev.read().next().is_some();
-    if !game.sim.paused {
-        auto.timer -= time.delta_secs();
-    }
-    if exiting || auto.timer <= 0.0 {
+    auto.timer -= time.delta_secs();
+    if auto.timer <= 0.0 {
         auto.timer = AUTOSAVE_INTERVAL_SECS;
-        let slot = auto.next_slot;
-        auto.next_slot = (auto.next_slot % AUTOSAVE_SLOTS) + 1;
-        let path = autosave_slot_path(slot);
-        let label = format!("Autosave #{}", slot);
-        if spawn_background_save_with_meta(
-            &game.sim,
-            path,
-            label.clone(),
-            true,
-            Some(auto.disk_revision.clone()),
-        )
-        .is_ok()
-        {
-            auto.last_saved_label = Some(label);
-            auto.saves_revision = auto.saves_revision.wrapping_add(1);
-            if !exiting {
-                ui.status_banner = Some((format!("Autosaved to slot #{}", slot), 2.5));
-            }
+        if worth_autosaving(&game, &auto, &ui) {
+            auto.saved_at_sim_time = game.sim.sim_time;
+            autosave::spawn_autosave(&game.sim, None, auto.disk_revision.clone());
         }
     }
+}
+
+/// The last thing the game does. It runs after everything that can ask to leave, the window's own
+/// close button included, and holds the door until the realm is on disk.
+fn save_before_leaving(
+    mut leaving: MessageReader<AppExit>,
+    game: Res<GameSim>,
+    auto: Res<AutosaveState>,
+    ui: Res<UiState>,
+) {
+    if leaving.read().next().is_none() {
+        return;
+    }
+    if worth_autosaving(&game, &auto, &ui) {
+        if let Err(err) = autosave::autosave_now(&game.sim) {
+            error!("The realm could not be saved on leaving: {err}");
+        }
+    }
+    autosave::wait_for_saves(std::time::Duration::from_secs(15));
 }

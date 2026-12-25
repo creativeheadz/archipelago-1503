@@ -1,7 +1,8 @@
 //! The title screen: continue the latest realm, found a new one under a charter, load a saved
 //! realm, or leave. The world turns slowly behind it.
 
-use crate::autosave::SaveEntry;
+use crate::autosave::{SaveEntry, format_relative_age, shelve_by_realm};
+use crate::saves_ui::{self, SaveAction};
 use crate::state::UiState;
 use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_CARD_HOVER, OAK_DARK, PARCHMENT, PARCHMENT_DIM};
 use bevy_egui::egui;
@@ -13,6 +14,8 @@ pub enum TitleAction {
     /// Back to the realm already on screen (the title was opened from the Game Menu).
     Resume,
     Load(SaveEntry),
+    /// Rename or delete a save from the list.
+    Edit(SaveAction),
     Found,
     Quit,
 }
@@ -22,6 +25,8 @@ pub const PAGE_FOUND: u8 = 1;
 pub const PAGE_LOAD: u8 = 2;
 
 const PANEL_W: f32 = 430.0;
+/// The list of saves needs more room than the buttons.
+const LOAD_W: f32 = 680.0;
 
 /// A seed for a new realm: different every time, never zero.
 pub fn fresh_seed() -> u64 {
@@ -32,31 +37,45 @@ pub fn fresh_seed() -> u64 {
     (nanos ^ (nanos >> 17)) % 1_000_000 + 1
 }
 
-/// "Guildfolk · Summer 1551 · Large · 212 people"
+/// A name for a new realm, the same every time for the same seed.
+pub fn name_for_seed(seed: u64) -> String {
+    const FIRST: [&str; 20] = [
+        "Ash", "Salt", "Gull", "Thorn", "Wren", "Heron", "Alder", "Fen", "Kestrel", "Merrow", "Elder", "Raven",
+        "Sand", "Hazel", "Winter", "Amber", "Otter", "Linden", "Copper", "Marsh",
+    ];
+    const LAST: [&str; 14] =
+        ["mere", "haven", "holm", "wick", "ness", "ford", "combe", "fleet", "strand", "by", "stead", "moor", "sound", "gate"];
+    let mixed = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+    let (a, b) = (mixed as usize % FIRST.len(), (mixed as usize / FIRST.len()) % LAST.len());
+    format!("{}{}", FIRST[a], LAST[b])
+}
+
+/// Turns to the page for founding a realm, with new isles and a name for them.
+pub fn open_found_page(ui_state: &mut UiState) {
+    ui_state.title_page = PAGE_FOUND;
+    ui_state.new_seed = fresh_seed();
+    ui_state.new_realm_name = name_for_seed(ui_state.new_seed);
+    ui_state.new_name_typed = false;
+}
+
+/// "Guildfolk · Summer 1551 · autosaved 5 min ago"
 pub fn save_line(entry: &SaveEntry) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(m) = &entry.meta {
-        if let Some(t) = &m.tier_name {
-            parts.push(t.clone());
-        }
-        if let Some(d) = &m.date_label {
-            parts.push(d.clone());
-        }
-        parts.push(m.map_size_name.clone());
-        parts.push(format!("{} people", m.population));
+        parts.extend(m.tier_name.clone());
+        parts.extend(m.date_label.clone());
     }
-    if entry.is_autosave {
-        parts.push("autosave".into());
-    }
+    let what = if entry.is_autosave { "autosaved" } else { "saved" };
+    parts.push(format!("{} {}", what, format_relative_age(entry.modified_unix_secs)));
     parts.join(" · ")
 }
 
-fn big_button(ui: &mut egui::Ui, label: &str, sub: Option<&str>, enabled: bool) -> egui::Response {
+pub fn big_button(ui: &mut egui::Ui, label: &str, sub: Option<&str>, enabled: bool) -> egui::Response {
     const PAD_X: f32 = 16.0;
     const PAD_Y: f32 = 8.5;
     const LINE_GAP: f32 = 3.0;
 
-    let btn_w = ui.available_width().min(PANEL_W - 40.0).max(160.0);
+    let btn_w = ui.available_width().min(PANEL_W).max(160.0);
     let text_w = (btn_w - PAD_X * 2.0).max(60.0);
     let title_galley = ui.painter().layout(
         label.to_owned(),
@@ -134,7 +153,7 @@ fn paint_shade(ctx: &egui::Context) {
     painter.add(egui::Shape::mesh(mesh));
 }
 
-fn heading(ui: &mut egui::Ui) {
+fn heading(ui: &mut egui::Ui, width: f32) {
     ui.label(egui::RichText::new("ARCHIPELAGO").size(46.0).strong().color(BRASS_BRIGHT));
     ui.label(
         egui::RichText::new("A chronicle of the isles, 1480 to the network age")
@@ -143,7 +162,7 @@ fn heading(ui: &mut egui::Ui) {
             .color(PARCHMENT_DIM),
     );
     ui.add_space(6.0);
-    let (rule, _) = ui.allocate_exact_size(egui::vec2(PANEL_W - 40.0, 2.0), egui::Sense::hover());
+    let (rule, _) = ui.allocate_exact_size(egui::vec2(width, 2.0), egui::Sense::hover());
     ui.painter().hline(rule.x_range(), rule.center().y, Stroke::new(1.0, BRASS));
     ui.add_space(10.0);
 }
@@ -151,6 +170,7 @@ fn heading(ui: &mut egui::Ui) {
 /// Draws the title screen; returns what the player chose this frame.
 pub fn draw_title(ctx: &egui::Context, ui_state: &mut UiState, sim: &Simulation, version: &str) -> Option<TitleAction> {
     paint_shade(ctx);
+    let panel_w = if ui_state.title_page == PAGE_LOAD { LOAD_W.min(ctx.content_rect().width() * 0.88) } else { PANEL_W };
     let mut action = None;
     let screen = ctx.content_rect();
     let max_h = (screen.height() - 120.0).max(300.0);
@@ -164,13 +184,13 @@ pub fn draw_title(ctx: &egui::Context, ui_state: &mut UiState, sim: &Simulation,
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(egui::Margin::same(20))
                 .show(ui, |ui| {
-                    ui.set_width(PANEL_W - 40.0);
-                    ui.set_max_width(PANEL_W - 40.0);
+                    ui.set_width(panel_w - 40.0);
+                    ui.set_max_width(panel_w - 40.0);
                     ui.set_max_height(max_h);
-                    heading(ui);
+                    heading(ui, panel_w - 40.0);
                     match ui_state.title_page {
                         PAGE_FOUND => draw_found_page(ui, ui_state, sim, &mut action),
-                        PAGE_LOAD => draw_load_page(ui, ui_state, &mut action, max_h - 160.0),
+                        PAGE_LOAD => draw_load_page(ui, ui_state, &mut action, panel_w - 40.0, max_h - 190.0),
                         _ => draw_main_page(ui, ui_state, &mut action),
                     }
                     ui.add_space(8.0);
@@ -189,31 +209,31 @@ fn draw_main_page(ui: &mut egui::Ui, ui_state: &mut UiState, action: &mut Option
         *action = Some(TitleAction::Resume);
     }
     ui.add_space(4.0);
-    let newest = ui_state.saves_cache.iter().max_by_key(|e| e.modified_unix_secs).cloned();
-    match &newest {
-        Some(entry) => {
-            let sub = format!("{} · {}", entry.display_name, save_line(entry));
-            if !ui_state.title_from_game && big_button(ui, "Continue", Some(&sub), true).clicked() {
-                *action = Some(TitleAction::Load(entry.clone()));
+    let shelves = shelve_by_realm(&ui_state.saves_cache, None);
+    if !ui_state.title_from_game {
+        // The realm played last, from its newest save of either kind.
+        match shelves.first().and_then(|s| Some((s.name.clone(), s.newest()?.clone()))) {
+            Some((realm, entry)) => {
+                if big_button(ui, &format!("Continue {}", realm), Some(&save_line(&entry)), true).clicked() {
+                    *action = Some(TitleAction::Load(entry));
+                }
             }
-        }
-        None => {
-            if !ui_state.title_from_game {
+            None => {
                 big_button(ui, "Continue", Some("No saved realm yet"), false);
             }
         }
     }
     ui.add_space(4.0);
     if big_button(ui, "Found a New Realm", Some("Choose the isles, the mode and the Crown's charter"), true).clicked() {
-        ui_state.title_page = PAGE_FOUND;
-        ui_state.new_seed = fresh_seed();
+        open_found_page(ui_state);
     }
     ui.add_space(4.0);
     let n = ui_state.saves_cache.len();
-    let sub = match n {
-        0 => "No saves yet".to_string(),
-        1 => "One saved realm".to_string(),
-        n => format!("{} saved realms", n),
+    let sub = match (shelves.len(), n) {
+        (_, 0) => "No saves yet".to_string(),
+        (_, 1) => "One save".to_string(),
+        (1, n) => format!("{} saves of one realm", n),
+        (r, n) => format!("{} saves of {} realms", n, r),
     };
     if big_button(ui, "Load a Saved Realm", Some(&sub), n > 0).clicked() {
         ui_state.title_page = PAGE_LOAD;
@@ -231,6 +251,20 @@ fn chip(ui: &mut egui::Ui, on: bool, label: &str) -> bool {
 
 fn draw_found_page(ui: &mut egui::Ui, ui_state: &mut UiState, sim: &Simulation, action: &mut Option<TitleAction>) {
     ui.label(egui::RichText::new("Found a New Realm").size(20.0).strong().color(PARCHMENT));
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("The name").size(13.0).color(PARCHMENT_DIM));
+    if ui
+        .add(
+            egui::TextEdit::singleline(&mut ui_state.new_realm_name)
+                .desired_width(PANEL_W - 60.0)
+                .char_limit(40)
+                .font(egui::FontId::proportional(16.0))
+                .hint_text(name_for_seed(ui_state.new_seed)),
+        )
+        .changed()
+    {
+        ui_state.new_name_typed = true;
+    }
     ui.add_space(6.0);
     ui.label(egui::RichText::new("The isles").size(13.0).color(PARCHMENT_DIM));
     ui.horizontal_wrapped(|ui| {
@@ -298,6 +332,9 @@ fn draw_found_page(ui: &mut egui::Ui, ui_state: &mut UiState, sim: &Simulation, 
         ui.label(egui::RichText::new(format!("Seed {}", ui_state.new_seed)).size(12.5).color(PARCHMENT_DIM));
         if ui.small_button("Other isles").on_hover_text("A different seed: different islands").clicked() {
             ui_state.new_seed = fresh_seed();
+            if !ui_state.new_name_typed {
+                ui_state.new_realm_name = name_for_seed(ui_state.new_seed);
+            }
         }
     });
     ui.add_space(8.0);
@@ -310,21 +347,22 @@ fn draw_found_page(ui: &mut egui::Ui, ui_state: &mut UiState, sim: &Simulation, 
     }
 }
 
-fn draw_load_page(ui: &mut egui::Ui, ui_state: &mut UiState, action: &mut Option<TitleAction>, max_h: f32) {
+fn draw_load_page(
+    ui: &mut egui::Ui,
+    ui_state: &mut UiState,
+    action: &mut Option<TitleAction>,
+    width: f32,
+    max_h: f32,
+) {
     ui.label(egui::RichText::new("Load a Saved Realm").size(20.0).strong().color(PARCHMENT));
-    ui.add_space(6.0);
-    let mut entries = ui_state.saves_cache.clone();
-    entries.sort_by_key(|e| std::cmp::Reverse(e.modified_unix_secs));
-    egui::ScrollArea::vertical().max_height(max_h.max(160.0)).show(ui, |ui| {
-        for entry in &entries {
-            let line = save_line(entry);
-            if big_button(ui, &entry.display_name, Some(&line), true).clicked() {
-                *action = Some(TitleAction::Load(entry.clone()));
-            }
-            ui.add_space(3.0);
-        }
-    });
     ui.add_space(4.0);
+    match saves_ui::draw_shelves(ui, ui_state, None, width, max_h.max(160.0)) {
+        Some(SaveAction::Load(entry)) => *action = Some(TitleAction::Load(entry)),
+        Some(edit) => *action = Some(TitleAction::Edit(edit)),
+        None => {}
+    }
+    ui.add_space(4.0);
+    saves_ui::legend(ui);
     if ui.add(egui::Button::new(egui::RichText::new("Back").size(14.0).color(PARCHMENT_DIM)).frame(false)).clicked() {
         ui_state.title_page = PAGE_MAIN;
     }
@@ -348,7 +386,6 @@ mod tests {
             is_autosave: true,
             is_legacy: false,
             modified_unix_secs: 0,
-            file_size_bytes: 0,
             meta: Some(SaveMetadata {
                 display_name: "Isles of Ashmere".into(),
                 map_width: 128,
@@ -363,9 +400,18 @@ mod tests {
                 is_autosave: true,
                 tier_name: Some("Guildfolk".into()),
                 date_label: Some("Summer 1551".into()),
+                realm_name: None,
+                chart: None,
             }),
         };
-        assert_eq!(save_line(&entry), "Guildfolk · Summer 1551 · Large · 212 people · autosave");
+        assert_eq!(save_line(&entry), "Guildfolk · Summer 1551 · autosaved some time ago");
+    }
+
+    #[test]
+    fn a_realm_is_named_after_its_seed_and_the_names_vary() {
+        assert_eq!(name_for_seed(1503), name_for_seed(1503));
+        let names: std::collections::HashSet<String> = (1..400u64).map(name_for_seed).collect();
+        assert!(names.len() > 150, "only {} names", names.len());
     }
 
     #[test]

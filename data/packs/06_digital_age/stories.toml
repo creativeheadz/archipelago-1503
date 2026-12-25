@@ -49,3 +49,150 @@ outcome = "New masts went up on the outer islands, and the fleet was checked ove
 label = "Let the outer islands wait"
 attitude = -3
 outcome = "The outer islands waited a week for their network. Their neighbours across the water noticed."
+
+[[stories]]
+id = "the_clerks_first_page"
+title = "The Clerk's First Page"
+from = "Imogen Wren, Keeper of the Archive"
+trigger = { kind = "random", min_tier = "innovators" }
+text = """
+Governor,
+
+We were scanning the oldest ledgers for the network when a loose page fell out of the first one. It is a list in the hand of Tobias Wren, the first harbour clerk, dated the spring of the landing: timber, a little fish, and tools enough for a start.
+
+At the foot he wrote one line more, and crossed it out. "I do not think they will stay."
+
+He was my family's first on these isles. I would like people to see it, though I have not decided whether to show them the last line.
+"""
+
+[[stories.choices]]
+label = "Show the whole page"
+cost = { gold = 600 }
+attitude = 6
+tax_bonus = 0.10
+tax_bonus_seconds = 300.0
+outcome = "The clerk's first page went under glass in the Marketplace, crossed-out line and all. People stood in front of it for a long time."
+
+[[stories.choices]]
+label = "Leave out the last line"
+gain = { gold = 500 }
+outcome = "The archive sold prints of the first page. The crossed-out line was mentioned only in a footnote."
+
+[[stories.choices]]
+label = "Let the archive decide"
+outcome = "Imogen Wren put the page back where her ancestor had left it, and wrote the shelf number into the chronicle."
+
+[[stories]]
+id = "the_eclipse"
+title = "Four Minutes of Dark"
+from = "Rafael Lindqvist, Solar Power Station"
+trigger = { kind = "random", min_tier = "innovators", requires_building = "solar_plant" }
+text = """
+Governor,
+
+On Thursday the moon will cover the sun for a little over four minutes, and our panels will give nothing at all.
+
+We can buy in enough to carry the town across. Or we switch everything off for those four minutes, street lamps too, and let people look up. The schools have already asked which it will be.
+"""
+
+[[stories.choices]]
+label = "Switch everything off"
+attitude = 4
+tax_bonus = 0.12
+tax_bonus_seconds = 240.0
+outcome = "The whole archipelago went dark for four minutes. The birds stopped singing, and then they started again."
+
+[[stories.choices]]
+label = "Buy the power in"
+cost = { gold = 800 }
+gain = { electronics = 6 }
+outcome = "The lights stayed on through the eclipse, and the workshops finished a good day's work under them."
+
+[[stories.choices]]
+label = "Leave it to each house"
+outcome = "Some houses went dark and some did not. From the hill it looked like a second sky."
+
+[[stories]]
+id = "gulls_on_the_aerodrome"
+title = "Gulls on the Runway"
+from = "Captain Noor Haddad, Skyport Aerodrome"
+trigger = { kind = "random", min_tier = "innovators", requires_building = "aerodrome" }
+text = """
+Governor,
+
+A colony of gulls has nested along the edge of the runway. There are forty pairs, and they will not be moved. The Sky-Couriers have had to turn back twice this week.
+
+We could close the strip until the chicks have flown, which is about a month. A falconer from the mainland says he can clear them in a morning.
+"""
+
+[[stories.choices]]
+label = "Close the strip for a month"
+cost = { gold = 500 }
+attitude = 8
+outcome = "The post came by boat for a month. Forty pairs of gulls raised sixty-one chicks, and the pilots kept count."
+
+[[stories.choices]]
+label = "Send for the falconer"
+cost = { gold = 200 }
+attitude = -4
+outcome = "The falconer cleared the runway in a morning. The gulls moved to the roof of the Contor, where they still are."
+
+[[stories.choices]]
+label = "Fly round them"
+loss = { electronics = 3 }
+outcome = "The Sky-Couriers learnt a steeper approach. Three parcels went into the sea."
+
+[[stories]]
+id = "the_quiet_street"
+title = "The Quiet Street"
+from = "The residents of Ropewalk Lane"
+trigger = { kind = "random", min_tier = "innovators", requires_building = "data_tower" }
+text = """
+Governor,
+
+We are twenty-two households and we have taken a vote. We would like our street left off the network.
+
+We do not mind it for others. We would like one place in the realm where a person can sit on a step in the evening and not be reached. The engineers say it can be done with a little copper in the walls.
+"""
+
+[[stories.choices]]
+label = "Give them their quiet"
+cost = { gold = 400, copper = 4 }
+attitude = 5
+tax_bonus = 0.08
+tax_bonus_seconds = 300.0
+outcome = "Ropewalk Lane went quiet. By the autumn people were walking across town in the evening to sit on its steps."
+
+[[stories.choices]]
+label = "One network for everyone"
+gain = { gold = 600 }
+attitude = -3
+outcome = "Ropewalk Lane stayed on the network with everyone else. Several of its doorbells stopped working at about the same time."
+
+[[stories.choices]]
+label = "Let them turn it off themselves"
+outcome = "The households of Ropewalk Lane agreed to switch off at eight each evening. Most of them do."
+
+[[stories]]
+id = "drought_the_sea_wall_pumps"
+title = "Water from the Sea"
+from = "Rafael Lindqvist, Solar Power Station"
+trigger = { kind = "weather", weather = "drought", min_tier = "innovators" }
+text = """
+Governor,
+
+The reservoir is down to its stones and the Hop Fields are brown to the horizon. The panels, on the other hand, have never done better.
+
+With that much sun to spare we could run the old brine pumps backwards, near enough, and make sweet water out of the sea. It would take every spare part we have. Otherwise we wait for rain, as people here always have.
+"""
+
+[[stories.choices]]
+label = "Make water from the sea"
+cost = { gold = 1000, electronics = 4 }
+end_weather = true
+outcome = "The pumps ran day and night on sunlight, and sweet water came up the hill. The fields were green again within the week."
+
+[[stories.choices]]
+label = "Wait for the rain"
+attitude = -2
+outcome = "The realm waited for the rain, as it had in the founders' time, and in the end it came."
