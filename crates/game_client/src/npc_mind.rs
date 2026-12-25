@@ -1,21 +1,26 @@
 use crate::state::{GameSim, UiState};
+use crate::updater::xdg_app_data_dir;
 use bevy::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sim_core::{ActorKind, FreewillIntent, NpcProfile, SimCommand, Simulation, UnitFaction};
 use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NpcMindConfig {
     pub enabled: bool,
     pub endpoint_url: String,
     pub model: String,
     pub api_key: String,
-    /// Minimum seconds between background Spotlight LLM calls (keeps Ollama nearly idle).
+    /// Minimum seconds between questions the game asks by itself, so the model is nearly idle.
     pub interval_secs: f32,
-    /// When true, Ollama is ONLY called when you click/inspect an NPC or press "Ask Mini-LLM Now".
+    /// Ask only when the player clicks a villager or presses the button on their card.
     pub on_demand_only: bool,
     /// Per-NPC minimum sim-seconds before re-querying if their complaints/needs have not changed.
     pub per_npc_cooldown_secs: f32,
@@ -35,17 +40,59 @@ impl Default for NpcMindConfig {
     }
 }
 
+impl NpcMindConfig {
+    fn path() -> PathBuf {
+        xdg_app_data_dir().join("villager_minds.json")
+    }
+
+    pub fn load() -> Self {
+        fs::read_to_string(Self::path()).map(|s| Self::read(&s)).unwrap_or_default()
+    }
+
+    /// Anything missing or out of range falls back to what the game starts with.
+    fn read(text: &str) -> Self {
+        let mut c: Self = serde_json::from_str(text).unwrap_or_default();
+        c.interval_secs = c.interval_secs.clamp(5.0, 120.0);
+        c.per_npc_cooldown_secs = c.per_npc_cooldown_secs.clamp(30.0, 300.0);
+        c
+    }
+
+    /// The file can hold a key, so only its owner may read it.
+    pub fn save(&self) {
+        let path = Self::path();
+        if let Some(folder) = path.parent() {
+            let _ = fs::create_dir_all(folder);
+        }
+        let Ok(json) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        let mut file = fs::OpenOptions::new();
+        file.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            file.mode(0o600);
+            // `mode` counts only for a new file.
+            if path.exists() {
+                let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            }
+        }
+        if let Err(err) = file.open(&path).and_then(|mut f| f.write_all(json.as_bytes())) {
+            warn!("The Villager minds settings could not be kept: {err}");
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct QueryRecord {
     last_sim_time: f32,
     last_state_revision: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct MindJob {
     is_unit: bool,
     entity_id: u32,
-    npc_name: String,
     state_revision: u64,
     endpoint_url: String,
     model: String,
@@ -57,7 +104,6 @@ struct MindJob {
 struct MindReply {
     is_unit: bool,
     entity_id: u32,
-    npc_name: String,
     state_revision: u64,
     latency_ms: u32,
     result: Result<(FreewillIntent, String, String), String>,
@@ -66,9 +112,10 @@ struct MindReply {
 #[derive(Resource)]
 pub struct NpcMindManager {
     pub config: NpcMindConfig,
+    /// The settings as they stand in the file.
+    pub kept: NpcMindConfig,
     pub timer: f32,
     pub in_flight: bool,
-    pub last_status: String,
     pub last_error: Option<String>,
     pub total_queries: u32,
     pub last_latency_ms: Option<u32>,
@@ -94,7 +141,6 @@ impl Default for NpcMindManager {
                 let _ = reply_tx.send(MindReply {
                     is_unit: job.is_unit,
                     entity_id: job.entity_id,
-                    npc_name: job.npc_name,
                     state_revision: job.state_revision,
                     latency_ms,
                     result: res,
@@ -104,9 +150,9 @@ impl Default for NpcMindManager {
 
         Self {
             config: NpcMindConfig::default(),
+            kept: NpcMindConfig::default(),
             timer: 3.0,
             in_flight: false,
-            last_status: "Built-in Micro-Mind active (Mini-LLM off)".to_string(),
             last_error: None,
             total_queries: 0,
             last_latency_ms: None,
@@ -119,18 +165,23 @@ impl Default for NpcMindManager {
 }
 
 impl NpcMindManager {
+    /// With the settings the player left last time.
+    pub fn from_file() -> Self {
+        let config = NpcMindConfig::load();
+        Self { kept: config.clone(), config, ..Default::default() }
+    }
+
     pub fn request_npc_thought(&mut self, sim: &Simulation, is_unit: bool, entity_id: u32) -> bool {
         if self.in_flight {
             return false;
         }
-        let Some((npc_name, state_revision, prompt_text)) =
+        let Some((_, state_revision, prompt_text)) =
             build_npc_prompt_text(sim, is_unit, entity_id)
         else {
             return false;
         };
         self.in_flight = true;
         self.last_error = None;
-        self.last_status = format!("Asking {} for {}...", self.config.model, npc_name);
         self.history.insert(
             (is_unit, entity_id),
             QueryRecord {
@@ -141,7 +192,6 @@ impl NpcMindManager {
         let _ = self.job_tx.send(MindJob {
             is_unit,
             entity_id,
-            npc_name,
             state_revision,
             endpoint_url: self.config.endpoint_url.clone(),
             model: self.config.model.clone(),
@@ -205,13 +255,6 @@ pub fn tick_npc_minds(
                         last_state_revision: rep.state_revision,
                     },
                 );
-                mind.last_status = format!(
-                    "{} ({}ms): \"{}\" [{}]",
-                    rep.npc_name,
-                    rep.latency_ms,
-                    thought,
-                    intent.label()
-                );
                 let _ = game.sim.issue_command(SimCommand::ApplyNpcFreewill {
                     is_unit: rep.is_unit,
                     entity_id: rep.entity_id,
@@ -222,7 +265,6 @@ pub fn tick_npc_minds(
             }
             Err(err) => {
                 mind.last_error = Some(err);
-                mind.last_status = format!("Micro-Mind fallback for {}", rep.npc_name);
             }
         }
     }
@@ -312,8 +354,6 @@ pub fn tick_npc_minds(
 
     if let Some((_, is_unit, id)) = best {
         mind.request_npc_thought(&game.sim, is_unit, id);
-    } else {
-        mind.last_status = "Ollama idle (all townsfolk thoughts up to date)".to_string();
     }
 }
 
@@ -597,6 +637,15 @@ pub fn parse_freewill_json(raw: &str) -> Result<(FreewillIntent, String, String)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_setup_survives_a_file_and_old_or_broken_files_are_forgiven() {
+        let mine = NpcMindConfig { enabled: true, model: "my-model".into(), api_key: "k".into(), ..Default::default() };
+        assert!(NpcMindConfig::read(&serde_json::to_string(&mine).unwrap()) == mine);
+        let partial = NpcMindConfig::read(r#"{"model":"other","interval_secs":0.0}"#);
+        assert_eq!((partial.model.as_str(), partial.interval_secs, partial.enabled), ("other", 5.0, false));
+        assert!(NpcMindConfig::read("not a file at all") == NpcMindConfig::default());
+    }
 
     #[test]
     fn test_parse_freewill_json_with_fences() {

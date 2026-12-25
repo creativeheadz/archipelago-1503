@@ -4,6 +4,8 @@ use crate::autosave::{
 };
 use crate::build_menu;
 use crate::game_menu::{self, MenuAction};
+use crate::goods_guide::GuideAction;
+use crate::neighbours::NeighbourAction;
 use crate::kit;
 use crate::saves_ui::{self, SaveAction};
 use crate::stores;
@@ -13,7 +15,7 @@ use crate::npc_mind::NpcMindManager;
 use crate::sound::{MusicSource, SoundEffect, SoundSystem};
 use crate::state::Panel;
 use crate::state::{CameraRig, GameSim, ToolMode, UI_SCALE_MAX, UI_SCALE_MIN, UiState};
-use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, OAK_PANEL, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_oak_theme, oak_frame};
+use crate::ui_art::{BRASS, BRASS_BRIGHT, OAK_CARD, PARCHMENT, PARCHMENT_DIM, UiIconBank, apply_oak_theme, oak_frame};
 use crate::updater::{
     APP_VERSION, BUILD_GIT_SHORT, UpdaterHandle, current_appimage_path, synced_packs_override_dir,
 };
@@ -22,8 +24,7 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use sim_core::{
-    ActorKind, BuildingDef, CharterKind, ContentRegistry, DiplomaticRelation, FormationKind,
-    MapSizePreset, NpcProfile, PlacementResult, ResourceCategory, SimCommand, Simulation,
+    BuildingDef, CharterKind, ContentRegistry, FormationKind, MapSizePreset, PlacementResult, SimCommand, Simulation,
     TerrainKind, UnitFaction,
 };
 
@@ -458,7 +459,9 @@ pub fn draw_hud(
     let top_bar_bottom = kit::TOP_BAR_H;
 
     // Fires and fevers: an alert under the top bar for each; a click flies to each place in turn.
-    let mut alert_y = top_bar_bottom + 8.0;
+    // They keep clear of an open side panel, and there a line lower, out of the banner's way.
+    let notice_x = kit::clear_of_panels(ctx);
+    let mut alert_y = top_bar_bottom + if notice_x.0 > 20.0 { 50.0 } else { 8.0 };
     let fires: Vec<(f32, f32)> = game
         .sim
         .buildings
@@ -481,7 +484,7 @@ pub fn draw_hud(
         );
         let icon = icons.weather.get("fire").map(|t| t.id());
         let (clicked, bottom) =
-            town_alert(ctx, "fire_alert", alert_y, icon, &text, egui::Color32::from_rgb(246, 140, 72), &tip);
+            town_alert(ctx, notice_x, "fire_alert", alert_y, icon, &text, egui::Color32::from_rgb(246, 140, 72), &tip);
         alert_y = bottom + 6.0;
         if clicked {
             let (fx, fz) = fires[ui_state.fire_cycle % fires.len()];
@@ -494,7 +497,7 @@ pub fn draw_hud(
         let text = format!("{}, {} left", kind.name(), crate::feast_menu::clock(game.sim.feast.left));
         let tip = format!("{} Click to go to the square.", kind.effect());
         let icon = icons.resources.get(crate::feast_menu::picture(kind)).map(|t| t.id());
-        let (clicked, bottom) = town_alert(ctx, "feast_note", alert_y, icon, &text, BRASS_BRIGHT, &tip);
+        let (clicked, bottom) = town_alert(ctx, notice_x, "feast_note", alert_y, icon, &text, BRASS_BRIGHT, &tip);
         alert_y = bottom + 6.0;
         if clicked {
             let square = game.sim.buildings.iter().find(|b| b.owner_culture_id.is_none() && b.def_id == "marketplace");
@@ -527,7 +530,7 @@ pub fn draw_hud(
         );
         let icon = icons.weather.get("fever").map(|t| t.id());
         let (clicked, bottom) =
-            town_alert(ctx, "fever_alert", alert_y, icon, &text, egui::Color32::from_rgb(236, 208, 92), &tip);
+            town_alert(ctx, notice_x, "fever_alert", alert_y, icon, &text, egui::Color32::from_rgb(236, 208, 92), &tip);
         alert_y = bottom + 6.0;
         if clicked {
             let (fx, fz) = sick[ui_state.fever_cycle % sick.len()];
@@ -550,8 +553,9 @@ pub fn draw_hud(
                 if under_guns { " She is under the battery's guns now." } else { "" }
             );
             let icon = icons.weather.get("pirates").map(|t| t.id());
-            let (clicked, _) = town_alert(
+            let (clicked, bottom) = town_alert(
                 ctx,
+                notice_x,
                 "pirate_alert",
                 alert_y,
                 icon,
@@ -559,10 +563,29 @@ pub fn draw_hud(
                 egui::Color32::from_rgb(226, 150, 140),
                 &tip,
             );
+            alert_y = bottom + 6.0;
             if clicked {
                 rig.target_focus.x = px;
                 rig.target_focus.z = pz;
             }
+        }
+    }
+    // A neighbour who waits for an answer
+    let ask = game.sim.open_request().filter(|_| !ui_state.show_diplomacy_panel).map(|r| {
+        let who = game.sim.cultures.iter().find(|c| c.id == r.culture_id).map(|c| c.leader_name.as_str()).unwrap_or("A neighbour");
+        let good = game.sim.registry.need_label(&r.good);
+        let tip = format!(
+            "{} asks for {} {}, and pays {} gold. \"{}\" Click to open Neighbours.",
+            who, r.amount, good, r.gold, r.reason
+        );
+        (r.good.clone(), format!("A neighbour asks for {} {}", r.amount, good), tip)
+    });
+    if let Some((good, text, tip)) = ask {
+        let icon = icons.resources.get(&good).map(|t| t.id());
+        let (clicked, _) = town_alert(ctx, notice_x, "neighbour_asks", alert_y, icon, &text, kit::INFO, &tip);
+        if clicked {
+            sound.play(SoundEffect::UiClick);
+            ui_state.open_panel(Panel::Neighbours);
         }
     }
 
@@ -645,7 +668,7 @@ pub fn draw_hud(
             .show(ctx, |ui| {
                 let galley = egui::WidgetText::from(
                     egui::RichText::new(
-                        "Click open ground (or water for shipyards) to set the Meeting Point — Right-click or Esc to cancel",
+                        "Click open ground (or water for shipyards) to set the Meeting Point. Right-click or Esc to cancel",
                     )
                     .strong()
                     .color(BRASS_BRIGHT),
@@ -896,7 +919,7 @@ pub fn draw_hud(
                                     );
                                 }
                                 if let Some(prof) = &u.profile {
-                                    draw_npc_profile_card(ui, &game.sim, &mut npc_mind, true, u.id, prof);
+                                    crate::minds::draw_mind_card(ui, &game.sim, &mut npc_mind, &icons, true, u.id, prof);
                                 }
                             }
                         }
@@ -949,7 +972,7 @@ pub fn draw_hud(
                     } else if let Some(aid) = ui_state.selected_actor_id {
                         if let Some(a) = game.sim.actors.iter().find(|a| a.id == aid).cloned() {
                             if let Some(prof) = &a.profile {
-                                draw_npc_profile_card(ui, &game.sim, &mut npc_mind, false, a.id, prof);
+                                crate::minds::draw_mind_card(ui, &game.sim, &mut npc_mind, &icons, false, a.id, prof);
                             }
                         } else {
                             ui_state.selected_actor_id = None;
@@ -1099,7 +1122,7 @@ pub fn draw_hud(
                                             );
                                             let (status, col) = if b.paused {
                                                 (
-                                                    "Watch paused — brigade off duty.".to_string(),
+                                                    "The watch is paused, and the brigade is off duty.".to_string(),
                                                     egui::Color32::from_rgb(236, 150, 110),
                                                 )
                                             } else if fighting > 0 {
@@ -1123,7 +1146,7 @@ pub fn draw_hud(
                                             } else {
                                                 (
                                                     format!(
-                                                        "No flammable buildings within {:.0} tiles — build closer to houses or workshops.",
+                                                        "Nothing that burns stands within {:.0} tiles. Build closer to houses or workshops.",
                                                         def.influence_radius
                                                     ),
                                                     PARCHMENT_DIM,
@@ -1614,7 +1637,7 @@ pub fn draw_hud(
                 ui_state.pending_pack_selection = game.sim.registry.enabled_pack_ids.iter().cloned().collect();
                 ui_state.show_packs_modal = true;
             }
-            MenuAction::Minds => ui_state.show_npc_panel = true,
+            MenuAction::Minds => ui_state.open_panel(Panel::Minds),
             MenuAction::Updates => ui_state.show_updater_modal = true,
         }
     }
@@ -1878,7 +1901,7 @@ pub fn draw_hud(
                     if snap.appimage_restart_ready {
                         if ui
                             .button(
-                                egui::RichText::new("AppImage Updated — Click to Relaunch")
+                                egui::RichText::new("Updated. Click to start the new version")
                                     .strong()
                                     .color(egui::Color32::from_rgb(120, 240, 145)),
                             )
@@ -1933,7 +1956,21 @@ pub fn draw_hud(
     }
 
     // 9. CLICKABLE RESOURCE PRODUCTION GUIDE WINDOW ("Tools requires you to build X, Y, Z")
-    draw_resource_guide_window(ctx, &mut game, &mut ui_state, &icons, &sound);
+    match crate::goods_guide::draw_goods_guide(ctx, &game.sim, &mut ui_state, &icons) {
+        Some(GuideAction::Deal(id, n)) => try_trade_resource(&mut game, &mut ui_state, &sound, &id, n),
+        Some(GuideAction::Show(id)) => {
+            sound.play(SoundEffect::UiClick);
+            ui_state.resource_guide_id = Some(id);
+        }
+        Some(GuideAction::Build(id)) => {
+            sound.play(SoundEffect::UiClick);
+            if let Some(def) = game.sim.registry.buildings.get(&id) {
+                ui_state.build_category = def.category;
+            }
+            ui_state.tool = ToolMode::Build(id);
+        }
+        None => {}
+    }
 
     // 10. TRADE AT THE CONTOR
     match crate::trade::draw_trade(ctx, &game.sim, &mut ui_state, &icons) {
@@ -1947,11 +1984,39 @@ pub fn draw_hud(
         None => {}
     }
 
-    // 11. NPC MINDS & MINI-LLM FREEWILL WINDOW
-    draw_npc_minds_window(ctx, &game, &mut ui_state, &mut rig, &mut npc_mind, &sound);
+    // 11. VILLAGER MINDS
+    if let Some(who) = crate::minds::draw_minds(ctx, &game.sim, &mut ui_state, &mut npc_mind, &icons) {
+        sound.play(SoundEffect::UiClick);
+        ui_state.selected_building_id = None;
+        ui_state.selected_unit_ids.clear();
+        ui_state.selected_actor_id = None;
+        if who.is_unit {
+            ui_state.selected_unit_ids.insert(who.id);
+        } else {
+            ui_state.selected_actor_id = Some(who.id);
+        }
+        rig.target_focus.x = who.at.0;
+        rig.target_focus.z = who.at.1;
+    }
+    crate::minds::keep_settings(ctx, &mut npc_mind);
 
-    // 13. AUTONOMOUS CULTURES & DIPLOMACY WINDOW
-    draw_diplomacy_window(ctx, &mut game, &mut ui_state, &mut rig, &sound);
+    // 13. OUR NEIGHBOURS
+    match crate::neighbours::draw_neighbours(ctx, &game.sim, &mut ui_state, &icons) {
+        Some(NeighbourAction::Order(command, effect)) => match game.sim.issue_command(command) {
+            Ok(()) => sound.play(effect),
+            Err(err) => ui_state.status_banner = Some((err, 3.0)),
+        },
+        Some(NeighbourAction::Go((x, y))) => {
+            sound.play(SoundEffect::UiClick);
+            rig.target_focus.x = x as f32;
+            rig.target_focus.z = y as f32;
+        }
+        Some(NeighbourAction::Guide(id)) => {
+            sound.play(SoundEffect::UiClick);
+            ui_state.resource_guide_id = Some(id);
+        }
+        None => {}
+    }
 
     // 14. SAVE AND LOAD
     draw_saves_menu(
@@ -2057,61 +2122,12 @@ pub fn draw_hud(
     Ok(())
 }
 
-fn draw_resource_chip(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    tex: Option<&egui::TextureHandle>,
-    text: &str,
-    selected: bool,
-    text_color: egui::Color32,
-) -> egui::Response {
-    let bg = if selected {
-        egui::Color32::from_rgb(98, 72, 36)
-    } else {
-        egui::Color32::from_rgba_premultiplied(46, 36, 26, 200)
-    };
-    let stroke = if selected {
-        egui::Stroke::new(1.2, BRASS_BRIGHT)
-    } else {
-        egui::Stroke::new(0.8, egui::Color32::from_rgb(98, 78, 46))
-    };
-    let frame = egui::Frame::new()
-        .fill(bg)
-        .stroke(stroke)
-        .corner_radius(4.0)
-        .inner_margin(egui::Margin::symmetric(5, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(t) = tex {
-                    ui.image((t.id(), egui::vec2(18.0, 18.0)));
-                }
-                ui.label(egui::RichText::new(text).size(13.5).strong().color(text_color));
-            });
-        });
-    let resp = ui.interact(frame.response.rect, id, egui::Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp
-}
-
 fn res_display_name<'a>(registry: &'a ContentRegistry, res_id: &'a str) -> &'a str {
     registry
         .resources
         .get(res_id)
         .map(|r| r.name.as_str())
         .unwrap_or(res_id)
-}
-
-fn resource_category_label(cat: ResourceCategory) -> &'static str {
-    match cat {
-        ResourceCategory::Raw => "raw material",
-        ResourceCategory::Processed => "worked material",
-        ResourceCategory::Food => "food",
-        ResourceCategory::Consumer => "for the households",
-        ResourceCategory::Strategic => "for building and arms",
-    }
 }
 
 fn format_building_recipe(
@@ -2176,389 +2192,6 @@ fn format_building_recipe(
     None
 }
 
-fn draw_resource_guide_window(
-    ctx: &egui::Context,
-    game: &mut GameSim,
-    ui_state: &mut UiState,
-    icons: &UiIconBank,
-    sound: &SoundSystem,
-) {
-    let Some(active_res_id) = ui_state.resource_guide_id.clone() else {
-        return;
-    };
-    let Some(res_def) = game.sim.registry.resources.get(&active_res_id).cloned() else {
-        ui_state.resource_guide_id = None;
-        return;
-    };
-
-    let mut open = true;
-    let desk = kit::desk(ctx);
-    // The window keeps its place while the good in it changes.
-    egui::Window::new(res_def.name.clone())
-        .id(egui::Id::new("goods_guide"))
-        .open(&mut open)
-        .frame(oak_frame())
-        .collapsible(false)
-        .resizable(false)
-        .default_width(600.0)
-        .default_pos(egui::pos2(desk.center().x - 300.0, desk.top() + 30.0))
-        .constrain_to(desk)
-        .show(ctx, |ui| {
-            ui.set_width(600.0);
-            // Header with Stockpile + Contor quick trade
-            let stockpile_amt = *game.sim.stockpile.get(&active_res_id).unwrap_or(&0);
-            let buy_price = game.sim.registry.resource_buy_price(&active_res_id);
-            let sell_price = game.sim.registry.resource_sell_price(&active_res_id);
-            let has_contor = game.sim.buildings.iter().any(|b| b.def_id == "warehouse");
-
-            ui.horizontal(|ui| {
-                if let Some(tex) = icons.resources.get(&active_res_id) {
-                    ui.image((tex.id(), egui::vec2(34.0, 34.0)));
-                }
-                ui.vertical(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{}, {}",
-                            res_def.name,
-                            resource_category_label(res_def.category)
-                        ))
-                        .size(16.0)
-                        .strong()
-                        .color(BRASS_BRIGHT),
-                    );
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "{} in store",
-                            stockpile_amt
-                        ))
-                        .small()
-                        .color(PARCHMENT_DIM),
-                    );
-                });
-                if has_contor {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .button(format!("Sell 1 for {} gold", sell_price))
-                            .on_hover_text("To the visiting merchant at your Coastal Contor")
-                            .clicked()
-                        {
-                            try_trade_resource(game, ui_state, sound, &active_res_id, -1);
-                        }
-                        if ui
-                            .button(format!("Buy 1 for {} gold", buy_price))
-                            .on_hover_text("From the visiting merchant at your Coastal Contor")
-                            .clicked()
-                        {
-                            try_trade_resource(game, ui_state, sound, &active_res_id, 1);
-                        }
-                    });
-                }
-            });
-
-            ui.separator();
-
-            let chain = game.sim.registry.production_chain_for_resource(&active_res_id);
-            if chain.is_empty() {
-                ui.label(format!(
-                    "No building in the active packs produces {}.",
-                    res_def.name
-                ));
-            } else {
-                let chain_names: Vec<String> = chain
-                    .iter()
-                    .filter_map(|step| {
-                        game.sim
-                            .registry
-                            .buildings
-                            .get(&step.building_id)
-                            .map(|b| b.name.clone())
-                    })
-                    .collect();
-
-                egui::Frame::new()
-                    .fill(OAK_CARD)
-                    .stroke(egui::Stroke::new(1.0, BRASS))
-                    .corner_radius(5.0)
-                    .inner_margin(egui::Margin::same(8))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "To make {} you need:",
-                                res_def.name
-                            ))
-                            .strong()
-                            .color(BRASS_BRIGHT),
-                        );
-                        ui.label(
-                            egui::RichText::new(chain_names.join("  ->  "))
-                                .size(13.5)
-                                .strong()
-                                .color(PARCHMENT),
-                        );
-                        if let Some(src) = ContentRegistry::villager_gather_source(&active_res_id) {
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "Tip: Directable Villagers can also right-click {} to gather {} directly.",
-                                    src, res_def.name
-                                ))
-                                .small()
-                                .color(egui::Color32::from_rgb(135, 224, 165)),
-                            );
-                        }
-                    });
-
-                ui.add_space(6.0);
-                egui::ScrollArea::vertical()
-                    .max_height(280.0)
-                    .show(ui, |ui| {
-                        for (idx, step) in chain.iter().enumerate() {
-                            let Some(bdef) =
-                                game.sim.registry.buildings.get(&step.building_id).cloned()
-                            else {
-                                continue;
-                            };
-                            let built_instances: Vec<_> = game
-                                .sim
-                                .buildings
-                                .iter()
-                                .filter(|b| b.def_id == bdef.id)
-                                .cloned()
-                                .collect();
-                            let built_count = built_instances.len();
-                            let unlocked = game.sim.is_building_unlocked(&bdef);
-
-                            egui::Frame::new()
-                                .fill(if built_count > 0 {
-                                    OAK_CARD
-                                } else {
-                                    OAK_PANEL
-                                })
-                                .stroke(egui::Stroke::new(
-                                    1.0,
-                                    if built_count > 0 {
-                                        egui::Color32::from_rgb(96, 152, 92)
-                                    } else {
-                                        egui::Color32::from_rgb(165, 92, 74)
-                                    },
-                                ))
-                                .corner_radius(5.0)
-                                .inner_margin(egui::Margin::same(7))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        if let Some(tex) = icons.building_icon(&bdef.id, &bdef.archetype) {
-                                            ui.image((tex.id(), egui::vec2(36.0, 36.0)));
-                                        }
-                                        ui.vertical(|ui| {
-                                            ui.spacing_mut().item_spacing.y = 2.0;
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.label(
-                                                    egui::RichText::new(format!(
-                                                        "{}. {}, in {}",
-                                                        idx + 1,
-                                                        bdef.name,
-                                                        build_menu::tab_label(bdef.category)
-                                                    ))
-                                                    .strong()
-                                                    .color(PARCHMENT),
-                                                );
-                                                if built_count > 0 {
-                                                    ui.label(
-                                                        egui::RichText::new(format!(
-                                                            "{} built",
-                                                            built_count
-                                                        ))
-                                                        .small()
-                                                        .strong()
-                                                        .color(egui::Color32::from_rgb(
-                                                            130, 228, 148,
-                                                        )),
-                                                    );
-                                                } else {
-                                                    ui.label(
-                                                        egui::RichText::new("Missing (0 built)")
-                                                            .small()
-                                                            .strong()
-                                                            .color(egui::Color32::from_rgb(
-                                                                245, 132, 112,
-                                                            )),
-                                                    );
-                                                }
-                                            });
-
-                                            if let Some(rec) =
-                                                format_building_recipe(&game.sim.registry, &bdef, false)
-                                            {
-                                                ui.label(
-                                                    egui::RichText::new(rec)
-                                                        .small()
-                                                        .color(BRASS_BRIGHT),
-                                                );
-                                            }
-
-                                            // Clickable prerequisite ingredients for this step
-                                            if !bdef.inputs.is_empty() {
-                                                ui.horizontal_wrapped(|ui| {
-                                                    ui.label(
-                                                        egui::RichText::new("Uses")
-                                                            .small()
-                                                            .color(PARCHMENT_DIM),
-                                                    );
-                                                    for (in_res, &need) in &bdef.inputs {
-                                                        let have = *game
-                                                            .sim
-                                                            .stockpile
-                                                            .get(in_res)
-                                                            .unwrap_or(&0);
-                                                        let rname = res_display_name(
-                                                            &game.sim.registry,
-                                                            in_res,
-                                                        );
-                                                        let lbl = format!(
-                                                            "{} {} ({} in store)",
-                                                            need, rname, have
-                                                        );
-                                                        let col = if have >= need {
-                                                            egui::Color32::from_rgb(138, 226, 152)
-                                                        } else {
-                                                            egui::Color32::from_rgb(245, 140, 118)
-                                                        };
-                                                        let resp = draw_resource_chip(
-                                                            ui,
-                                                            egui::Id::new((
-                                                                "guide_ing",
-                                                                &bdef.id,
-                                                                in_res,
-                                                            )),
-                                                            icons.resources.get(in_res),
-                                                            &lbl,
-                                                            false,
-                                                            col,
-                                                        );
-                                                        if resp
-                                                            .on_hover_text(format!(
-                                                                "Click to see how {} is made",
-                                                                rname
-                                                            ))
-                                                            .clicked()
-                                                        {
-                                                            sound.play(SoundEffect::UiClick);
-                                                            ui_state.resource_guide_id =
-                                                                Some(in_res.clone());
-                                                        }
-                                                    }
-                                                });
-                                            }
-
-                                            let mut cost_parts = vec![format!("{} gold", bdef.gold_cost)];
-                                            for (r, amt) in &bdef.resource_cost {
-                                                cost_parts.push(format!(
-                                                    "{} {}",
-                                                    amt,
-                                                    res_display_name(&game.sim.registry, r)
-                                                ));
-                                            }
-                                            ui.label(
-                                                egui::RichText::new(format!(
-                                                    "Costs {}",
-                                                    cost_parts.join(", ")
-                                                ))
-                                                .small()
-                                                .color(PARCHMENT_DIM),
-                                            );
-
-                                            if let Err(ref reason) = unlocked {
-                                                ui.label(
-                                                    egui::RichText::new(format!(
-                                                        "{}",
-                                                        reason
-                                                    ))
-                                                    .small()
-                                                    .color(egui::Color32::from_rgb(235, 130, 115)),
-                                                );
-                                            } else if let Some(warn) = built_instances
-                                                .iter()
-                                                .filter_map(|inst| game.sim.building_diagnostic(inst))
-                                                .find(|(_, is_warn)| *is_warn)
-                                            {
-                                                ui.label(
-                                                    egui::RichText::new(format!(
-                                                        "{}",
-                                                        warn.0
-                                                    ))
-                                                    .small()
-                                                    .color(egui::Color32::from_rgb(245, 174, 96)),
-                                                );
-                                            }
-                                        });
-
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                let btn_lbl = if built_count == 0 {
-                                                    "Build"
-                                                } else {
-                                                    "Build another"
-                                                };
-                                                if ui
-                                                    .add_enabled(
-                                                        unlocked.is_ok(),
-                                                        egui::Button::new(btn_lbl),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    sound.play(SoundEffect::UiClick);
-                                                    ui_state.build_category = bdef.category;
-                                                    ui_state.tool = ToolMode::Build(bdef.id);
-                                                }
-                                            },
-                                        );
-                                    });
-                                });
-                            ui.add_space(4.0);
-                        }
-                    });
-            }
-
-            // Used By section (helps clarify e.g. Iron feeds both Toolmaker and Metal Forge!)
-            let consumers = game.sim.registry.consumers_of(&active_res_id);
-            let sellers = game.sim.registry.sellers_of(&active_res_id);
-            if !consumers.is_empty() || !sellers.is_empty() {
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new("Used by")
-                            .small()
-                            .strong()
-                            .color(PARCHMENT_DIM),
-                    );
-                    for c in consumers {
-                        let outs: Vec<&str> = c
-                            .outputs
-                            .keys()
-                            .map(|k| res_display_name(&game.sim.registry, k))
-                            .collect();
-                        ui.label(
-                            egui::RichText::new(format!("{} (for {})", c.name, outs.join(", ")))
-                                .small()
-                                .color(PARCHMENT),
-                        );
-                    }
-                    for s in sellers {
-                        ui.label(
-                            egui::RichText::new(format!("{} (sells for Gold)", s.name))
-                                .small()
-                                .color(BRASS_BRIGHT),
-                        );
-                    }
-                });
-            }
-        });
-
-    if !open {
-        ui_state.resource_guide_id = None;
-    }
-}
-
 fn try_trade_resource(
     game: &mut GameSim,
     ui_state: &mut UiState,
@@ -2573,311 +2206,6 @@ fn try_trade_resource(
         Ok(()) => sound.play(SoundEffect::CoinChime),
         Err(err) => ui_state.status_banner = Some((err, 3.0)),
     }
-}
-
-fn draw_npc_profile_card(
-    ui: &mut egui::Ui,
-    sim: &Simulation,
-    npc_mind: &mut NpcMindManager,
-    is_unit: bool,
-    entity_id: u32,
-    prof: &NpcProfile,
-) {
-    ui.separator();
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            egui::RichText::new(&prof.name)
-                .size(16.5)
-                .strong()
-                .color(BRASS_BRIGHT),
-        );
-        ui.label(
-            egui::RichText::new(format!("({})", prof.role_title))
-                .size(14.0)
-                .color(PARCHMENT_DIM),
-        );
-    });
-    ui.label(
-        egui::RichText::new(format!(
-            "Traits: {} · Mood: {} · {}",
-            prof.traits.join(", "),
-            prof.mood,
-            if prof.llm_driven { "Mini-LLM" } else { "Micro-Mind" }
-        ))
-        .size(13.5)
-        .color(PARCHMENT),
-    );
-    ui.label(
-        egui::RichText::new(format!("Freewill: {}", prof.intent.label()))
-            .size(13.5)
-            .color(egui::Color32::from_rgb(138, 224, 165)),
-    );
-    ui.add(
-        egui::ProgressBar::new(prof.energy.clamp(0.0, 1.0))
-            .desired_height(21.0)
-            .text(format!("Energy: {:.0}%", prof.energy * 100.0)),
-    );
-    let lonely_text = if prof.nearby_people > 0 {
-        format!(
-            "Loneliness: {:.0}% ({} nearby)",
-            prof.loneliness * 100.0,
-            prof.nearby_people
-        )
-    } else {
-        format!("Loneliness: {:.0}% (alone)", prof.loneliness * 100.0)
-    };
-    let mut lonely_bar = egui::ProgressBar::new(prof.loneliness.clamp(0.0, 1.0))
-        .desired_height(21.0)
-        .text(lonely_text);
-    if prof.is_lonely() {
-        lonely_bar = lonely_bar.fill(egui::Color32::from_rgb(205, 132, 62));
-    }
-    ui.add(lonely_bar);
-    if !prof.complaints.is_empty() {
-        ui.label(
-            egui::RichText::new(format!("Complaints: {}", prof.complaints.join(" · ")))
-                .size(13.5)
-                .strong()
-                .color(egui::Color32::from_rgb(245, 178, 108)),
-        );
-    }
-    ui.label(
-        egui::RichText::new(format!("\"{}\"", prof.thought))
-            .size(14.0)
-            .italics()
-            .color(PARCHMENT),
-    );
-    if npc_mind.config.enabled {
-        if ui
-            .add_enabled(!npc_mind.in_flight, egui::Button::new("Ask Mini-LLM Now"))
-            .clicked()
-        {
-            npc_mind.request_npc_thought(sim, is_unit, entity_id);
-        }
-    }
-    ui.collapsing("Micro Character JSON", |ui| {
-        if let Ok(pretty) = serde_json::to_string_pretty(prof) {
-            egui::ScrollArea::vertical()
-                .id_salt(("npc_json_scroll", entity_id))
-                .max_height(150.0)
-                .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(pretty)
-                            .monospace()
-                            .size(12.5)
-                            .color(PARCHMENT_DIM),
-                    );
-                });
-        }
-    });
-}
-
-fn draw_npc_minds_window(
-    ctx: &egui::Context,
-    game: &GameSim,
-    ui_state: &mut UiState,
-    rig: &mut CameraRig,
-    npc_mind: &mut NpcMindManager,
-    sound: &SoundSystem,
-) {
-    if !ui_state.show_npc_panel {
-        return;
-    }
-    let mut open = ui_state.show_npc_panel;
-    egui::Window::new("Villager minds")
-        .open(&mut open)
-        .frame(oak_frame())
-        .collapsible(false)
-        .default_pos(kit::desk(ctx).min + egui::vec2(4.0, 4.0))
-        .constrain_to(kit::desk(ctx))
-        .default_width(580.0)
-        .max_height(560.0)
-        .show(ctx, |ui| {
-            ui.checkbox(
-                &mut npc_mind.config.enabled,
-                "Enable Tiny Mini-LLM Spotlight (1-at-a-time, strict JSON, event-driven)",
-            );
-            ui.checkbox(
-                &mut npc_mind.config.on_demand_only,
-                "On-demand only (query only on inspect / button; zero background Ollama load)",
-            );
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Preset:");
-                if ui.small_button("Gemma 3 1B (Tiny)").clicked() {
-                    npc_mind.config.endpoint_url =
-                        "http://127.0.0.1:11434/v1/chat/completions".into();
-                    npc_mind.config.model = "gemma3:1b".into();
-                }
-                if ui.small_button("Qwen 2.5 0.5B").clicked() {
-                    npc_mind.config.endpoint_url =
-                        "http://127.0.0.1:11434/v1/chat/completions".into();
-                    npc_mind.config.model = "qwen2.5:0.5b".into();
-                }
-                if ui.small_button("Gemma 3 270M").clicked() {
-                    npc_mind.config.endpoint_url =
-                        "http://127.0.0.1:11434/v1/chat/completions".into();
-                    npc_mind.config.model = "gemma3:270m".into();
-                }
-                if ui.small_button("llama.cpp on this computer").clicked() {
-                    npc_mind.config.endpoint_url =
-                        "http://127.0.0.1:8080/v1/chat/completions".into();
-                    npc_mind.config.model = "gemma-4-12b".into();
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label("Endpoint:");
-                ui.text_edit_singleline(&mut npc_mind.config.endpoint_url);
-            });
-            ui.horizontal(|ui| {
-                ui.label("Model:");
-                ui.text_edit_singleline(&mut npc_mind.config.model);
-                ui.add_enabled_ui(!npc_mind.config.on_demand_only, |ui| {
-                    ui.label("Every (s):");
-                    ui.add(
-                        egui::DragValue::new(&mut npc_mind.config.interval_secs).range(5.0..=120.0),
-                    );
-                });
-                ui.label("NPC CD (s):");
-                ui.add(
-                    egui::DragValue::new(&mut npc_mind.config.per_npc_cooldown_secs)
-                        .range(30.0..=300.0),
-                );
-            });
-            ui.horizontal(|ui| {
-                ui.label("API Key (opt):");
-                ui.add(egui::TextEdit::singleline(&mut npc_mind.config.api_key).password(true));
-            });
-            let stats_line = match npc_mind.last_latency_ms {
-                Some(ms) => format!(
-                    "Calls: {} · Last: {}ms · {}",
-                    npc_mind.total_queries, ms, npc_mind.last_status
-                ),
-                None => format!("Calls: {} · {}", npc_mind.total_queries, npc_mind.last_status),
-            };
-            ui.label(
-                egui::RichText::new(stats_line)
-                    .small()
-                    .color(BRASS_BRIGHT),
-            );
-            if let Some(err) = &npc_mind.last_error {
-                ui.label(
-                    egui::RichText::new(err)
-                        .small()
-                        .color(egui::Color32::from_rgb(245, 130, 115)),
-                );
-            }
-            ui.separator();
-            ui.label(
-                egui::RichText::new(
-                    "Click any townsperson below to center camera and inspect their Micro Character JSON:",
-                )
-                .small()
-                .color(PARCHMENT_DIM),
-            );
-
-            egui::ScrollArea::vertical()
-                .max_height(280.0)
-                .show(ui, |ui| {
-                    for a in &game.sim.actors {
-                        if a.kind == ActorKind::MarketCart {
-                            continue;
-                        }
-                        let Some(prof) = &a.profile else {
-                            continue;
-                        };
-                        let is_sel = ui_state.selected_actor_id == Some(a.id);
-                        ui.horizontal(|ui| {
-                            if ui
-                                .selectable_label(
-                                    is_sel,
-                                    format!("{} ({})", prof.name, prof.role_title),
-                                )
-                                .clicked()
-                            {
-                                sound.play(SoundEffect::UiClick);
-                                ui_state.selected_actor_id = Some(a.id);
-                                ui_state.selected_building_id = None;
-                                ui_state.selected_unit_ids.clear();
-                                rig.target_focus.x = a.x;
-                                rig.target_focus.z = a.y;
-                            }
-                            let badge = if !prof.complaints.is_empty() {
-                                "[!] "
-                            } else if prof.is_lonely() {
-                                "[lonely] "
-                            } else {
-                                ""
-                            };
-                            let text_col = if !prof.complaints.is_empty() || prof.is_lonely() {
-                                egui::Color32::from_rgb(245, 192, 126)
-                            } else {
-                                PARCHMENT_DIM
-                            };
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{}[{} · {}] \"{}\"",
-                                    badge,
-                                    prof.mood,
-                                    prof.intent.label(),
-                                    prof.thought
-                                ))
-                                .small()
-                                .color(text_col),
-                            );
-                        });
-                    }
-                    for u in &game.sim.units {
-                        if u.is_ship || u.faction != UnitFaction::Player {
-                            continue;
-                        }
-                        let Some(prof) = &u.profile else {
-                            continue;
-                        };
-                        let is_sel = ui_state.selected_unit_ids.contains(&u.id);
-                        ui.horizontal(|ui| {
-                            if ui
-                                .selectable_label(
-                                    is_sel,
-                                    format!("{} ({})", prof.name, prof.role_title),
-                                )
-                                .clicked()
-                            {
-                                sound.play(SoundEffect::UiClick);
-                                ui_state.selected_unit_ids.clear();
-                                ui_state.selected_unit_ids.insert(u.id);
-                                ui_state.selected_actor_id = None;
-                                ui_state.selected_building_id = None;
-                                rig.target_focus.x = u.x;
-                                rig.target_focus.z = u.y;
-                            }
-                            let badge = if !prof.complaints.is_empty() {
-                                "[!] "
-                            } else if prof.is_lonely() {
-                                "[lonely] "
-                            } else {
-                                ""
-                            };
-                            let text_col = if !prof.complaints.is_empty() || prof.is_lonely() {
-                                egui::Color32::from_rgb(245, 192, 126)
-                            } else {
-                                PARCHMENT_DIM
-                            };
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{}[{} · {}] \"{}\"",
-                                    badge,
-                                    prof.mood,
-                                    prof.intent.label(),
-                                    prof.thought
-                                ))
-                                .small()
-                                .color(text_col),
-                            );
-                        });
-                    }
-                });
-        });
-    ui_state.show_npc_panel = open;
 }
 
 /// The mixer, music source and radio, drawn into the Sound settings. Returns whether a setting
@@ -3223,345 +2551,6 @@ pub(crate) fn clear_visual_caches(
     }
 }
 
-fn draw_diplomacy_window(
-    ctx: &egui::Context,
-    game: &mut GameSim,
-    ui_state: &mut UiState,
-    rig: &mut CameraRig,
-    sound: &SoundSystem,
-) {
-    if !ui_state.show_diplomacy_panel {
-        return;
-    }
-    let mut open = ui_state.show_diplomacy_panel;
-    egui::Window::new("Our neighbours")
-        .open(&mut open)
-        .constrain_to(kit::desk(ctx))
-        .frame(oak_frame())
-        .default_pos(kit::desk(ctx).min + egui::vec2(4.0, 4.0))
-        .collapsible(false)
-        .default_width(540.0)
-        .show(ctx, |ui| {
-            let total = game.sim.cultures.len();
-            let discovered: Vec<_> = game
-                .sim
-                .cultures
-                .iter()
-                .filter(|c| c.discovered)
-                .cloned()
-                .collect();
-            kit::note(
-                ui,
-                match total - discovered.len() {
-                    0 => "We have met every people who shares these waters.".to_string(),
-                    1 => "One more people lives somewhere on these waters.".to_string(),
-                    n => format!("{} more peoples live somewhere on these waters.", n),
-                },
-            );
-            ui.separator();
-            if discovered.is_empty() {
-                ui.label(
-                    egui::RichText::new(
-                        "No other settlement has been sighted yet. Train a ship at the Shipyard and send it to the edge of the chart.",
-                    )
-                    .color(PARCHMENT),
-                );
-                return;
-            }
-
-            egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                for c in discovered {
-                    let rel_col = match c.relation {
-                        DiplomaticRelation::Alliance => egui::Color32::from_rgb(110, 235, 145),
-                        DiplomaticRelation::TradePact => egui::Color32::from_rgb(120, 205, 248),
-                        DiplomaticRelation::Neutral => BRASS_BRIGHT,
-                        DiplomaticRelation::War => egui::Color32::from_rgb(245, 105, 95),
-                        DiplomaticRelation::Vassal => egui::Color32::from_rgb(224, 168, 60),
-                    };
-                    let status_label = if c.defeated {
-                        "Annexed"
-                    } else if c.capitulated {
-                        "Surrendered"
-                    } else {
-                        c.relation.label()
-                    };
-                    let banner_col = egui::Color32::from_rgb(
-                        (c.color[0] * 255.0) as u8,
-                        (c.color[1] * 255.0) as u8,
-                        (c.color[2] * 255.0) as u8,
-                    );
-                    egui::Frame::new()
-                        .fill(OAK_CARD)
-                        .stroke(egui::Stroke::new(1.2, banner_col))
-                        .corner_radius(5.0)
-                        .inner_margin(egui::Margin::same(8))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(&c.name)
-                                        .size(15.0)
-                                        .strong()
-                                        .color(BRASS_BRIGHT),
-                                );
-                                ui.label(
-                                    egui::RichText::new(status_label)
-                                        .strong()
-                                        .color(rel_col),
-                                );
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if ui.small_button("Show me").clicked() {
-                                        sound.play(SoundEffect::UiClick);
-                                        rig.target_focus.x = c.hub_tile.0 as f32;
-                                        rig.target_focus.z = c.hub_tile.1 as f32;
-                                    }
-                                });
-                            });
-                            let tier_name = game
-                                .sim
-                                .registry
-                                .tiers
-                                .get(&c.tier_id)
-                                .map(|t| t.name.clone())
-                                .unwrap_or_else(|| c.tier_id.clone());
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "{} · \"{}\" · {} people, {} · {} towards us ({} of 100)",
-                                    c.leader_name,
-                                    c.motto,
-                                    c.population,
-                                    tier_name,
-                                    c.attitude_label(),
-                                    c.attitude
-                                ))
-                                .small()
-                                .color(PARCHMENT_DIM),
-                            );
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "Sells {} 22% below the usual price. Pays 30% more for {}.",
-                                    res_display_name(&game.sim.registry, &c.specialty_export),
-                                    res_display_name(&game.sim.registry, &c.desired_import),
-                                ))
-                                .small()
-                                .color(PARCHMENT),
-                            );
-                            if c.defeated {
-                                ui.label(
-                                    egui::RichText::new(
-                                        "This island is yours now. Its town answers to your Marketplace and Contor.",
-                                    )
-                                    .small()
-                                    .color(PARCHMENT_DIM),
-                                );
-                            } else if c.capitulated {
-                                ui.label(
-                                    egui::RichText::new(
-                                        "Their Contor has fallen and they await your terms.",
-                                    )
-                                    .color(BRASS_BRIGHT),
-                                );
-                                ui.horizontal_wrapped(|ui| {
-                                    let tribute = (60.0 + c.population as f32 * 0.2).min(200.0) as i32;
-                                    if ui
-                                        .button(format!("Demand tribute, {} gold a minute", tribute))
-                                        .on_hover_text(
-                                            "They keep their island as your vassal, pay tribute every minute and trade with you.",
-                                        )
-                                        .clicked()
-                                    {
-                                        sound.play(SoundEffect::CoinChime);
-                                        if let Err(err) = game.sim.issue_command(
-                                            SimCommand::DiplomacyResolveCapitulation {
-                                                culture_id: c.id,
-                                                annex: false,
-                                            },
-                                        ) {
-                                            ui_state.status_banner = Some((err, 3.0));
-                                        }
-                                    }
-                                    if ui
-                                        .button(
-                                            egui::RichText::new("Annex the Island")
-                                                .color(egui::Color32::from_rgb(245, 115, 105)),
-                                        )
-                                        .on_hover_text(
-                                            "Their buildings and treasury become yours and the culture is gone for good. Other cultures will think less of you.",
-                                        )
-                                        .clicked()
-                                    {
-                                        sound.play(SoundEffect::TierUpgrade);
-                                        if let Err(err) = game.sim.issue_command(
-                                            SimCommand::DiplomacyResolveCapitulation {
-                                                culture_id: c.id,
-                                                annex: true,
-                                            },
-                                        ) {
-                                            ui_state.status_banner = Some((err, 3.0));
-                                        }
-                                    }
-                                });
-                            } else if c.relation == DiplomaticRelation::War {
-                                let standing = game
-                                    .sim
-                                    .buildings
-                                    .iter()
-                                    .filter(|b| b.owner_culture_id == Some(c.id))
-                                    .count();
-                                let garrison = game
-                                    .sim
-                                    .units
-                                    .iter()
-                                    .filter(|u| {
-                                        u.faction == UnitFaction::Culture(c.id)
-                                            && !u.is_ship
-                                            && !u.is_flying
-                                    })
-                                    .count();
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "At war: {} buildings standing, {} defenders. Select soldiers and right-click a building to attack it. Take their Contor to force a surrender.",
-                                        standing, garrison
-                                    ))
-                                    .small()
-                                    .color(egui::Color32::from_rgb(245, 150, 135)),
-                                );
-                            } else if matches!(c.relation, DiplomaticRelation::TradePact | DiplomaticRelation::Alliance) {
-                                let fleet = game.sim.fleet_trade_multiplier();
-                                let base = if c.relation == DiplomaticRelation::Alliance { 88.0 } else { 48.0 };
-                                let note = if game.sim.pirates_lurking() {
-                                    " Pirates off the point halve it until they are driven off.".to_string()
-                                } else if fleet > 1.001 {
-                                    format!(" Your East Indiamen raise it {:.1} times.", fleet)
-                                } else {
-                                    " East Indiamen in your fleet would raise it.".to_string()
-                                };
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "Trade brings {} gold a minute.{}",
-                                        (base * fleet).round() as i32,
-                                        note
-                                    ))
-                                    .small()
-                                    .color(BRASS_BRIGHT),
-                                );
-                            } else if c.relation == DiplomaticRelation::Vassal {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "They pay {} gold in tribute every minute.",
-                                        c.tribute_per_min as i32
-                                    ))
-                                    .small()
-                                    .color(BRASS_BRIGHT),
-                                );
-                            }
-                            ui.horizontal_wrapped(|ui| {
-                                if c.defeated || c.capitulated {
-                                    return;
-                                }
-                                if ui.button("Send a gift, 100 gold").on_hover_text("They will think better of us.").clicked() {
-                                    sound.play(SoundEffect::UiClick);
-                                    if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyOfferGift {
-                                        culture_id: c.id,
-                                        gold: 100,
-                                    }) {
-                                        ui_state.status_banner = Some((err, 3.0));
-                                    }
-                                }
-                                if c.relation == DiplomaticRelation::Neutral
-                                    && ui.button("Sign a trade pact").clicked()
-                                {
-                                    sound.play(SoundEffect::UiClick);
-                                    if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
-                                        culture_id: c.id,
-                                        relation: DiplomaticRelation::TradePact,
-                                    }) {
-                                        ui_state.status_banner = Some((err, 3.0));
-                                    }
-                                }
-                                if c.relation == DiplomaticRelation::TradePact
-                                    && ui.button("Form an alliance").clicked()
-                                {
-                                    sound.play(SoundEffect::UiClick);
-                                    if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
-                                        culture_id: c.id,
-                                        relation: DiplomaticRelation::Alliance,
-                                    }) {
-                                        ui_state.status_banner = Some((err, 3.0));
-                                    }
-                                }
-                                if matches!(
-                                    c.relation,
-                                    DiplomaticRelation::TradePact
-                                        | DiplomaticRelation::Alliance
-                                        | DiplomaticRelation::Vassal
-                                ) {
-                                    if ui
-                                        .button(format!("Buy 5 {}", res_display_name(&game.sim.registry, &c.specialty_export)))
-                                        .clicked()
-                                    {
-                                        sound.play(SoundEffect::MarketSaleChime);
-                                        if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyTrade {
-                                            culture_id: c.id,
-                                            buy_export: true,
-                                            amount: 5,
-                                        }) {
-                                            ui_state.status_banner = Some((err, 3.0));
-                                        }
-                                    }
-                                    if ui
-                                        .button(format!("Sell 5 {}", res_display_name(&game.sim.registry, &c.desired_import)))
-                                        .clicked()
-                                    {
-                                        sound.play(SoundEffect::MarketSaleChime);
-                                        if let Err(err) = game.sim.issue_command(SimCommand::DiplomacyTrade {
-                                            culture_id: c.id,
-                                            buy_export: false,
-                                            amount: 5,
-                                        }) {
-                                            ui_state.status_banner = Some((err, 3.0));
-                                        }
-                                    }
-                                }
-                                if c.relation == DiplomaticRelation::War {
-                                    let reparations = (120 + c.war_damage_taken / 8).min(3000);
-                                    if ui
-                                        .button(format!("Negotiate Peace ({}g)", reparations))
-                                        .on_hover_text(
-                                            "Reparations grow with the damage your soldiers have done.",
-                                        )
-                                        .clicked()
-                                    {
-                                        sound.play(SoundEffect::UiClick);
-                                        if let Err(err) = game.sim.issue_command(SimCommand::DiplomacySetRelation {
-                                            culture_id: c.id,
-                                            relation: DiplomaticRelation::Neutral,
-                                        }) {
-                                            ui_state.status_banner = Some((err, 3.0));
-                                        }
-                                    }
-                                } else if ui
-                                    .button(egui::RichText::new("Declare war").color(egui::Color32::from_rgb(245, 115, 105)))
-                                    .on_hover_text(
-                                        "Trade and tribute stop. Your soldiers may attack their buildings, their towers fire on you and they muster defenders. Taking their Contor forces a surrender. Other cultures lose trust in you.",
-                                    )
-                                    .clicked()
-                                {
-                                    sound.play(SoundEffect::RaidHorn);
-                                    let _ = game.sim.issue_command(SimCommand::DiplomacySetRelation {
-                                        culture_id: c.id,
-                                        relation: DiplomaticRelation::War,
-                                    });
-                                }
-                            });
-                        });
-                    ui.add_space(6.0);
-                }
-            });
-        });
-    ui_state.show_diplomacy_panel = open;
-}
-
-
 fn refresh_saves_cache(ui_state: &mut UiState, autosave: &mut AutosaveState, force: bool) {
     let rev = autosave.effective_revision();
     if force || !ui_state.saves_cache_loaded || ui_state.saves_cache_revision != rev {
@@ -3693,7 +2682,7 @@ fn load_save_entry(
         Ok(s) => s,
         Err(_) => {
             ui_state.status_banner = Some((
-                "Save file is still writing or unavailable — try again in a moment.".into(),
+                "The save is still being written. Try again in a moment.".into(),
                 4.0,
             ));
             return false;
@@ -3710,7 +2699,7 @@ fn load_save_entry(
                 }
                 Err(err) => {
                     warn!("Keeping the save's embedded content definitions: {err}");
-                    " — using the content stored in the save".to_string()
+                    ", with the content stored in the save".to_string()
                 }
             };
             let map_changed = loaded.map.width != game.sim.map.width
@@ -3921,10 +2910,13 @@ fn panel_keys(ctx: &egui::Context, sim: &mut Simulation) -> Option<BarAction> {
     })
 }
 
-/// A small clickable alert under the top bar (a fire, a fever). Returns whether it was clicked
+/// A small clickable notice under the top bar (a fire, a fever); where there is hardly any room,
+/// only its picture, with the words on hover. Returns whether it was clicked
 /// and where its bottom edge is, so the next alert can sit beneath it.
+#[allow(clippy::too_many_arguments)]
 fn town_alert(
     ctx: &egui::Context,
+    (x, icon_only): (f32, bool),
     id: &str,
     y: f32,
     icon: Option<egui::TextureId>,
@@ -3934,7 +2926,7 @@ fn town_alert(
 ) -> (bool, f32) {
     let mut go = false;
     let resp = egui::Area::new(egui::Id::new(id))
-        .fixed_pos(egui::pos2(12.0, y))
+        .fixed_pos(egui::pos2(x, y))
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             oak_frame().inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
@@ -3944,6 +2936,9 @@ fn town_alert(
                             .add(egui::Image::new((tex, egui::vec2(22.0, 22.0))).sense(egui::Sense::click()))
                             .on_hover_text(tip)
                             .clicked();
+                    }
+                    if icon_only {
+                        return;
                     }
                     go |= ui
                         .add(

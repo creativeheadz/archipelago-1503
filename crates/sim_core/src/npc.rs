@@ -77,12 +77,12 @@ impl FreewillIntent {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::DutyFirst => "Focused on Duty",
-            Self::BrowseMarket => "Browsing Market",
-            Self::VisitTavern => "Visiting Tavern",
-            Self::VisitChapel => "Visiting Chapel",
-            Self::StrollCoast => "Coastal Stroll",
-            Self::Socialize => "Chatting Nearby",
+            Self::DutyFirst => "At work",
+            Self::BrowseMarket => "Looking round the market",
+            Self::VisitTavern => "Off to the Tavern",
+            Self::VisitChapel => "Off to the Chapel",
+            Self::StrollCoast => "Walking by the sea",
+            Self::Socialize => "Chatting with a neighbour",
         }
     }
 }
@@ -267,23 +267,12 @@ impl NpcProfile {
         };
 
         let starter_thought = match profession_id {
-            "woodcutter" => "Good timber along the ridge today.",
-            "ore_miner" => "Deep veins hold strong iron.",
-            "fisher" => "Tide looks promising along the bay.",
-            "villager" => "Ready to build or gather wherever needed.",
-            "scout" => "Scanning the horizon for uncharted coves.",
-            "militiaman" => "Keeping watch over the settlement roads.",
+            "villager" => "Show me where, and I will build it.",
+            "scout" => "There is always one more bay behind the next headland.",
+            "militiaman" | "crossbowman" => "All quiet. That is how we like it.",
             "musketeer" => "Powder dry, match lit, eyes on the shore.",
-            "printer" => "The ink is drying on tomorrow's news sheet.",
-            "glassblower" => "The furnace is hot enough to sing today.",
-            "collier" => "Six hundred feet down, and the seam runs on.",
-            "mill_hand" => "The looms never stop, so neither do we.",
-            "engine_fitter" => "She runs true now. Listen to her.",
-            "copper_miner" => "Green in the rock means copper below.",
-            "lamp_maker" => "Every bulb I seal lights a window somewhere.",
-            "wireless_fitter" => "Tune it slowly. There, hear the music?",
-            "raider" => "Waiting for a poorly guarded shore...",
-            _ => "Checking the market stalls for fresh wares.",
+            "raider" => "Somewhere on this shore there is a cove nobody watches.",
+            _ => crate::thoughts::first_thought(profession_id, is_shopper, h >> 5),
         };
 
         let resolved_role = if is_shopper {
@@ -301,7 +290,7 @@ impl NpcProfile {
             mood: "content".to_string(),
             energy: 0.85,
             loneliness: starter_loneliness,
-            intent: FreewillIntent::DutyFirst,
+            intent: if is_shopper { FreewillIntent::BrowseMarket } else { FreewillIntent::DutyFirst },
             thought: starter_thought.to_string(),
             complaints: Vec::new(),
             nearby_people: 0,

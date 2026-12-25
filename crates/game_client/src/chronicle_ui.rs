@@ -46,6 +46,7 @@ fn kind_label(kind: ChronicleKind) -> (&'static str, Color32) {
         ChronicleKind::Pirates => ("Pirates", Color32::from_rgb(196, 150, 150)),
         ChronicleKind::Monument => ("Monument", Color32::from_rgb(214, 200, 168)),
         ChronicleKind::Feast => ("Feast", Color32::from_rgb(242, 170, 130)),
+        ChronicleKind::Neighbours => ("Neighbours", Color32::from_rgb(150, 206, 196)),
     }
 }
 
@@ -201,7 +202,7 @@ pub fn draw_chronicle_window(ctx: &egui::Context, sim: &Simulation, open: &mut b
         name => format!("The Chronicle of {}", name),
     };
     egui::Window::new(title)
-        .id(egui::Id::new("chronicle_window"))
+        .id(crate::kit::panel_id("chronicle"))
         .open(open)
         .frame(oak_frame())
         .default_width(520.0)

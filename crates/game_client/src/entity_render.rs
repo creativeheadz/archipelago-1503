@@ -3039,6 +3039,9 @@ pub fn pump_sim_events(
                 sound.play(SoundEffect::TierUpgrade);
                 ui.status_banner = Some((format!("{} begins. {}", kind.name(), kind.effect()), 7.0));
             }
+            sim_core::SimEvent::NeighbourAsks { .. } => {
+                sound.play(SoundEffect::MarketSaleChime);
+            }
             sim_core::SimEvent::NewAge { tier_id } => {
                 sound.play(SoundEffect::TierUpgrade);
                 if !ui.suppress_letters {

@@ -1,5 +1,6 @@
 use crate::chronicle::{Chronicle, ChronicleKind};
-use crate::diplomacy::{AiCulture, CULTURE_TEMPLATES, DiplomaticRelation};
+use crate::thoughts::{Bound, dice, easy_thought};
+use crate::diplomacy::{ALLIANCE_ATTITUDE, AiCulture, CULTURE_TEMPLATES, DiplomaticRelation, PACT_ATTITUDE};
 use crate::economy::{
     ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState,
 };
@@ -126,6 +127,8 @@ pub enum SimCommand {
     },
     /// Pay for a feast at the Marketplace and begin it.
     HoldFeast(crate::feast::FeastKind),
+    /// Send the neighbours what they asked for.
+    AnswerRequest,
     TradeResource {
         resource_id: String,
         /// Positive = buy from visiting trader, negative = sell from stockpile
@@ -210,6 +213,9 @@ pub struct Simulation {
     /// The feast going on at the Marketplace, and the rest after the last one.
     #[serde(default)]
     pub feast: crate::feast::FeastState,
+    /// What a neighbour is asking the realm for.
+    #[serde(default)]
+    pub requests: crate::requests::RequestState,
     /// Fevers in the town (older saves see their first one a little after loading).
     #[serde(default)]
     pub fever: crate::fever::FeverState,
@@ -296,6 +302,7 @@ impl Simulation {
             weather: Weather::new_realm(),
             fire: crate::fire::FireState::new_realm(),
             feast: crate::feast::FeastState::default(),
+            requests: crate::requests::RequestState::default(),
             fever: crate::fever::FeverState::new_realm(),
             pirates: crate::pirates::PirateState::new_realm(),
             cultures: Vec::new(),
@@ -1500,12 +1507,9 @@ impl Simulation {
                     c.relation = DiplomaticRelation::Neutral;
                 }
                 let cname = c.name.clone();
-                let att = c.attitude;
+                let feeling = c.attitude_label().to_lowercase();
                 self.pending_events.push(SimEvent::BannerNotice {
-                    text: format!(
-                        "{} received your {}g gift (Attitude: {}/100)!",
-                        cname, gold, att
-                    ),
+                    text: format!("The {} thank us for the gift. They are {} towards us.", cname, feeling),
                 });
                 Ok(())
             }
@@ -1525,7 +1529,7 @@ impl Simulation {
                 let current = self.cultures[ci].relation;
                 if self.cultures[ci].capitulated {
                     return Err(format!(
-                        "{} has surrendered — demand tribute or annex the island first",
+                        "The {} have surrendered. Ask for tribute or take the island first",
                         cname
                     ));
                 }
@@ -1534,8 +1538,8 @@ impl Simulation {
                         if current == DiplomaticRelation::Vassal {
                             return Err("A vassal already trades with you and pays tribute".into());
                         }
-                        if self.cultures[ci].attitude < 50 {
-                            return Err("Requires Attitude 50+ to sign a Trade Pact".into());
+                        if self.cultures[ci].attitude < PACT_ATTITUDE {
+                            return Err("They do not think well enough of us to sign a pact".into());
                         }
                         self.cultures[ci].relation = DiplomaticRelation::TradePact;
                     }
@@ -1543,14 +1547,14 @@ impl Simulation {
                         if current == DiplomaticRelation::Vassal {
                             return Err("A vassal already trades with you and pays tribute".into());
                         }
-                        if self.cultures[ci].attitude < 75 {
-                            return Err("Requires Attitude 75+ to form an Alliance".into());
+                        if self.cultures[ci].attitude < ALLIANCE_ATTITUDE {
+                            return Err("They do not think well enough of us for an alliance".into());
                         }
                         self.cultures[ci].relation = DiplomaticRelation::Alliance;
                         let (hx, hy) = self.cultures[ci].hub_tile;
                         self.map.reveal_radius(hx as f32, hy as f32, 18.0);
                         self.pending_events.push(SimEvent::BannerNotice {
-                            text: format!("Formal Alliance forged with {}! Charts shared.", cname),
+                            text: format!("The {} are our allies now, and share their charts with us.", cname),
                         });
                         return Ok(());
                     }
@@ -1588,13 +1592,9 @@ impl Simulation {
                     }
                     DiplomaticRelation::Neutral => {
                         if current == DiplomaticRelation::War {
-                            let reparations =
-                                (120 + self.cultures[ci].war_damage_taken / 8).min(3000);
+                            let reparations = self.cultures[ci].reparations();
                             if self.economy.gold < reparations as f32 {
-                                return Err(format!(
-                                    "Peace Treaty requires {}g reparations",
-                                    reparations
-                                ));
+                                return Err(format!("They ask {} gold for peace", reparations));
                             }
                             self.economy.gold -= reparations as f32;
                             self.cultures[ci].treasury += reparations as f32;
@@ -1609,7 +1609,10 @@ impl Simulation {
                     }
                 }
                 self.pending_events.push(SimEvent::BannerNotice {
-                    text: format!("Diplomatic status with {}: {}", cname, relation.label()),
+                    text: match relation {
+                        DiplomaticRelation::TradePact => format!("We have signed a trade pact with the {}.", cname),
+                        _ => format!("There is peace with the {}.", cname),
+                    },
                 });
                 Ok(())
             }
@@ -1660,7 +1663,7 @@ impl Simulation {
                     let c = &mut self.cultures[ci];
                     c.capitulated = false;
                     c.relation = DiplomaticRelation::Vassal;
-                    c.tribute_per_min = (60.0 + c.population as f32 * 0.2).min(200.0);
+                    c.tribute_per_min = c.tribute_terms();
                     c.attitude = 30;
                     c.war_damage_taken = 0;
                     c.trade_income_timer = 15.0;
@@ -1706,36 +1709,26 @@ impl Simulation {
                 }
                 if buy_export {
                     let res_id = &c.specialty_export;
-                    let base = self.registry.resource_buy_price(res_id);
-                    let unit_price = ((base as f32) * 0.78).round().max(2.0) as i32;
-                    let total = unit_price * amount;
+                    let total = self.neighbour_asks_price(&c) * amount;
                     if self.economy.gold < total as f32 {
                         return Err(format!("Need {} Gold", total));
                     }
                     self.economy.gold -= total as f32;
                     *self.stockpile.entry(res_id.clone()).or_insert(0) += amount;
                     self.pending_events.push(SimEvent::BannerNotice {
-                        text: format!(
-                            "Imported {} {} from {} (-{}g)",
-                            amount, res_id, c.name, total
-                        ),
+                        text: format!("Bought {} {} from the {} for {} gold.", amount, self.registry.need_label(res_id), c.name, total),
                     });
                 } else {
                     let res_id = &c.desired_import;
                     let have = *self.stockpile.get(res_id).unwrap_or(&0);
                     if have < amount {
-                        return Err(format!("Need {} {} in stockpile", amount, res_id));
+                        return Err(format!("Need {} {} in the stores", amount, self.registry.need_label(res_id)));
                     }
-                    let base = self.registry.resource_sell_price(res_id);
-                    let unit_price = ((base as f32) * 1.30).round().max(3.0) as i32;
-                    let total = unit_price * amount;
+                    let total = self.neighbour_pays_price(&c) * amount;
                     *self.stockpile.entry(res_id.clone()).or_insert(0) -= amount;
                     self.economy.gold += total as f32;
                     self.pending_events.push(SimEvent::BannerNotice {
-                        text: format!(
-                            "Exported {} {} to {} (+{}g)",
-                            amount, res_id, c.name, total
-                        ),
+                        text: format!("Sold {} {} to the {} for {} gold.", amount, self.registry.need_label(res_id), c.name, total),
                     });
                 }
                 Ok(())
@@ -1759,6 +1752,7 @@ impl Simulation {
                 Ok(())
             }
             SimCommand::HoldFeast(kind) => self.hold_feast(kind),
+            SimCommand::AnswerRequest => self.answer_request(),
             SimCommand::TradeResource { resource_id, delta } => {
                 if delta == 0 {
                     return Ok(());
@@ -1910,6 +1904,9 @@ impl Simulation {
 
         // 5f2. A feast runs its course
         self.step_feast(dt);
+
+        // 5f3. A neighbour runs short and asks
+        self.step_requests(dt);
 
         // 5g. Fires break out, spread and are put out
         self.step_fire(dt);
@@ -3441,7 +3438,7 @@ impl Simulation {
 
         if blocked_land {
             self.pending_events.push(SimEvent::BannerNotice {
-                text: "Land units cannot cross open water or mountains — route around terrain or use a Ship!".into(),
+                text: "Nobody can walk across open water or mountains. Go round, or take a ship.".into(),
             });
         } else if blocked_ship {
             self.pending_events.push(SimEvent::BannerNotice {
@@ -4818,9 +4815,11 @@ impl Simulation {
     }
 
     fn step_npc_minds(&mut self, dt: f32) {
-        let has_tavern = self.buildings.iter().any(|b| b.def_id == "tavern");
-        let has_chapel = self.buildings.iter().any(|b| b.def_id == "chapel");
-        let has_houses = self.buildings.iter().any(|b| b.house.is_some());
+        let ours = |id: &str| self.buildings.iter().any(|b| b.owner_culture_id.is_none() && b.def_id == id);
+        let has_tavern = ours("tavern");
+        let has_chapel = ours("chapel");
+        let has_houses = self.buildings.iter().any(|b| b.owner_culture_id.is_none() && b.house.is_some());
+        let news = self.town_news();
         let food_amt: i32 = self
             .registry
             .resources
@@ -4903,35 +4902,35 @@ impl Simulation {
             if let Some(warn) = bld_warnings.get(&a.home_building_id) {
                 let msg = match warn {
                     ConnectivityWarning::NoRoadToMarketplace => {
-                        "house has no Dirt Road to the Marketplace"
+                        "no road from home to the Marketplace"
                     }
                     ConnectivityWarning::NoMarketplaceInRange => {
-                        "house has no Marketplace nearby"
+                        "no Marketplace near home"
                     }
                     ConnectivityWarning::OutsideTerritory => {
-                        "home is outside Marketplace territory"
+                        "home is out of the market's reach"
                     }
                     ConnectivityWarning::NoRoadToHub => {
-                        "workplace has no Dirt Road to the Warehouse"
+                        "no road from work to the Contor"
                     }
                     ConnectivityWarning::NoPathToHub => {
-                        "workplace path to the Warehouse is blocked"
+                        "the way from work to the Contor is blocked"
                     }
                 };
                 complaints.push(msg.to_string());
             }
             if raiders_alive {
-                complaints.push("Corsair raiders are prowling the island".to_string());
+                complaints.push("raiders are about".to_string());
             }
             if has_houses && food_amt == 0 {
-                complaints.push("food stores are empty at the market".to_string());
+                complaints.push("no food at the market".to_string());
             } else if has_houses && food_amt <= 2 {
-                complaints.push("food supplies are running very low".to_string());
+                complaints.push("food is running very low".to_string());
             }
             if prof.loneliness >= 0.58 && !has_tavern {
-                complaints.push("feeling lonely with no Tavern in town".to_string());
+                complaints.push("lonely, with no Tavern in town".to_string());
             } else if prof.loneliness >= 0.65 && has_tavern {
-                complaints.push("feeling lonely and hoping to share a drink at the Tavern".to_string());
+                complaints.push("lonely, and hoping for company at the Tavern".to_string());
             }
             if tools_amt == 0
                 && matches!(
@@ -4939,15 +4938,15 @@ impl Simulation {
                     "ore_miner" | "woodcutter" | "stonecutter" | "toolsmith"
                 )
             {
-                complaints.push("stockpile is out of Tools".to_string());
+                complaints.push("no Tools in the stores".to_string());
             } else if charcoal_amt == 0 && a.profession_id == "ore_miner" {
-                complaints.push("smelter is waiting on Charcoal".to_string());
+                complaints.push("the smelter waits for Charcoal".to_string());
             }
             if !has_chapel && prof.traits.iter().any(|t| t == "pious") {
-                complaints.push("wishing for a Chapel in the settlement".to_string());
+                complaints.push("wishes for a Chapel".to_string());
             }
             if prof.energy < 0.34 {
-                complaints.push("exhausted from long shifts".to_string());
+                complaints.push("worn out from long shifts".to_string());
             }
             complaints.truncate(3);
             prof.complaints = complaints;
@@ -4976,42 +4975,42 @@ impl Simulation {
                     ConnectivityWarning::NoRoadToMarketplace | ConnectivityWarning::NoRoadToHub => (
                         FreewillIntent::BrowseMarket,
                         "grumbling",
-                        "We need a proper Dirt Road linking us to the market!",
+                        "We need a proper road to the market.",
                     ),
                     ConnectivityWarning::NoMarketplaceInRange | ConnectivityWarning::OutsideTerritory => (
                         FreewillIntent::Socialize,
                         "worried",
-                        "Too far from any Marketplace stall out here.",
+                        "It is a long way to any market stall from here.",
                     ),
                     ConnectivityWarning::NoPathToHub => (
                         FreewillIntent::DutyFirst,
                         "grumbling",
-                        "Our way to the Warehouse is blocked off.",
+                        "The way to the Contor is blocked.",
                     ),
                 }
             } else if raiders_alive {
                 (
                     FreewillIntent::Socialize,
                     "alert",
-                    "Keep an eye on the shore; Corsair sails were spotted!",
+                    "Keep an eye on the shore. Corsair sails were seen.",
                 )
             } else if has_houses && food_amt == 0 {
                 (
                     FreewillIntent::BrowseMarket,
                     "worried",
-                    "Market food stalls are bare; hope the fishers bring a catch soon.",
+                    "The food stalls are bare. I hope the fishers have a good day.",
                 )
             } else if prof.loneliness >= 0.58 && !has_tavern {
                 (
                     FreewillIntent::Socialize,
                     "lonely",
-                    "Awfully quiet out here; wish the Governor would build a Tavern.",
+                    "It is very quiet out here. A Tavern would do us all good.",
                 )
             } else if prof.loneliness >= 0.62 && has_tavern {
                 (
                     FreewillIntent::VisitTavern,
                     "lonely",
-                    "Been on my own all day; time to find company at the Tavern.",
+                    "I have been on my own all day. Time to find company at the Tavern.",
                 )
             } else if tools_amt == 0
                 && matches!(a.profession_id.as_str(), "ore_miner" | "woodcutter")
@@ -5019,38 +5018,29 @@ impl Simulation {
                 (
                     FreewillIntent::BrowseMarket,
                     "worried",
-                    "Tools are scarce; hope the smelter and kiln catch up soon.",
+                    "Tools are scarce. I hope the smelter catches up soon.",
                 )
             } else if charcoal_amt == 0 && a.profession_id == "ore_miner" {
                 (
                     FreewillIntent::DutyFirst,
                     "focused",
-                    "Pulling ore from the vein; the smelter will need charcoal next.",
-                )
-            } else if has_tavern && (trait0 == "jovial" || prof.energy < 0.42 || phase == 1) {
-                (
-                    FreewillIntent::VisitTavern,
-                    "cheerful",
-                    "A frothy tankard at the Tavern would brighten the afternoon.",
-                )
-            } else if has_chapel && (trait0 == "pious" || phase == 2) {
-                (
-                    FreewillIntent::VisitChapel,
-                    "peaceful",
-                    "Stopping by the Chapel bells to give thanks for fair winds.",
-                )
-            } else if trait0 == "sea-loving" || phase == 3 {
-                (
-                    FreewillIntent::StrollCoast,
-                    "content",
-                    "Fresh salt breeze by the Coastal Contor clears the head.",
+                    "The ore is coming up well. The smelter will want charcoal next.",
                 )
             } else {
-                (
-                    FreewillIntent::BrowseMarket,
-                    "content",
-                    "Always lively around the Marketplace stalls today.",
-                )
+                let (intent, bound) = if a.kind == ActorKind::Harvester && phase % 2 == 0 {
+                    (FreewillIntent::DutyFirst, Bound::Work)
+                } else if has_tavern && (trait0 == "jovial" || prof.energy < 0.42 || phase == 1) {
+                    (FreewillIntent::VisitTavern, Bound::Tavern)
+                } else if has_chapel && (trait0 == "pious" || phase == 2) {
+                    (FreewillIntent::VisitChapel, Bound::Chapel)
+                } else if trait0 == "sea-loving" || phase == 3 {
+                    (FreewillIntent::StrollCoast, Bound::Coast)
+                } else {
+                    (FreewillIntent::BrowseMarket, Bound::Market)
+                };
+                let roll = dice(a.id, (sim_t / 18.0) as u32);
+                let (mood, thought) = easy_thought(&news, &a.profession_id, bound, roll);
+                (intent, mood, thought)
             };
             prof.intent = new_intent;
             prof.mood = new_mood.to_string();
@@ -5081,16 +5071,16 @@ impl Simulation {
 
                 let mut complaints = Vec::new();
                 if raiders_alive {
-                    complaints.push("Corsair raiders are prowling the island".to_string());
+                    complaints.push("raiders are about".to_string());
                 }
                 if has_houses && food_amt == 0 {
-                    complaints.push("food stores are empty".to_string());
+                    complaints.push("no food in the stores".to_string());
                 }
                 if tools_amt == 0 && u.profession_id == "villager" {
-                    complaints.push("stockpile is out of Tools".to_string());
+                    complaints.push("no Tools in the stores".to_string());
                 }
                 if prof.loneliness >= 0.65 && !has_tavern {
-                    complaints.push("long solitary watch with no Tavern to unwind".to_string());
+                    complaints.push("lonely, with no Tavern to go to".to_string());
                 }
                 complaints.truncate(3);
                 prof.complaints = complaints;
@@ -5111,35 +5101,35 @@ impl Simulation {
             prof.last_thought_sim_time = sim_t;
             prof.llm_driven = false;
             let (mood, thought) = match u.faction {
-                UnitFaction::Raider => ("restless", "Waiting for an unguarded cove to plunder."),
+                UnitFaction::Raider => ("restless", "Somewhere on this shore there is a cove nobody watches."),
                 UnitFaction::Player => match u.profession_id.as_str() {
                     "scout" => {
                         if prof.loneliness >= 0.65 {
-                            ("lonely", "Quiet out on the ridges; haven't seen a soul for hours.")
+                            ("lonely", "It is quiet on the ridges. I have not seen a soul for hours.")
                         } else {
-                            ("observant", "Scanning the ridges and bays for resources.")
+                            ("observant", "There is always one more bay behind the next headland.")
                         }
                     }
                     "militiaman" | "crossbowman" => {
                         if raiders_alive {
-                            ("alert", "Weapons ready; raiders are prowling the islands.")
+                            ("alert", "Weapons ready. There are raiders about.")
                         } else if prof.loneliness >= 0.65 && !has_tavern {
-                            ("lonely", "Long quiet patrol; a Tavern would lift the garrison's spirits.")
+                            ("lonely", "It was a long, quiet watch. A Tavern would lift our spirits.")
                         } else {
-                            ("steady", "Patrolling the settlement perimeter.")
+                            ("steady", "All quiet. That is how we like it.")
                         }
                     }
                     _ => {
                         if tools_amt == 0 {
-                            ("concerned", "Stockpile is out of Tools; gathering raw materials.")
+                            ("concerned", "The stores are out of Tools. I will bring what I can.")
                         } else if has_houses && food_amt == 0 {
-                            ("worried", "Food stores are empty; we should expand fishing or hunting.")
+                            ("worried", "The larders are empty. We could do with another fisher or hunter.")
                         } else {
-                            ("industrious", "Ready for your orders, Governor.")
+                            ("industrious", "Point me at something, and I will see to it.")
                         }
                     }
                 },
-                UnitFaction::Culture(_) => ("vigilant", "Guarding our island harbor and trade lanes."),
+                UnitFaction::Culture(_) => ("vigilant", "This is our harbour, and I keep it."),
             };
             prof.mood = mood.to_string();
             prof.thought = thought.to_string();
@@ -5633,7 +5623,7 @@ impl Simulation {
             return Some(("You have paused the work here".into(), true));
         }
         if !b.connected_to_market {
-            return Some(("Outside Marketplace / Contor radius".into(), true));
+            return Some(("Outside the reach of a Marketplace or Contor".into(), true));
         }
 
         if !def.outputs.is_empty() {
@@ -5645,7 +5635,7 @@ impl Simulation {
                 };
                 if !has_road {
                     return Some((
-                        "No Dirt Road to Warehouse / Marketplace — connect with Dirt Roads!".into(),
+                        "No Dirt Road to a Marketplace or Contor".into(),
                         true,
                     ));
                 }
@@ -5653,7 +5643,7 @@ impl Simulation {
                 return Some((ConnectivityWarning::NoPathToHub.message().into(), true));
             }
             if b.total_buffered_output() >= 8 {
-                return Some(("Output full (8/8) — awaiting Market Cart".into(), true));
+                return Some(("The shelf is full, waiting for a market cart".into(), true));
             }
             let missing_inputs: Vec<String> = def
                 .inputs
@@ -5667,14 +5657,14 @@ impl Simulation {
                             .get(res_id)
                             .map(|r| r.name.as_str())
                             .unwrap_or(res_id);
-                        Some(format!("{} ({}/{})", name, have, need))
+                        Some(format!("{} ({} of {})", name, have, need))
                     } else {
                         None
                     }
                 })
                 .collect();
             if !missing_inputs.is_empty() {
-                return Some((format!("Waiting for: {}", missing_inputs.join(", ")), true));
+                return Some((format!("Waiting for {}", missing_inputs.join(", ")), true));
             }
             if let Some(req_terrain) = &def.required_nearby_terrain {
                 let (cx, cy) = b.center();
@@ -5700,14 +5690,14 @@ impl Simulation {
                 if !has_node {
                     return Some((
                         format!(
-                            "No {} in range (awaiting regrowth)",
+                            "No {} left in reach until it grows back",
                             req_terrain.replace('_', " ")
                         ),
                         true,
                     ));
                 }
             }
-            return Some(("Producing normally".into(), false));
+            return Some(("At work".into(), false));
         }
 
         if !def.sells_resources.is_empty() {
@@ -5727,9 +5717,9 @@ impl Simulation {
                             .unwrap_or(id.as_str())
                     })
                     .collect();
-                return Some((format!("Out of stock: {}", names.join(" / ")), true));
+                return Some((format!("Nothing to sell: no {}", names.join(" or ")), true));
             }
-            return Some(("Selling to nearby homes".into(), false));
+            return Some(("Selling to the homes nearby".into(), false));
         }
 
         None
@@ -5805,7 +5795,7 @@ impl Simulation {
                 color: [1.0, 0.88, 0.34],
             });
             self.pending_events.push(SimEvent::BannerNotice {
-                text: format!("Secret Discovered — {}: {}!", name, summary),
+                text: format!("Secret Discovered: {}. {}", name, summary),
             });
         }
 
@@ -5849,7 +5839,7 @@ impl Simulation {
                             });
                             self.pending_events.push(SimEvent::BannerNotice {
                                 text: format!(
-                                    "Lookout Report: Drifting Merchant Flotsam spotted at ({}, {}) — send a ship to salvage it!",
+                                    "The lookout has seen cargo adrift at ({}, {}). Send a ship to bring it in.",
                                     rx, ry
                                 ),
                             });
@@ -6268,7 +6258,7 @@ impl Simulation {
             );
             self.pending_events.push(SimEvent::BannerNotice {
                 text: format!(
-                    "New Culture Encountered: {}! Open Diplomacy in the top bar.",
+                    "We have met a new people: the {}. Open Neighbours in the top bar.",
                     label
                 ),
             });

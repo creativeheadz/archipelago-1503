@@ -25,6 +25,10 @@ pub fn apply_oak_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 6.0);
+    // A list that goes on shows its bar at once, not only when the pointer finds it.
+    style.spacing.scroll.floating_width = 4.0;
+    style.spacing.scroll.dormant_handle_opacity = 0.55;
+    style.spacing.scroll.dormant_background_opacity = 0.25;
 
     // Readable typography baseline across 1080p, 1440p, and 4K displays
     // (replaces egui's default 9pt Small font, which rendered ~5px tall letters)

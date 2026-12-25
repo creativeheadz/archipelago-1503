@@ -56,11 +56,15 @@ pub enum SimEvent {
         x: f32,
         y: f32,
     },
-    /// A pirate ship has come to lie off the point here; the client sounds the horn.
     /// A feast begins at the Marketplace.
     FeastBegins {
         kind: crate::feast::FeastKind,
     },
+    /// A neighbour is short of something and asks the realm for it.
+    NeighbourAsks {
+        culture_id: u32,
+    },
+    /// A pirate ship has come to lie off the point here; the client sounds the horn.
     PirateNotice {
         x: f32,
         y: f32,

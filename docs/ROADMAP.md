@@ -41,6 +41,7 @@ ship as two halves, each still testable on its own.
 | R17a | Gardens (v0.2.22, shipped; pulled forward) | Beauty, cosiness | S | R19c | Shade trees, hedges, flower beds, a fountain and a statue; beauty raises a street's taxes |
 | R19c | Fever (v0.2.21, shipped; pulled forward) | Stakes, story | M | R19b | Households fall ill and pay no taxes; the Physician's House and the Bathhouse; yellow flags; four fever letters |
 | R11a | The Ledger, first half, and feasts (v0.2.28, shipped) | Interface, cosiness | L | R19d | Saves grouped by realm with your own under a seal; a one-row top bar; Stores; a build menu that grows with the ages; a proclamation for each new age; feasts at the Marketplace; five letters for the last age |
+| R11b | Good Neighbours (v0.2.30, shipped) | Interface, story | M | R11a | Neighbours who ask for help; the Neighbours window and the goods guide redrawn; villagers who talk about what is going on; notices that keep clear of open panels |
 | R20b | Age of Manufactories, second half (v0.2.19, shipped) | Era, stakes | M | R20a, R19a | The Observatory with a weather forecast; the East Indiaman, which raises trade income; a comet letter and two milestones |
 | R24a | The Electric Age, first half (v0.2.15, shipped; pulled forward) | Era, story | L | R23a, R18a | Engineers between Machinists and Digital Citizens; copper, electric light, wireless, trams, picture houses; the Airship; four letters and four milestones |
 | R02 | Golden Hour | Look | M | — | Sky, shadows, depth; people at human scale; muted palette |
@@ -68,7 +69,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), R11a was v0.2.28, polish fix v0.2.29 (example addresses in Villager minds), then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), R11a was v0.2.28, polish fix v0.2.29 (example addresses in Villager minds), R11b was v0.2.30, then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -339,7 +340,7 @@ carries it home.
 
 **Test it.** Follow a ship along a coast at dusk.
 
-## R11 — The Ledger (first half v0.2.28, shipped 2026-12-25)
+## R11 — The Ledger (v0.2.28 and v0.2.30, shipped 2026-12-25; curves and inspectors to come)
 
 **Why.** Andrei, 2026-12-25: some menus "are not quite clear, like the load menu that lists
 autosaves and regular saves with no obvious optical difference, the top bar is full of items,
@@ -370,18 +371,32 @@ yet the list isn't full either", and should buildings of ages not reached yet be
 - [ ] **UI-07** Fonts (decision D4), state colours from the Bible, a voice pass over all text.
 - [ ] **UI-08** Statistics: production against consumption per good, population and treasury
   over time. *Stores shows gain and loss per good since v0.2.28; curves are still to come.*
-- [ ] **UI-19** The Neighbours window and the goods guide drawn like the other panels, with
-  pictures for goods, prices and attitude. *v0.2.28 put both into plain words; the layout is
-  still the old one.*
+- [x] **UI-19** The Neighbours window and the goods guide drawn like the other panels, with
+  pictures for goods, prices and attitude. *Shipped in v0.2.30 (`neighbours.rs`,
+  `goods_guide.rs`). War and annexing ask twice; the guide no longer counts the workshops of
+  other peoples as ours.*
 - [x] **UI-20** The example addresses in the Villager minds window all point to the player's own
   computer. *Shipped in v0.2.29.*
-- [ ] **UI-21** The Villager minds window forgets its address, model and key when the game
+- [x] **UI-21** The Villager minds window forgets its address, model and key when the game
   closes, and its wording is still technical. Remember the setup, and put it in plain words.
-- [ ] **BUG-06** Town notices (a feast, a fire, fever, pirates) lie over the corner of an open side
+  *Shipped in v0.2.30 (`minds.rs`; kept in `villager_minds.json`, readable by its owner only).*
+- [x] **BUG-06** Town notices (a feast, a fire, fever, pirates) lie over the corner of an open side
   panel. Move them aside while Stores, Trade, Research, Neighbours or Villager minds is open.
+  *Fixed in v0.2.30 (`kit::clear_of_panels`): they stand beside it, or shrink to their pictures
+  where there is hardly any room.*
+- [x] **MIL-13** Neighbours ask for goods. *Shipped in v0.2.30 (`requests.rs`): one request at a
+  time, five minutes to answer, 1.5 times the good's worth, 10 more attitude. The price stays
+  between what the quay pays and what it charges, so nothing can be bought there and sent on at
+  a profit. Milestone `a_good_turn`.*
+- [x] **ART-36** Villagers talk about what is going on. *Shipped in v0.2.30 (`thoughts.rs`). Before,
+  nearly all of them thought the same sentence.*
+- [ ] **MIL-14** Requests with a story: a people whose request was answered several times writes
+  again, sends a gift of its own, or asks for a ship or soldiers. *v0.2.30 has single requests
+  only.*
 - [ ] **FW-05** `draw_hud` split into one module per panel. *v0.2.28 moved the bar, build menu,
-  stores, trade, research, saves, menu and house card out (`hud.rs` from 5,380 to 3,960 lines);
-  the unit and building inspectors and the Neighbours window remain.*
+  stores, trade, research, saves, menu and house card out, and v0.2.30 the Neighbours window, the
+  goods guide and Villager minds (`hud.rs` from 5,380 to 2,950 lines); the unit and building
+  inspectors remain.*
 - [ ] **PERF-05** Saves are large: a Continental realm is about 17 MB of JSON (27 MB before
   v0.2.28 dropped the indentation). Compress them, or store only changed tiles.
 
@@ -392,6 +407,11 @@ makes and uses it and whether you are gaining or losing.
 autosaves a clock. Press G and pin a good to the top bar. Found a new realm with a name and
 open Industry: only what the Founders can build is there. Click the Marketplace in an older
 realm and hold a feast.
+
+**Test it (v0.2.30).** Load a realm that has met its neighbours and wait about a minute: a notice
+says that one of them asks for something. Click it and send the goods. Press G while a notice is
+up: it steps aside. Click a good in the top bar for its steps and who wants it. Click a few
+villagers during a feast.
 
 ## R12 — Fertile Ground
 
@@ -764,8 +784,8 @@ stereo playback and Old Forge Radio.
 
 | Area | Ids | Releases |
 | :--- | :--- | :--- |
-| Conflict and rivals | MIL-01 to MIL-12 | R01, R22 |
-| Art and immersion | ART-01 to ART-35 | R01–R06, R10, R13, R14, R16, R21 |
+| Conflict and rivals | MIL-01 to MIL-14 | R01, R11, R22 |
+| Art and immersion | ART-01 to ART-36 | R01–R06, R10, R11, R13, R14, R16, R21 |
 | World | WLD-01 to WLD-07 | R07, R12, R13 |
 | Economy | ECO-01 to ECO-18 | R08, R09, R12–R15, R19 |
 | Eras and content | ERA-01 to ERA-12 | R17, R20, R23, R24 |

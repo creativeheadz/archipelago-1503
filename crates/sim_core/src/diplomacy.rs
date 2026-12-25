@@ -1,4 +1,9 @@
+use crate::sim::Simulation;
 use serde::{Deserialize, Serialize};
+
+/// How well a people must think of us to sign a trade pact, and to become our allies.
+pub const PACT_ATTITUDE: i32 = 50;
+pub const ALLIANCE_ATTITUDE: i32 = 75;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,9 +20,9 @@ impl DiplomaticRelation {
     pub fn label(self) -> &'static str {
         match self {
             Self::Neutral => "Neutral",
-            Self::TradePact => "Trade Pact",
+            Self::TradePact => "Trade pact",
             Self::Alliance => "Allied",
-            Self::War => "At War",
+            Self::War => "At war",
             Self::Vassal => "Vassal",
         }
     }
@@ -68,6 +73,28 @@ impl AiCulture {
             20..=39 => "Wary",
             _ => "Hostile",
         }
+    }
+
+    /// The gold they ask for peace. It grows with the damage our soldiers have done.
+    pub fn reparations(&self) -> i32 {
+        (120 + self.war_damage_taken / 8).min(3000)
+    }
+
+    /// The gold a minute they would pay as our vassal.
+    pub fn tribute_terms(&self) -> f32 {
+        (60.0 + self.population as f32 * 0.2).min(200.0)
+    }
+}
+
+impl Simulation {
+    /// What a people with a pact asks for one of the goods they sell: 22% below the quay's price.
+    pub fn neighbour_asks_price(&self, c: &AiCulture) -> i32 {
+        (self.registry.resource_buy_price(&c.specialty_export) as f32 * 0.78).round().max(2.0) as i32
+    }
+
+    /// What they pay for one of the goods they are short of: 30% above the quay's price.
+    pub fn neighbour_pays_price(&self, c: &AiCulture) -> i32 {
+        (self.registry.resource_sell_price(&c.desired_import) as f32 * 1.30).round().max(3.0) as i32
     }
 }
 

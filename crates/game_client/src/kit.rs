@@ -289,6 +289,164 @@ pub fn choice(ui: &mut Ui, on: bool, label: &str) -> bool {
     ui.add(egui::Button::selectable(on, text)).clicked() && !on
 }
 
+/// What a button says: words, a good, or a sum of gold.
+pub enum Part<'a> {
+    Say(&'a str),
+    Good(&'a str),
+    Gold(i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Plain,
+    /// The thing most players want next.
+    Main,
+    /// Something that cannot be taken back.
+    Danger,
+}
+
+const ACT_H: f32 = 27.0;
+const ACT_PAD: f32 = 9.0;
+
+fn act_w(p: &Painter, parts: &[Part]) -> f32 {
+    let inner: f32 = parts
+        .iter()
+        .map(|part| match part {
+            Part::Say(t) => text_w(p, t, 13.5),
+            Part::Good(_) => 18.0,
+            Part::Gold(n) => 18.0 + text_w(p, &group_thousands(*n as i64), 13.5),
+        })
+        .sum();
+    inner + 5.0 * parts.len().saturating_sub(1) as f32 + 2.0 * ACT_PAD
+}
+
+/// A button that can carry pictures. One that is not `able` is greyed and takes no clicks.
+pub fn act(ui: &mut Ui, icons: &UiIconBank, parts: &[Part], look: Look, able: bool) -> Response {
+    let w = act_w(ui.painter(), parts);
+    act_sized(ui, icons, parts, look, able, w)
+}
+
+fn act_sized(ui: &mut Ui, icons: &UiIconBank, parts: &[Part], look: Look, able: bool, w: f32) -> Response {
+    let sense = if able { Sense::click() } else { Sense::hover() };
+    let (r, resp) = ui.allocate_exact_size(vec2(w, ACT_H), sense);
+    let hot = able && resp.hovered();
+    let faint = Color32::from_rgb(120, 106, 86);
+    let (fill, edge, ink) = match (able, look) {
+        (false, _) => (Color32::from_rgb(38, 30, 22), OAK_EDGE, faint),
+        (_, Look::Main) => (Color32::from_rgb(98, 72, 36), BRASS, BRASS_BRIGHT),
+        (_, Look::Danger) => (Color32::from_rgb(58, 30, 24), Color32::from_rgb(134, 66, 52), BAD),
+        (_, Look::Plain) => (Color32::from_rgb(52, 41, 30), OAK_EDGE, PARCHMENT),
+    };
+    let p = ui.painter();
+    let fill = if hot { fill.gamma_multiply(1.25) } else { fill };
+    p.rect(r, CornerRadius::same(4), fill, Stroke::new(1.0, if hot { BRASS_BRIGHT } else { edge }), egui::StrokeKind::Inside);
+    let tint = Color32::from_white_alpha(if able { 255 } else { 100 });
+    let mut x = r.left() + ACT_PAD;
+    let y = r.center().y;
+    let say = |x: f32, text: &str, ink: Color32| {
+        p.text(pos2(x, y), Align2::LEFT_CENTER, text, FontId::proportional(13.5), ink).right()
+    };
+    for part in parts {
+        x = match part {
+            Part::Say(t) => say(x, t, ink),
+            Part::Good(id) => {
+                image(p, icons.resources.get(*id), Rect::from_min_size(pos2(x, y - 9.0), vec2(18.0, 18.0)), tint);
+                x + 18.0
+            }
+            Part::Gold(n) => {
+                image(p, icons.resources.get("gold"), Rect::from_min_size(pos2(x, y - 7.5), vec2(15.0, 15.0)), tint);
+                say(x + 18.0, &group_thousands(*n as i64), if able { BRASS_BRIGHT } else { faint })
+            }
+        } + 5.0;
+    }
+    if hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// How long a button that asks "are you sure" waits for the second click.
+const SURE_SECS: f64 = 5.0;
+
+/// A button for something that cannot be taken back. The first click asks; only a second one,
+/// within a few seconds, answers. Returns whether it was answered.
+pub fn act_twice(ui: &mut Ui, icons: &UiIconBank, key: (&str, u32), label: &str, tip: &str) -> bool {
+    const QUESTION: &str = "Are you sure?";
+    let id = egui::Id::new("are_you_sure").with(key);
+    let now = ui.input(|i| i.time);
+    let asked = ui.data(|d| d.get_temp::<f64>(id)).is_some_and(|t| now - t < SURE_SECS);
+    // Wide enough for both, so the second click lands where the first did.
+    let w = act_w(ui.painter(), &[Part::Say(label)]).max(act_w(ui.painter(), &[Part::Say(QUESTION)]));
+    let words = [Part::Say(if asked { QUESTION } else { label })];
+    let resp = act_sized(ui, icons, &words, Look::Danger, true, w).on_hover_text(tip);
+    if asked {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+    }
+    if !resp.clicked() {
+        return false;
+    }
+    if asked {
+        ui.data_mut(|d| d.remove::<f64>(id));
+    } else {
+        ui.data_mut(|d| d.insert_temp(id, now));
+    }
+    asked
+}
+
+/// The windows that can stand on the left of the screen, where the town's notices are.
+const SIDE_PANELS: [&str; 7] = ["stores", "trade", "research", "neighbours", "minds", "goods_guide", "chronicle"];
+
+/// What a panel is filed under. Every window named in `SIDE_PANELS` takes its id from here, or the
+/// notices cannot find it.
+pub fn panel_id(name: &str) -> egui::Id {
+    debug_assert!(name == "build_menu" || SIDE_PANELS.contains(&name), "{name} is no side panel");
+    egui::Id::new(("panel", name))
+}
+
+/// The bottom of the free space over the build menu.
+pub fn above_build_menu(ctx: &egui::Context, desk: Rect) -> f32 {
+    ctx.memory(|m| m.area_rect(panel_id("build_menu"))).map(|r| r.top() - 6.0).unwrap_or(desk.bottom())
+}
+
+/// Where the town's notices may stand: at the left under the bar, or beside whatever panel is open
+/// there. Returns the left edge, and whether there is only room for their pictures.
+pub fn clear_of_panels(ctx: &egui::Context) -> (f32, bool) {
+    let mut open: Vec<Rect> = ctx.memory(|m| {
+        SIDE_PANELS
+            .iter()
+            .map(|name| panel_id(name))
+            .filter(|id| m.areas().is_visible(&egui::LayerId::new(egui::Order::Middle, *id)))
+            .filter_map(|id| m.area_rect(id))
+            .collect()
+    });
+    open.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    notice_place(&open, ctx.content_rect().right())
+}
+
+const NOTICE_X: f32 = 12.0;
+const NOTICE_W: f32 = 270.0;
+const NOTICE_ICON_W: f32 = 46.0;
+/// Notices reach this far down from the bar when there are several.
+const NOTICES_H: f32 = 170.0;
+
+/// `panels` from left to right.
+fn notice_place(panels: &[Rect], screen_right: f32) -> (f32, bool) {
+    let beside = |w: f32| {
+        let mut x = NOTICE_X;
+        for r in panels {
+            if r.top() < TOP_BAR_H + NOTICES_H && r.left() < x + w && r.right() > x {
+                x = r.right() + 8.0;
+            }
+        }
+        (x + w <= screen_right).then_some(x)
+    };
+    match beside(NOTICE_W) {
+        Some(x) => (x, false),
+        // Hardly any room: the pictures alone, over the edge of the panel if it must be.
+        None => (beside(NOTICE_ICON_W).unwrap_or(screen_right - NOTICE_ICON_W - 4.0), true),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +457,22 @@ mod tests {
         assert_eq!(short_number(12_340), "12,340");
         assert_eq!(short_number(364_900), "364k");
         assert_eq!(short_number(1_874_000), "1.9 M");
+    }
+
+    #[test]
+    fn notices_stand_beside_an_open_panel() {
+        let panel = |l: f32, r: f32| Rect::from_min_max(pos2(l, 54.0), pos2(r, 700.0));
+        assert_eq!(notice_place(&[], 1280.0), (NOTICE_X, false));
+        assert_eq!(notice_place(&[panel(12.0, 620.0)], 1280.0), (628.0, false));
+        // One panel beside another, and one that was dragged away.
+        assert_eq!(notice_place(&[panel(12.0, 620.0), panel(630.0, 1230.0)], 1920.0), (1238.0, false));
+        assert_eq!(notice_place(&[panel(600.0, 1200.0)], 1280.0), (NOTICE_X, false));
+        // A panel low on the screen is in nobody's way.
+        let low = Rect::from_min_max(pos2(12.0, 400.0), pos2(620.0, 700.0));
+        assert_eq!(notice_place(&[low], 1280.0), (NOTICE_X, false));
+        // Too tight for words, then too tight for anything.
+        assert_eq!(notice_place(&[panel(12.0, 620.0)], 853.0), (628.0, true));
+        let (x, icons_only) = notice_place(&[panel(12.0, 850.0)], 853.0);
+        assert!(icons_only && x + NOTICE_ICON_W <= 853.0);
     }
 }

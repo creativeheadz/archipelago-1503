@@ -3488,3 +3488,100 @@ fn test_the_harvest_home_fills_houses_and_the_regatta_wins_friends() {
     base.issue_command(SimCommand::HoldFeast(crate::feast::FeastKind::Regatta)).unwrap();
     assert!(base.cultures[0].attitude > before);
 }
+
+#[test]
+fn test_a_neighbour_asks_for_goods_and_thanks_the_realm() {
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    sim.peaceful_mode = true;
+    let run = |sim: &mut Simulation, secs: f32| (0..(secs / 0.25) as u32).for_each(|_| sim.step(0.25));
+    for c in &mut sim.cultures {
+        c.discovered = false;
+    }
+    sim.requests.wait = 0.0;
+    sim.step_requests(1.0);
+    assert!(sim.open_request().is_none(), "nobody asks before we have met");
+    assert!(sim.issue_command(SimCommand::AnswerRequest).is_err());
+
+    sim.cultures[0].discovered = true;
+    let before = sim.cultures[0].attitude;
+    run(&mut sim, 60.0);
+    let r = sim.open_request().cloned().expect("the people we met asks for something");
+    assert_eq!(r.culture_id, sim.cultures[0].id);
+    assert_ne!(r.good, sim.cultures[0].specialty_export, "nobody asks for what they sell");
+    assert!(sim.buildings.iter().any(|b| b.owner_culture_id.is_none()
+        && sim.registry.buildings[&b.def_id].outputs.contains_key(&r.good)), "they ask for what we make");
+    assert!(r.gold > sim.registry.resource_sell_price(&r.good) * r.amount, "better than the quay pays");
+    assert!(r.gold < sim.registry.resource_buy_price(&r.good) * r.amount, "no profit in buying it at the quay");
+
+    // Too little in the stores: nothing is taken.
+    sim.stockpile.insert(r.good.clone(), r.amount - 1);
+    assert!(sim.issue_command(SimCommand::AnswerRequest).unwrap_err().contains("We have"));
+    assert_eq!(sim.stockpile[&r.good], r.amount - 1);
+
+    // A request outlives a save.
+    let mut loaded = Simulation::load_json(&sim.save_json().unwrap()).unwrap();
+    assert_eq!(loaded.open_request().map(|q| (&q.good, q.amount)), Some((&r.good, r.amount)));
+
+    loaded.stockpile.insert(r.good.clone(), r.amount + 3);
+    let gold = loaded.economy.gold;
+    loaded.issue_command(SimCommand::AnswerRequest).unwrap();
+    assert_eq!(loaded.stockpile[&r.good], 3);
+    assert_eq!(loaded.economy.gold, gold + r.gold as f32);
+    assert_eq!(loaded.cultures[0].attitude, (before + crate::requests::REQUEST_ATTITUDE).min(100));
+    assert!(loaded.open_request().is_none());
+    loaded.step_chronicle(5.0);
+    assert!(loaded.chronicle.entries.iter().any(|e| e.kind == crate::chronicle::ChronicleKind::Neighbours));
+
+    // Left alone, the request passes and nobody minds.
+    let before = sim.cultures[0].attitude;
+    sim.step_requests(crate::requests::REQUEST_SECS + 1.0);
+    assert!(sim.open_request().is_none());
+    assert_eq!((sim.cultures[0].attitude, sim.requests.answered), (before, 0));
+
+    // War ends the asking.
+    sim.requests.wait = 0.0;
+    sim.step_requests(1.0);
+    assert!(sim.open_request().is_some());
+    sim.cultures[0].relation = crate::DiplomaticRelation::War;
+    sim.step_requests(0.1);
+    assert!(sim.open_request().is_none());
+
+    // Saves from before there were requests load with none.
+    let mut save: serde_json::Value = serde_json::from_str(&sim.save_json().unwrap()).unwrap();
+    save.as_object_mut().unwrap().remove("requests");
+    let old = Simulation::load_json(&save.to_string()).unwrap();
+    assert!(old.open_request().is_none() && old.requests.answered == 0);
+}
+
+#[test]
+fn test_the_villagers_talk_about_what_is_going_on() {
+    let mut sim = Simulation::new(packs_path(), None, 1503, true).unwrap();
+    sim.peaceful_mode = true;
+    let run = |sim: &mut Simulation| (0..160).for_each(|_| sim.step(0.25));
+    run(&mut sim);
+    let said = |sim: &Simulation| -> Vec<String> {
+        sim.actors.iter().filter_map(|a| a.profile.as_ref()).map(|p| p.thought.clone()).collect()
+    };
+    assert!(!said(&sim).is_empty());
+
+    // The Regatta gives them something to talk about; when it is over, they stop.
+    sim.weather.kind = crate::WeatherKind::Fair;
+    assert!(!sim.town_news().iter().any(|(mood, _)| *mood == "merry"));
+    sim.feast.kind = Some(crate::FeastKind::Regatta);
+    sim.feast.left = 60.0;
+    let news = sim.town_news();
+    let (_, lines) = news.iter().find(|(mood, _)| *mood == "merry").unwrap();
+    let mut heard = false;
+    let mut different = std::collections::HashSet::new();
+    for id in 0..60 {
+        let (_, thought) = crate::thoughts::easy_thought(&news, "fisher", crate::thoughts::Bound::Work, crate::thoughts::dice(id, 3));
+        heard |= lines.contains(&thought);
+        different.insert(thought);
+    }
+    assert!(heard, "somebody mentions the race");
+    assert!(different.len() >= 5, "they do not all say the same: {:?}", different);
+    // Every trade, sold and unknown alike, has something to say.
+    for id in sim.registry.professions.keys().map(String::as_str).chain(["no such trade"]) {
+        assert!(!crate::thoughts::first_thought(id, false, 12345).is_empty());
+    }
+}

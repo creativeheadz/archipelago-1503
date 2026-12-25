@@ -14,6 +14,23 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.30",
+        title: "Good Neighbours",
+        highlights: &[
+            "Neighbours now ask for help. Every few minutes a people you have met runs short of something you make. Send it and they pay well and think better of you; let it pass and nobody minds.",
+            "The Neighbours window is redrawn: each people has its pennant, a bar for what they think of you with marks for a pact and an alliance, and the prices they ask and pay. War asks twice before it begins.",
+            "The goods guide shows each step in pictures, what is waiting and why, and who wants the good: households, workshops, builders and neighbours.",
+            "Villagers have a great deal more to say. They talk about the feast, the race, the black sail off the point, their trade and the neighbour's cat.",
+            "Villager minds is in plain words and remembers its setup. Notices about fires, fevers and feasts now stand beside an open panel instead of over it.",
+        ],
+        test_it: &[
+            "Load a realm that has met its neighbours and wait a minute. A notice says that a neighbour asks for something: click it, and send the goods.",
+            "Press G for Stores while a notice is up: it steps aside.",
+            "Click a good in the top bar to see its steps and who wants it.",
+            "Click a few villagers, or open Settings, then More, then Villager minds, and read what is on their minds.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.29",
         title: "Villager Minds on Your Own Computer",
         highlights: &[

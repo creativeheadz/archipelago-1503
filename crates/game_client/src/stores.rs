@@ -353,6 +353,7 @@ pub fn draw_stores(ctx: &egui::Context, sim: &Simulation, ui_state: &mut UiState
     let (cw, ch) = (216.0, 38.0);
     let width = cols as f32 * (cw + 6.0) - 6.0;
     egui::Window::new("The Stores")
+        .id(kit::panel_id("stores"))
         .open(&mut open)
         .frame(oak_frame())
         .collapsible(false)

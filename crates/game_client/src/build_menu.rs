@@ -126,6 +126,7 @@ pub fn draw_build_menu(ctx: &egui::Context, sim: &Simulation, ui_state: &mut UiS
     let mut clicked = false;
 
     egui::Window::new("Build Palette")
+        .id(kit::panel_id("build_menu"))
         .anchor(egui::Align2::RIGHT_BOTTOM, [-10.0, -10.0])
         .resizable(false)
         .collapsible(false)

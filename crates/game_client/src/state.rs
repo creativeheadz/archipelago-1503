@@ -225,6 +225,7 @@ pub enum Panel {
     Trade,
     Research,
     Neighbours,
+    Minds,
 }
 
 impl UiState {
@@ -317,16 +318,29 @@ impl UiState {
     /// Opens one of the panels that share the left of the screen, or closes it if it is open. The
     /// others make room.
     pub fn toggle_panel(&mut self, panel: Panel) {
-        let was_open = match panel {
-            Panel::Stores => self.show_full_stockpile,
-            Panel::Trade => self.show_trade_panel,
-            Panel::Research => self.show_tech_panel,
-            Panel::Neighbours => self.show_diplomacy_panel,
-        };
+        let was_open = self.panel_open(panel);
         self.show_full_stockpile = panel == Panel::Stores && !was_open;
         self.show_trade_panel = panel == Panel::Trade && !was_open;
         self.show_tech_panel = panel == Panel::Research && !was_open;
         self.show_diplomacy_panel = panel == Panel::Neighbours && !was_open;
+        self.show_npc_panel = panel == Panel::Minds && !was_open;
+    }
+
+    /// Opens a panel, whether or not it was open already.
+    pub fn open_panel(&mut self, panel: Panel) {
+        if !self.panel_open(panel) {
+            self.toggle_panel(panel);
+        }
+    }
+
+    fn panel_open(&self, panel: Panel) -> bool {
+        match panel {
+            Panel::Stores => self.show_full_stockpile,
+            Panel::Trade => self.show_trade_panel,
+            Panel::Research => self.show_tech_panel,
+            Panel::Neighbours => self.show_diplomacy_panel,
+            Panel::Minds => self.show_npc_panel,
+        }
     }
 
     pub fn open_game_menu(&mut self, page: u8) {

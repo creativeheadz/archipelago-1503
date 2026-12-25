@@ -9,6 +9,8 @@ pub mod sim;
 pub mod units;
 pub mod weather;
 pub mod feast;
+pub mod requests;
+mod thoughts;
 pub mod fever;
 pub mod pirates;
 pub mod monuments;
@@ -18,7 +20,8 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
-pub use diplomacy::{AiCulture, DiplomaticRelation};
+pub use diplomacy::{ALLIANCE_ATTITUDE, AiCulture, DiplomaticRelation, PACT_ATTITUDE};
+pub use requests::{NeighbourRequest, REQUEST_ATTITUDE, REQUEST_SECS};
 pub use feast::{FEAST_SECS, FEASTS, FeastCost, FeastKind};
 pub use economy::{ActiveResearch, BuildingEntity, ConnectivityWarning, EconomyStats, HouseState};
 pub use logistics::{ActorKind, ActorTask, WuselActor};

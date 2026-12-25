@@ -6,6 +6,7 @@
 use crate::autosave::{AutosaveState, resolve_named_save, spawn_autosave, spawn_player_save};
 use crate::entity_render::EntityVisualMap;
 use crate::hud::clear_visual_caches;
+use crate::npc_mind::NpcMindManager;
 use crate::showcase::ShowcaseRunner;
 use crate::sky::SkyState;
 use crate::state::{CameraRig, GameSim, ToolMode, UiState};
@@ -14,7 +15,8 @@ use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy_egui::{EguiInput, PrimaryEguiContext, egui};
-use sim_core::{BuildingCategory, FeastKind, SimCommand, Simulation};
+use sim_core::diplomacy::CULTURE_TEMPLATES;
+use sim_core::{BuildingCategory, DiplomaticRelation, FeastKind, NeighbourRequest, SimCommand, Simulation};
 
 /// Frames between setting a menu up and photographing it, and before moving on.
 const SETTLE: u32 = 5;
@@ -58,6 +60,11 @@ const SHOTS: &[&str] = &[
     "_race_runs",
     "late_24_regatta",
     "late_25_villager_minds",
+    "late_26_minds_model",
+    "late_27_stores_notices",
+    "late_28_neighbour_asks",
+    "late_29_villager_card",
+    "late_30_large_notices",
     "title_1_main",
     "title_2_found",
     "title_3_load",
@@ -127,6 +134,25 @@ fn stage_saves(sim: &mut Simulation, autosave: &mut AutosaveState) {
     autosave.saves_revision = autosave.saves_revision.wrapping_add(1);
 }
 
+/// Every people met, and one of them short of meat.
+fn stage_request(sim: &mut Simulation) {
+    for c in &mut sim.cultures {
+        c.discovered = true;
+    }
+    let Some(culture_id) = sim.cultures.first().map(|c| c.id) else {
+        return;
+    };
+    sim.stockpile.insert("meat".into(), 60);
+    sim.requests.open = Some(NeighbourRequest {
+        culture_id,
+        good: "meat".into(),
+        amount: 25,
+        gold: 420,
+        reason: "A wet autumn has spoiled our larders.".into(),
+        left: 252.0,
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn tick_menu_shots(
     mut commands: Commands,
@@ -138,6 +164,7 @@ pub fn tick_menu_shots(
     mut world_cache: ResMut<WorldVisualCache>,
     mut vis_map: ResMut<EntityVisualMap>,
     mut sky: ResMut<SkyState>,
+    mut minds: ResMut<NpcMindManager>,
     mut input_q: Query<&mut EguiInput, With<PrimaryEguiContext>>,
     mut exit: MessageWriter<AppExit>,
     mut shots: Local<Vec<&'static str>>,
@@ -178,6 +205,7 @@ pub fn tick_menu_shots(
     }
 
     close_everything(&mut ui);
+    minds.config.enabled = false;
     ui.novelties.fresh.clear();
     ui.ui_settings.ui_scale = Some(1.0);
     // Out of the way, so nothing is lit up by the pointer unless a shot asks for it.
@@ -241,6 +269,52 @@ pub fn tick_menu_shots(
         }
         "late_20_feast_menu" => ui.show_feasts = true,
         "late_25_villager_minds" => ui.show_npc_panel = true,
+        "late_26_minds_model" => {
+            minds.config.enabled = true;
+            ui.show_npc_panel = true;
+        }
+        // Everything at once, beside an open panel.
+        "late_27_stores_notices" => {
+            stage_request(&mut game.sim);
+            if let Some(b) = game.sim.buildings.iter_mut().find(|b| b.def_id == "tavern" && b.owner_culture_id.is_none()) {
+                b.burning = 30.0;
+            }
+            ui.show_full_stockpile = true;
+        }
+        "late_29_villager_card" => {
+            minds.config.enabled = true;
+            ui.selected_actor_id = game.sim.actors.iter().find(|a| a.profile.is_some()).map(|a| a.id);
+        }
+        "late_30_large_notices" => {
+            ui.ui_settings.ui_scale = Some(1.5);
+            stage_request(&mut game.sim);
+            ui.show_trade_panel = true;
+        }
+        "late_28_neighbour_asks" => {
+            stage_request(&mut game.sim);
+            // A small map has one people; the picture wants the others too.
+            for t in CULTURE_TEMPLATES.iter().skip(1).take(3) {
+                let Some(mut c) = game.sim.cultures.first().cloned() else {
+                    break;
+                };
+                c.id = 100 + game.sim.cultures.len() as u32;
+                (c.name, c.leader_name, c.motto) = (t.name.into(), t.leader.into(), t.motto.into());
+                (c.color, c.specialty_export, c.desired_import) = (t.color, t.export.into(), t.import.into());
+                c.population += 37 * game.sim.cultures.len() as i32;
+                game.sim.cultures.push(c);
+            }
+            let ways = [
+                (DiplomaticRelation::TradePact, 64),
+                (DiplomaticRelation::Neutral, 52),
+                (DiplomaticRelation::Alliance, 88),
+                (DiplomaticRelation::Vassal, 34),
+            ];
+            for (c, (relation, attitude)) in game.sim.cultures.iter_mut().zip(ways) {
+                (c.relation, c.attitude) = (relation, attitude);
+                c.tribute_per_min = 88.0;
+            }
+            ui.show_diplomacy_panel = true;
+        }
         "late_21_market_card" => {
             ui.selected_building_id = game.sim.buildings.iter().find(|b| b.def_id == "marketplace").map(|b| b.id);
         }

@@ -8,11 +8,14 @@ mod entity_render;
 mod feast_menu;
 mod feast_render;
 mod game_menu;
+mod goods_guide;
 mod house_card;
 mod hud;
 mod input;
 mod kit;
 mod menu_shots;
+mod minds;
+mod neighbours;
 mod new_age;
 mod npc_mind;
 mod research;
@@ -212,7 +215,7 @@ fn main() {
         .insert_resource(AutosaveState::default())
         .insert_resource(UiIconBank::default())
         .insert_resource(sky::SkyState::default())
-        .insert_resource(NpcMindManager::default())
+        .insert_resource(NpcMindManager::from_file())
         .insert_resource(sound)
         .insert_resource(updater)
         .add_systems(Startup, (setup_scene, init_asset_bank))

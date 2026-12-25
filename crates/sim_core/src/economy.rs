@@ -23,10 +23,10 @@ pub enum ConnectivityWarning {
 impl ConnectivityWarning {
     pub fn short_label(&self) -> &'static str {
         match self {
-            ConnectivityWarning::OutsideTerritory => "Outside Market Territory",
+            ConnectivityWarning::OutsideTerritory => "Outside the market's reach",
             ConnectivityWarning::NoMarketplaceInRange => "No Marketplace in Range",
             ConnectivityWarning::NoRoadToMarketplace => "No Dirt Road to Marketplace",
-            ConnectivityWarning::NoRoadToHub => "No Dirt Road to Warehouse / Marketplace",
+            ConnectivityWarning::NoRoadToHub => "No Dirt Road to a Marketplace or Contor",
             ConnectivityWarning::NoPathToHub => "No Path to Warehouse / Marketplace",
         }
     }
@@ -34,19 +34,19 @@ impl ConnectivityWarning {
     pub fn message(&self) -> &'static str {
         match self {
             ConnectivityWarning::OutsideTerritory => {
-                "Outside Marketplace / Contor radius — build a Marketplace or Contor nearby!"
+                "Outside the reach of a Marketplace or Contor. Build one nearby."
             }
             ConnectivityWarning::NoMarketplaceInRange => {
-                "No Marketplace in range — build a Marketplace nearby & connect Dirt Roads!"
+                "No Marketplace in reach. Build one nearby and lay a Dirt Road to it."
             }
             ConnectivityWarning::NoRoadToMarketplace => {
-                "No Dirt Road to Marketplace — connect with Dirt Roads!"
+                "No Dirt Road to Marketplace. Lay one from the door."
             }
             ConnectivityWarning::NoRoadToHub => {
-                "No Dirt Road to Warehouse / Marketplace — connect with Dirt Roads!"
+                "No Dirt Road to a Marketplace or Contor. Lay one from the door."
             }
             ConnectivityWarning::NoPathToHub => {
-                "Blocked — clear a walkable path to your Warehouse / Marketplace!"
+                "The way to the Marketplace or Contor is blocked. Clear a path."
             }
         }
     }

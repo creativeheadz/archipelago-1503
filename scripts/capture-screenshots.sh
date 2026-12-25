@@ -21,6 +21,7 @@ README_MENU_SHOTS=(
   "late_11_saves:saved_realms"
   "late_05_goods:the_stores"
   "early_05_new_age:a_new_age"
+  "late_28_neighbour_asks:our_neighbours"
 )
 
 command -v xvfb-run >/dev/null || { echo "ERROR: xvfb-run is not installed (apt install xvfb)"; exit 1; }

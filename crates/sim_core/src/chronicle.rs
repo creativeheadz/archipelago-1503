@@ -41,6 +41,8 @@ pub enum ChronicleKind {
     Monument,
     /// A feast at the Marketplace.
     Feast,
+    /// A good turn done for a neighbour.
+    Neighbours,
 }
 
 /// The terms the Crown set when the realm was founded: how the game is won.
@@ -216,6 +218,7 @@ pub fn milestone_progress(sim: &Simulation, m: &MilestoneDef) -> (i64, i64) {
             (n as i64, *count as i64)
         }
         MilestoneGoal::Feasts { count } => (sim.feast.held as i64, *count as i64),
+        MilestoneGoal::RequestsAnswered { count } => (sim.requests.answered as i64, *count as i64),
         MilestoneGoal::Techs { count } => (sim.economy.researched_techs.len() as i64, *count as i64),
         MilestoneGoal::Monument { building } => {
             let (done, total) = sim.monument_stages(building);

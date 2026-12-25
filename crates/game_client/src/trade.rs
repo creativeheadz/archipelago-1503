@@ -8,7 +8,7 @@ use bevy_egui::egui;
 use egui::{Align2, Color32, CornerRadius, FontId, Rect, Sense, Stroke, pos2, vec2};
 use sim_core::{Simulation, group_thousands};
 
-const W: f32 = 590.0;
+const W: f32 = 620.0;
 const ROW_H: f32 = 32.0;
 const BTN_W: f32 = 91.0;
 
@@ -41,6 +41,7 @@ pub fn draw_trade(ctx: &egui::Context, sim: &Simulation, ui_state: &mut UiState,
     let mut open = true;
     let mut action = None;
     egui::Window::new("Trade at the Contor")
+        .id(kit::panel_id("trade"))
         .open(&mut open)
         .frame(oak_frame())
         .collapsible(false)

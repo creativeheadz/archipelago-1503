@@ -82,6 +82,15 @@ reward = { gold = 300 }
 chronicle = "Our sailors came home with word of another people across the water."
 
 [[milestones]]
+id = "a_good_turn"
+title = "A Good Turn"
+hint = "Now and then a people we have met runs short and asks for help. Open Neighbours and send them what they need."
+order = 75
+goal = { kind = "requests_answered", count = 1 }
+reward = { gold = 200, tools = 4 }
+chronicle = "A ship went out loaded and came home with thanks, which weigh nothing and are worth a good deal."
+
+[[milestones]]
 id = "a_market_town"
 title = "A Market Town"
 hint = "Townsfolk want Ale from a Tavern and Salt. Raise four houses to Townsfolk."

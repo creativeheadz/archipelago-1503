@@ -40,6 +40,7 @@ pub fn draw_research(ctx: &egui::Context, sim: &mut Simulation, ui_state: &mut U
     let mut open = true;
     let mut start: Option<String> = None;
     egui::Window::new("Research")
+        .id(kit::panel_id("research"))
         .open(&mut open)
         .frame(oak_frame())
         .collapsible(false)
