@@ -14,6 +14,16 @@ pub struct ReleaseNote {
 /// Newest first. The first entry is the release this build ships.
 pub const RELEASE_NOTES: &[ReleaseNote] = &[
     ReleaseNote {
+        version: "0.2.29",
+        title: "Villager Minds on Your Own Computer",
+        highlights: &[
+            "Every example in the Villager minds window now points to a language model on your own computer. The llama.cpp button uses that program's usual address.",
+        ],
+        test_it: &[
+            "Open the menu, choose Settings, then More, then Villager minds. Press llama.cpp on this computer: the address reads 127.0.0.1:8080.",
+        ],
+    },
+    ReleaseNote {
         version: "0.2.28",
         title: "The Ledger, and Feasts at the Marketplace",
         highlights: &[

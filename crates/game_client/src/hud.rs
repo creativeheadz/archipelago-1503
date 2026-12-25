@@ -2718,9 +2718,9 @@ fn draw_npc_minds_window(
                         "http://127.0.0.1:11434/v1/chat/completions".into();
                     npc_mind.config.model = "gemma3:270m".into();
                 }
-                if ui.small_button("Zeus llama.cpp (:8090)").clicked() {
+                if ui.small_button("llama.cpp on this computer").clicked() {
                     npc_mind.config.endpoint_url =
-                        "http://192.168.1.246:8090/v1/chat/completions".into();
+                        "http://127.0.0.1:8080/v1/chat/completions".into();
                     npc_mind.config.model = "gemma-4-12b".into();
                 }
             });

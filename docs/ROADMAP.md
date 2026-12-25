@@ -68,7 +68,7 @@ ship as two halves, each still testable on its own.
 | R24 | Electric and Digital | Era | L | R23 | The Digital Age reworked to fit the same town |
 | R25 | Landfall 1.0 | Polish | L | all | Tutorial island, settings, performance, platforms |
 
-Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), R11a was v0.2.28, then one patch version per release. Minor bumps mark milestones:
+Versions: R00 was v0.2.9 and v0.2.10, R01 was v0.2.11, R20a was v0.2.12, R23a was v0.2.13, R18a was v0.2.14, R24a was v0.2.15, R18b was v0.2.16, R19a was v0.2.17, R16a was v0.2.18, R20b was v0.2.19, R19b was v0.2.20, R19c was v0.2.21, R17a was v0.2.22, R19d was v0.2.23, R17b was v0.2.24, polish fix v0.2.25 (steady 4096-texel shadow cascades & wrapped title menu buttons), v0.2.26 (animated Cathedral masons & crane + visible Fire Watch brigade, water jet & extinguished-flame fix), v0.2.27 (Windows Setup installer + zip, macOS arm64 & Intel .app DMGs, native CoreAudio/WASAPI stereo mixer & platform-aware updater), R11a was v0.2.28, polish fix v0.2.29 (example addresses in Villager minds), then one patch version per release. Minor bumps mark milestones:
 v0.3.0 at R06 (every visual original and on-model), v0.4.0 at R09 (islands and trade matter),
 v0.5.0 at R19, v1.0.0 at R25. After R06 the tracks are independent, so the order can be
 changed freely as long as the "Needs" column is respected.
@@ -373,9 +373,12 @@ yet the list isn't full either", and should buildings of ages not reached yet be
 - [ ] **UI-19** The Neighbours window and the goods guide drawn like the other panels, with
   pictures for goods, prices and attitude. *v0.2.28 put both into plain words; the layout is
   still the old one.*
-- [ ] **UI-20** The NPC Minds window offers a preset with a private address on the home network
-  (`hud.rs`, "Zeus llama.cpp") to every player. Replace it with a neutral example, or drop it:
-  Andrei to say.
+- [x] **UI-20** The example addresses in the Villager minds window all point to the player's own
+  computer. *Shipped in v0.2.29.*
+- [ ] **UI-21** The Villager minds window forgets its address, model and key when the game
+  closes, and its wording is still technical. Remember the setup, and put it in plain words.
+- [ ] **BUG-06** Town notices (a feast, a fire, fever, pirates) lie over the corner of an open side
+  panel. Move them aside while Stores, Trade, Research, Neighbours or Villager minds is open.
 - [ ] **FW-05** `draw_hud` split into one module per panel. *v0.2.28 moved the bar, build menu,
   stores, trade, research, saves, menu and house card out (`hud.rs` from 5,380 to 3,960 lines);
   the unit and building inspectors and the Neighbours window remain.*
@@ -766,13 +769,13 @@ stereo playback and Old Forge Radio.
 | World | WLD-01 to WLD-07 | R07, R12, R13 |
 | Economy | ECO-01 to ECO-18 | R08, R09, R12–R15, R19 |
 | Eras and content | ERA-01 to ERA-12 | R17, R20, R23, R24 |
-| Interface | UI-01 to UI-20 | R01, R08, R11, R25 |
+| Interface | UI-01 to UI-21 | R01, R08, R11, R25 |
 | Goals | GOAL-01 to GOAL-06 | R07, R18, R25 |
 | Audio | AUD-01a, AUD-01b, AUD-02 | R00, R01, R16 |
 | Framework | FW-01 to FW-06 | R05, R11, R17 |
 | Performance | PERF-01 to PERF-05 | R03, R07, R11, R18, R25 |
 | Identity | ID-01 to ID-03 | R00, R25 |
-| Quality | QA-01 to QA-05, BUG-01 to BUG-05 | R00, R01, R02, R25 |
+| Quality | QA-01 to QA-05, BUG-01 to BUG-06 | R00, R01, R02, R25 |
 
 ## Unscheduled ideas
 

@@ -57,6 +57,7 @@ const SHOTS: &[&str] = &[
     "_race",
     "_race_runs",
     "late_24_regatta",
+    "late_25_villager_minds",
     "title_1_main",
     "title_2_found",
     "title_3_load",
@@ -239,6 +240,7 @@ pub fn tick_menu_shots(
                 .map(|b| b.id);
         }
         "late_20_feast_menu" => ui.show_feasts = true,
+        "late_25_villager_minds" => ui.show_npc_panel = true,
         "late_21_market_card" => {
             ui.selected_building_id = game.sim.buildings.iter().find(|b| b.def_id == "marketplace").map(|b| b.id);
         }
